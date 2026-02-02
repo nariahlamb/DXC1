@@ -60,7 +60,7 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
     const renderDecoratedText = (text: string, className: string) => {
         const lines = text.split('\n');
         return (
-            <div className={`${className} whitespace-pre-wrap space-y-1`}>
+            <div className={`${className} whitespace-pre-wrap space-y-1`} style={{ textShadow: '0 0 5px rgba(100, 200, 255, 0.2)' }}>
                 {lines.map((line, idx) => {
                     const trimmed = line.trim();
                     if (!trimmed) {
@@ -113,7 +113,7 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
                             e.stopPropagation();
                             onEditClick(log);
                         }}
-                        className="flex items-center justify-center w-7 h-7 border border-zinc-700 text-zinc-300 bg-black/70 hover:text-white hover:border-green-500"
+                        className="flex items-center justify-center w-7 h-7 border border-iron-800 text-dungeon-200 bg-iron-900/70 hover:text-hestia-blue-100 hover:border-green-500"
                         title="查看原文"
                         aria-label="查看原文"
                     >
@@ -127,7 +127,7 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
                             e.stopPropagation();
                             onDelete?.(log.id);
                         }}
-                        className="flex items-center justify-center w-7 h-7 border border-zinc-700 text-zinc-300 bg-black/70 hover:text-white hover:border-red-500"
+                        className="flex items-center justify-center w-7 h-7 border border-iron-800 text-dungeon-200 bg-iron-900/70 hover:text-hestia-blue-100 hover:border-red-500"
                         title="删除消息"
                         aria-label="删除消息"
                     >
@@ -150,7 +150,7 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
                             e.stopPropagation();
                             onEditUserLog?.(log.id);
                         }}
-                        className="flex items-center gap-1 px-2 py-1 text-[10px] uppercase tracking-wider border border-zinc-700 text-zinc-300 bg-black/70 hover:text-white hover:border-blue-500"
+                        className="flex items-center gap-1 px-2 py-1 text-[10px] uppercase tracking-wider border border-iron-800 text-dungeon-200 bg-iron-900/70 hover:text-hestia-blue-100 hover:border-hestia-blue-500"
                     >
                         <Edit2 size={12} /> 编辑
                     </button>
@@ -162,7 +162,7 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
                             e.stopPropagation();
                             onDelete?.(log.id);
                         }}
-                        className="flex items-center gap-1 px-2 py-1 text-[10px] uppercase tracking-wider border border-zinc-700 text-zinc-300 bg-black/70 hover:text-white hover:border-red-500"
+                        className="flex items-center gap-1 px-2 py-1 text-[10px] uppercase tracking-wider border border-iron-800 text-dungeon-200 bg-iron-900/70 hover:text-hestia-blue-100 hover:border-red-500"
                     >
                         <Trash2 size={12} /> 删除
                     </button>
@@ -180,7 +180,7 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
                 <div className="relative">
                     <div className={`
                         flex flex-row gap-1 
-                        bg-zinc-900/95 backdrop-blur-md border border-zinc-700 p-1.5 rounded-lg shadow-xl
+                        bg-iron-900/90 backdrop-blur-md border border-iron-800 p-1.5 rounded-lg shadow-xl
                         transition-all duration-200 origin-center
                         opacity-0 scale-95 pointer-events-none group-hover:opacity-100 group-hover:scale-100 group-hover:pointer-events-auto
                     `}>
@@ -191,7 +191,7 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
                                     e.stopPropagation(); 
                                     onEditUserLog!(log.id); 
                                 }}
-                                className="flex items-center gap-2 px-2 py-1.5 text-xs text-zinc-300 hover:text-white hover:bg-blue-600 rounded transition-colors whitespace-nowrap"
+                                className="flex items-center gap-2 px-2 py-1.5 text-xs text-dungeon-200 hover:text-hestia-blue-100 hover:bg-hestia-blue-700/40 rounded transition-colors whitespace-nowrap"
                                 title="编辑内容"
                             >
                                 <Edit2 size={12} />
@@ -205,7 +205,7 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
                                     e.stopPropagation(); 
                                     onDelete?.(log.id); 
                                 }}
-                                className="flex items-center gap-2 px-2 py-1.5 text-xs text-zinc-300 hover:text-white hover:bg-red-600 rounded transition-colors whitespace-nowrap"
+                                className="flex items-center gap-2 px-2 py-1.5 text-xs text-dungeon-200 hover:text-hestia-blue-100 hover:bg-red-600 rounded transition-colors whitespace-nowrap"
                                 title="删除消息"
                             >
                                 <Trash2 size={12} />
@@ -224,7 +224,8 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
                 <ActionMenu />
                 <div className="flex flex-col items-center">
                     <AiActionHeader align="center" />
-                    <div className="relative max-w-[90%] bg-zinc-900/80 border-x-4 border-zinc-700 px-6 py-2 shadow-sm backdrop-blur-sm">
+                    <AiActionHeader align="center" />
+                    <div className="relative max-w-[90%] bg-zinc-900/90 border border-zinc-800 px-6 py-2 shadow-sm">
                         <div className="absolute inset-0 bg-stripes opacity-5 pointer-events-none" />
                         <div className="flex items-center gap-3 text-center">
                             {content.includes('好感度') || content.includes('up') ? (
@@ -239,6 +240,7 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
                     </div>
                     <MobileActions align="center" />
                     <RepairHint align="center" />
+
                 </div>
             </div>
         );
@@ -246,10 +248,8 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
 
     // --- 2. NARRATOR (旁白/环境描写) ---
     if (isNarrator) {
-        const bgGlow = isHellMode ? 'via-red-950/10' : 'via-blue-950/10';
-
         return (
-            <div className="group relative w-full my-1 animate-in fade-in duration-1000">
+            <div className="group relative w-full my-4 animate-in fade-in duration-1000">
                 {/* Action Menu - Hover to reveal on Desktop */}
                 <div className="absolute top-0 right-4 z-30 opacity-0 group-hover:opacity-100 transition-opacity">
                     <ActionMenu />
@@ -258,12 +258,12 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
                 <div className="flex flex-col items-center">
                     <AiActionHeader align="center" />
                     
-                    <div className="relative w-full md:w-[96%] px-4 md:px-4 py-3">
-                        {/* Ambient Background Glow */}
-                        <div className={`absolute inset-0 bg-gradient-to-b from-transparent ${bgGlow} to-transparent -z-10`} />
-
-                        <div className={`relative border ${isHellMode ? 'border-red-900/60' : 'border-blue-900/60'} bg-black/40 px-4 md:px-6 py-4 shadow-sm`}>
-                            {renderDecoratedText(content, `font-serif text-zinc-300 text-justify tracking-wide text-sm md:text-base leading-relaxed drop-shadow-md`)}
+                    <div className="relative w-full md:w-[96%] px-6 py-4 rounded-sm overflow-hidden">
+                         {/* Clean Background for Narrator */}
+                        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-blue-900/5 to-transparent pointer-events-none" />
+                        
+                        <div className="relative z-10 text-center">
+                            {renderDecoratedText(content, `font-serif text-slate-300 text-justify tracking-wide text-sm md:text-base leading-loose drop-shadow-sm`)}
                         </div>
                     </div>
 
@@ -280,16 +280,18 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
             <div className="group relative flex w-full justify-end my-4 pl-10 animate-in slide-in-from-right-4 fade-in duration-300">
                 <ActionMenu />
 
-                <div className="flex items-end gap-3 max-w-full">
+                <div className="flex items-end gap-4 max-w-full">
                     <div className="flex flex-col items-end">
-                    <div className="bg-black border border-zinc-700 text-white px-4 py-3 rounded-2xl rounded-tr-none shadow-[0_4px_10px_rgba(0,0,0,0.5)] relative min-w-[60px] group-hover:border-blue-500 transition-colors">
-                        {renderDecoratedText(content, `font-display tracking-wide ${textSizeClass}`)}
+                    <div className="bg-slate-800 text-slate-100 px-5 py-3 rounded-2xl rounded-tr-none shadow-lg min-w-[60px] group-hover:bg-slate-700 transition-colors relative overflow-hidden tech-clip-r">
+                        <div className="absolute inset-0 bg-white/5 opacity-0 group-hover:opacity-100 transition-opacity" />
+                        {renderDecoratedText(content, `font-ui tracking-wide ${textSizeClass} relative z-10`)}
                     </div>
                     <MobileActions align="right" />
                     <RepairHint align="right" />
                 </div>
                     
-                    <div className="w-10 h-10 md:w-12 md:h-12 shrink-0 rounded-full border-2 border-zinc-600 overflow-hidden bg-black shadow-lg">
+                    <div className="w-12 h-12 md:w-14 md:h-14 shrink-0 rounded-full border-2 border-bronze-400/30 overflow-hidden bg-iron-900 shadow-xl relative group-hover:scale-105 transition-transform duration-300">
+                         <div className="absolute inset-0 border border-white/10 rounded-full z-10" />
                         <img src={playerStats.头像 || "https://picsum.photos/200"} alt="You" className="w-full h-full object-cover" />
                     </div>
                 </div>
@@ -310,29 +312,37 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
             </div>
             
             <div className="flex items-start gap-4 max-w-full">
-                <div className="flex flex-col items-center gap-1">
-                    <div className={`w-10 h-10 md:w-12 md:h-12 shrink-0 border-2 border-zinc-700 overflow-hidden shadow-[0_0_10px_rgba(0,0,0,0.5)] bg-black relative z-10
+                {/* NPC Avatar with "Broken Frame" look */}
+                <div className="flex flex-col items-center gap-1 mt-1">
+                    <div className={`w-12 h-12 md:w-14 md:h-14 shrink-0 border border-bronze-500/40 overflow-hidden shadow-[0_5px_15px_rgba(0,0,0,0.5)] bg-iron-900 relative z-10 rounded-sm transform -rotate-2 group-hover:rotate-0 transition-transform duration-300 ease-out
                         ${!avatarUrl ? bgColor : ''}
                     `}>
                         {avatarUrl ? (
                             <img src={avatarUrl} alt={senderName} className="w-full h-full object-cover" />
                         ) : (
-                            <div className="w-full h-full flex items-center justify-center text-white font-display font-bold text-xl">
+                            <div className="w-full h-full flex items-center justify-center text-hestia-blue-100 font-display font-bold text-xl">
                                 {initial}
                             </div>
                         )}
+                         {/* Gloss Overlay */}
+                         <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/5 to-white/20 pointer-events-none" />
                     </div>
                 </div>
 
-                <div className="flex flex-col items-start relative">
+                <div className="flex flex-col items-start relative max-w-[85%]">
                     <AiActionHeader align="left" />
-                    <div className="bg-zinc-950 border border-zinc-700 text-zinc-400 px-3 py-0.5 text-[10px] md:text-xs font-bold uppercase tracking-wider mb-1 transform -skew-x-12 ml-1 shadow-sm">
+                    
+                    {/* Name Tag */}
+                    <div className="bg-slate-900 border-l-2 border-cyan-500 text-slate-400 px-3 py-0.5 text-[10px] md:text-xs font-bold uppercase tracking-widest mb-1 shadow-sm font-mono self-start">
                         {senderName}
                     </div>
 
-                    <div className="bg-white text-black px-5 py-4 clip-p5-bubble-left shadow-[5px_5px_0_rgba(0,0,0,0.3)] relative min-w-[120px]">
-                        {renderDecoratedText(content, `font-display font-bold drop-shadow-sm ${textSizeClass}`)}
+                    {/* Dialog Box */}
+                    <div className="astral-glass text-slate-200 px-5 py-4 shadow-lg relative min-w-[120px] tech-clip-l backdrop-blur-sm">
+                         <div className="absolute top-0 left-0 w-0.5 h-full bg-cyan-500/30" />
+                        {renderDecoratedText(content, `font-ui ${textSizeClass}`)}
                     </div>
+                    
                     <MobileActions align="left" />
                     <RepairHint align="left" />
                 </div>

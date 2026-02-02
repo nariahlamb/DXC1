@@ -61,6 +61,20 @@ export interface GameState {
   
   // Legacy / Archive
   historyArchive?: LogEntry[];
+
+  // Global Settings
+  系统设置?: SystemSettings;
+}
+
+export interface SystemSettings {
+  更新频率: 'realtime' | 'fast' | 'normal' | 'manual'; // World update frequency
+  通知设置: {
+    新闻推送: boolean;
+    传闻更新: boolean;
+    私信通知: boolean;
+    论坛动态: boolean;
+  };
+  订阅源: string[]; // e.g., ['guild', 'street', 'familia']
 }
 
 export interface SaveSlot {

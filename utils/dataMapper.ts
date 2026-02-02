@@ -1,7 +1,8 @@
 ﻿
-import { GameState, RawGameData, Screen, Difficulty, InventoryItem, BodyParts, PhoneThread, PhonePost, Task, PhoneState, PhoneMessage } from "../types";
+import { GameState, RawGameData, Screen, Difficulty, InventoryItem, BodyParts, PhoneThread, PhonePost, Task, PhoneState, PhoneMessage, ForumBoard, ForumPost, NewsItem, RumorItem } from "../types";
 import { generateDanMachiMap } from "./mapSystem";
 import { computeMaxCarry } from './characterMath';
+import { normalizePhoneState, normalizeWorldState } from './normalizers';
 
 export const createNewGameState = (
     name: string, 
@@ -31,10 +32,11 @@ export const createNewGameState = (
     let initialGroupThreads: PhoneThread[] = [];
     let initialPublicThreads: PhoneThread[] = [];
     let initialFriendPosts: PhonePost[] = [];
-    let initialPublicPosts: PhonePost[] = [];
+    let initialPublicPosts: ForumPost[] = [];
+    let initialForumBoards: ForumBoard[] = [];
     let initialTasks: Task[] = [];
-    let initialNews: string[] = [];
-    let initialRumors: { 主题: string; 传播度: number }[] = [];
+    let initialNews: NewsItem[] = [];
+    let initialRumors: RumorItem[] = [];
     let phoneBattery = 100;
     let phoneSignal = 4;
     let startMind = 60;
@@ -257,34 +259,98 @@ export const createNewGameState = (
 // --- 3. 统一世界动态与社交内容 ---
     
     // 增加通用新闻
-    initialNews.push("【庆典】怪物祭进入倒计时 11 天，公会全面提升安保等级。【第十二日开启】");
-    initialNews.push("【公会】上层第 5~7 层出现异常刷新，请新人冒险者谨慎进入、优先组队。");
+    initialNews.push({
+        id: 'news_001',
+        标题: '怪物祭进入倒计时 11 天',
+        内容: '公会全面提升安保等级，主街将于第十二日实施交通管制。',
+        时间戳: '第1日 06:20',
+        来源: 'guild',
+        重要度: 'normal'
+    });
+    initialNews.push({
+        id: 'news_002',
+        标题: '上层 5~7 层出现异常刷新',
+        内容: '新人冒险者请谨慎进入，优先组队行动。',
+        时间戳: '第1日 06:50',
+        来源: 'guild',
+        重要度: 'urgent',
+        关联传闻: 'rumor_001'
+    });
     
     // 增加通用传闻
-    initialRumors.push({ 主题: "听说洛基眷族正在筹备一次大规模远征。", 传播度: 55 });
-    initialRumors.push({ 主题: "东区的贫民窟里住着一位贫穷女神。", 传播度: 35 });
-    initialRumors.push({ 主题: "芙蕾雅眷族最近频繁在酒馆露面。", 传播度: 25 });
+    initialRumors.push({
+        id: 'rumor_001',
+        主题: '洛基眷族正在筹备一次大规模远征。',
+        内容: '酒馆线人称黄昏之馆近期训练密度陡增。',
+        传播度: 55,
+        可信度: 'likely',
+        来源: '酒馆线人',
+        话题标签: ['远征', '训练'],
+        发现时间: '第1日 05:40',
+        评论数: 6,
+        已升级为新闻: true,
+        关联新闻: 'news_002'
+    });
+    initialRumors.push({
+        id: 'rumor_002',
+        主题: '东区贫民窟里住着一位贫穷女神。',
+        内容: '有人说她正在寻找能接受恩惠的新人。',
+        传播度: 35,
+        可信度: 'rumor',
+        来源: '街头传闻',
+        话题标签: ['神明', '眷族'],
+        发现时间: '第1日 05:20',
+        评论数: 3
+    });
+    initialRumors.push({
+        id: 'rumor_003',
+        主题: '芙蕾雅眷族最近频繁在酒馆露面。',
+        内容: '似乎在挑选新猎物或关注某位冒险者。',
+        传播度: 25,
+        可信度: 'likely',
+        来源: '丰饶之主酒馆',
+        话题标签: ['眷族', '传闻'],
+        发现时间: '第1日 05:10',
+        评论数: 2
+    });
+
+    initialForumBoards = [
+        { id: 'board_hot', 名称: '热门' },
+        { id: 'board_adventure', 名称: '冒险者' },
+        { id: 'board_trade', 名称: '交易' },
+        { id: 'board_help', 名称: '求助' },
+        { id: 'board_chat', 名称: '闲聊' },
+        { id: 'board_rant', 名称: '吐槽' }
+    ];
 
     // 增加通用公共帖子 (Forum)
     initialPublicPosts.push({
-        id: 'Forum001', 发布者: '迦尼萨', 头像: '', 时间戳: '第1日 06:00',
-        内容: '我是迦尼萨！怪物祭倒计时 11 天，彩排本周启动！请大家遵守公会安排！#Monsterphilia #我就是迦尼萨',
-        点赞数: 1240, 评论: [{ 用户: '公会职员', 内容: '主神大人请不要再刷屏了...' }],
+        id: 'Forum001',
+        标题: '公会怪物祭彩排公告',
+        内容: '怪物祭倒计时 11 天，彩排本周启动，请配合公会指挥。',
+        发布者: '迦尼萨',
+        头像: '',
+        时间戳: '第1日 06:00',
         timestampValue: Date.now(),
-        图片描述: '',
-        可见性: 'public',
-        话题: ['公告', '庆典'],
-        来源: '公会公告'
+        板块: '热门',
+        话题标签: ['公告', '庆典'],
+        点赞数: 1240,
+        回复: [
+            { id: 'Forum001_R1', 楼层: 1, 发布者: '公会职员', 内容: '主神大人请不要再刷屏了...', 时间戳: '第1日 06:05' }
+        ]
     });
     initialPublicPosts.push({
-        id: 'Forum002', 发布者: '洛基眷族官方', 头像: '', 时间戳: '第1日 04:00',
-        内容: '【远征备战】训练强度已上调，非相关人员请勿进入黄昏之馆周边。',
-        点赞数: 860, 评论: [],
+        id: 'Forum002',
+        标题: '远征备战训练强度已上调',
+        内容: '非相关人员请勿进入黄昏之馆周边。',
+        发布者: '洛基眷族官方',
+        头像: '',
+        时间戳: '第1日 04:00',
         timestampValue: Date.now() - 10000,
-        图片描述: '',
-        可见性: 'public',
-        话题: ['训练', '远征'],
-        来源: '眷族公告'
+        板块: '冒险者',
+        话题标签: ['训练', '远征'],
+        点赞数: 860,
+        回复: []
     });
 
     // 4. 生存与身体部位初始化
@@ -364,13 +430,25 @@ export const createNewGameState = (
             帖子: initialFriendPosts
         },
         公共帖子: {
-            板块: ['公告', '酒馆闲聊', '交易', '求助', '远征', '情报'],
+            板块: initialForumBoards,
             帖子: initialPublicPosts
         },
         待发送: []
     };
 
+    const defaultSystemSettings = {
+        更新频率: 'normal' as const,
+        通知设置: {
+            新闻推送: true,
+            传闻更新: true,
+            私信通知: true,
+            论坛动态: true
+        },
+        订阅源: ['guild', 'street']
+    };
+
     const state: GameState = {
+        系统设置: defaultSystemSettings,
         当前界面: Screen.GAME,
         游戏难度: difficulty,
         处理中: false,
@@ -514,6 +592,18 @@ export const mapRawDataToGameState = (raw: RawGameData): GameState => {
            data.眷族.声望 = 0;
        }
    }
+   if (data.手机) {
+       data.手机 = normalizePhoneState(data.手机);
+   }
+   if (!data.系统设置) {
+       data.系统设置 = {
+           更新频率: 'normal',
+           通知设置: { 新闻推送: true, 传闻更新: true, 私信通知: true, 论坛动态: true },
+           订阅源: ['guild', 'street']
+       };
+   }
+   if (data.世界) {
+       data.世界 = normalizeWorldState(data.世界, data.游戏时间);
+   }
    return data;
 };
-

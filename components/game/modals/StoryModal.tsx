@@ -1,7 +1,8 @@
-
 import React from 'react';
-import { X, BookOpen, Clock, MapPin, GitBranch, Target, AlertTriangle } from 'lucide-react';
+import { BookOpen, Clock, MapPin, GitBranch, Target, AlertTriangle, ChevronRight, Hash } from 'lucide-react';
 import { StoryState } from '../../../types';
+import { ModalWrapper } from '../../ui/ModalWrapper';
+import clsx from 'clsx';
 
 interface StoryModalProps {
   isOpen: boolean;
@@ -10,8 +11,6 @@ interface StoryModalProps {
 }
 
 export const StoryModal: React.FC<StoryModalProps> = ({ isOpen, onClose, story }) => {
-  if (!isOpen) return null;
-
   // Safe check for story object
   const safeStory = story || {
       主线: {
@@ -40,149 +39,137 @@ export const StoryModal: React.FC<StoryModalProps> = ({ isOpen, onClose, story }
   };
 
   return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-md p-0 md:p-4 animate-in fade-in duration-200">
-      <div className="w-full h-full md:h-auto md:max-h-[85vh] md:max-w-4xl bg-zinc-900 border-y-0 md:border-y-8 border-green-600 relative flex flex-col shadow-2xl overflow-hidden">
-        
-        <div className="absolute top-4 right-4 z-50">
-             <button onClick={onClose} className="text-zinc-500 hover:text-white transition-colors border border-zinc-700 p-2 bg-black">
-                <X size={24} />
-             </button>
-        </div>
-
-        {/* Decorative Background */}
-        <div className="absolute inset-0 pointer-events-none opacity-10 bg-[url('https://www.transparenttextures.com/patterns/black-scales.png')]" />
-
-        <div className="p-8 md:p-12 flex flex-col relative z-10 h-full overflow-y-auto custom-scrollbar pb-32 md:pb-12">
+    <ModalWrapper
+        isOpen={isOpen}
+        onClose={onClose}
+        title="Chronicle"
+        icon={<BookOpen size={20} />}
+        size="l"
+        theme="default"
+        className="flex flex-col"
+    >
+        <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
             
-            {/* Header: Current Arc */}
-            <div className="flex flex-col items-center text-center mb-10 mt-8 md:mt-0">
-                <BookOpen size={48} className="text-green-600 mb-4" />
-                <h2 className="text-zinc-500 uppercase tracking-[0.5em] text-xs mb-2">当前篇章 (Vol.{safeStory.主线?.当前卷数 ?? 1})</h2>
-                <h1 className="text-4xl md:text-6xl font-display uppercase text-white text-shadow">{safeStory.主线?.当前篇章 || "Unknown"}</h1>
-            </div>
-
-            {/* Main Info Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-10">
+            {/* Left Sidebar: Current Status */}
+            <div className="w-full md:w-80 border-b md:border-b-0 md:border-r border-emerald-500/10 bg-black/20 shrink-0 overflow-y-auto custom-scrollbar p-6 space-y-8">
                 
-                {/* Left: Progression & Path */}
-                <div className="bg-black/40 border-l-4 border-green-600 p-6 space-y-6">
-                    <div>
-                        <div className="flex items-center gap-2 text-green-500 mb-2 font-bold uppercase tracking-wider text-sm">
-                            <GitBranch size={16} /> 剧情路线
-                        </div>
-                        <div className="flex items-center gap-3">
-                            <span className={`text-2xl font-display ${safeStory.路线?.是否正史 ? 'text-white' : 'text-yellow-500'}`}>
-                                {safeStory.路线?.是否正史 ? "原著正史" : "IF 分歧线"}
-                            </span>
-                        </div>
-                        {/* Deviation Bar */}
-                        <div className="mt-3">
-                            <div className="flex justify-between text-[10px] text-zinc-500 uppercase mb-1">
-                                <span>原著</span>
-                                <span>偏移度 {safeStory.路线?.偏移度 || 0}%</span>
-                            </div>
-                            <div className="w-full h-2 bg-zinc-800 rounded-full overflow-hidden">
-                                <div 
-                                    className={`h-full ${safeStory.路线?.偏移度 && safeStory.路线?.偏移度 > 50 ? 'bg-yellow-500' : 'bg-green-600'}`} 
-                                    style={{ width: `${safeStory.路线?.偏移度 || 0}%` }} 
-                                />
-                            </div>
-                        </div>
-                        {safeStory.路线?.分歧说明 && (
-                            <div className="mt-2 text-[10px] text-zinc-500">
-                                分歧说明: {safeStory.路线.分歧说明}
-                            </div>
-                        )}
+                {/* Header Info */}
+                <div>
+                    <div className="text-[10px] text-emerald-500 uppercase tracking-[0.2em] mb-2 font-bold">Current Chapter</div>
+                    <div className="text-3xl font-display text-white uppercase leading-tight mb-1 text-shadow-sm">
+                        {safeStory.主线?.当前篇章 || "Unknown"}
                     </div>
-
-                    <div>
-                         <div className="flex items-center gap-2 text-green-500 mb-2 font-bold uppercase tracking-wider text-sm">
-                            <MapPin size={16} /> 下一关键节点
-                        </div>
-                        <div className="text-xl text-white font-bold">{safeStory.主线?.关键节点 || "Unknown"}</div>
-                        <div className="inline-block mt-1 px-2 py-0.5 bg-zinc-800 text-zinc-400 text-xs rounded border border-zinc-700">
-                            阶段: {safeStory.主线?.当前阶段 || "Unknown"} · 状态: {safeStory.主线?.节点状态 || "Unknown"}
-                        </div>
+                    <div className="inline-flex items-center gap-2 px-2 py-0.5 border border-white/10 bg-white/5 rounded-sm text-[10px] text-zinc-400 font-mono">
+                        <span>VOL.{safeStory.主线?.当前卷数 ?? 1}</span>
+                        <span className="w-px h-3 bg-white/10" />
+                        <span>PHASE: {safeStory.主线?.当前阶段}</span>
                     </div>
                 </div>
 
-                {/* Right: Triggers & Guide */}
-                <div className="bg-black/40 border-r-4 border-green-600 p-6 space-y-6 text-right">
-                    <div>
-                        <div className="flex items-center justify-end gap-2 text-green-500 mb-2 font-bold uppercase tracking-wider text-sm">
-                            <Target size={16} /> 触发条件
-                        </div>
-                        <div className="text-xl text-white font-bold">{safeStory.引导?.下一触发 || "???"}</div>
-                        <div className="text-zinc-500 text-sm mt-1 flex items-center justify-end gap-2">
-                             <Clock size={12} /> 预定: {safeStory.时间轴?.预定日期 || "未知"}
-                        </div>
-                        {safeStory.时间轴?.下一关键时间 && (
-                            <div className="text-zinc-500 text-sm mt-1 flex items-center justify-end gap-2">
-                                <Clock size={12} /> 下一关键: {safeStory.时间轴.下一关键时间}
-                            </div>
-                        )}
+                {/* Objective */}
+                <div className="p-4 bg-emerald-900/10 border border-emerald-500/20 rounded-sm">
+                    <div className="flex items-center gap-2 text-[10px] text-emerald-400 uppercase tracking-widest mb-2 font-bold">
+                        <Target size={12} /> Current Objective
                     </div>
-
-                    <div className="pt-4 border-t border-zinc-800">
-                        <div className="flex items-center justify-end gap-2 text-yellow-600 mb-2 font-bold uppercase tracking-wider text-sm">
-                            <AlertTriangle size={16} /> 引导
+                    <p className="text-sm text-emerald-100/90 font-medium leading-snug">
+                        {safeStory.引导?.当前目标}
+                    </p>
+                    {safeStory.引导?.行动提示 && (
+                        <div className="mt-3 pt-3 border-t border-emerald-500/10 text-xs text-emerald-500/70 italic">
+                            Help: {safeStory.引导.行动提示}
                         </div>
-                        <p className="text-zinc-300 text-sm italic leading-relaxed">
-                            {safeStory.引导?.当前目标 || "暂无具体目标。"}
-                        </p>
-                        {safeStory.引导?.行动提示 && (
-                            <p className="text-zinc-500 text-xs mt-2 leading-relaxed">
-                                行动提示: {safeStory.引导.行动提示}
-                            </p>
-                        )}
+                    )}
+                </div>
+
+                {/* World Line Status */}
+                <div>
+                    <div className="flex items-center gap-2 text-[10px] text-zinc-500 uppercase tracking-widest mb-3 font-bold">
+                        <GitBranch size={12} /> World Line Deviation
+                    </div>
+                    <div className="flex items-center justify-between text-xs mb-1">
+                         <span className={safeStory.路线?.是否正史 ? 'text-zinc-300' : 'text-yellow-500'}>
+                            {safeStory.路线?.是否正史 ? "Canon Route" : "IF Route"}
+                        </span>
+                        <span className="font-mono text-zinc-500">{safeStory.路线?.偏移度 || 0}%</span>
+                    </div>
+                    <div className="h-1.5 w-full bg-zinc-800 rounded-full overflow-hidden">
+                         <div 
+                            className={clsx("h-full transition-all duration-500", safeStory.路线?.偏移度 && safeStory.路线?.偏移度 > 50 ? 'bg-yellow-500' : 'bg-emerald-500')} 
+                            style={{ width: `${safeStory.路线?.偏移度 || 0}%` }} 
+                        />
+                    </div>
+                </div>
+
+                {/* Triggers */}
+                <div className="space-y-3">
+                     <div className="flex items-center gap-2 text-[10px] text-zinc-500 uppercase tracking-widest font-bold">
+                        <Clock size={12} /> Next Events
+                    </div>
+                    <div className="text-sm text-white">
+                        {safeStory.主线?.关键节点}
+                    </div>
+                    <div className="text-xs text-zinc-500 font-mono flex items-center gap-2">
+                         <AlertTriangle size={12} /> Trigger: {safeStory.引导?.下一触发}
                     </div>
                 </div>
             </div>
 
-            {/* Pending Events */}
-            <div className="bg-black/40 border border-green-900/40 p-6 mb-8">
-                <div className="flex items-center gap-2 text-green-400 font-bold uppercase tracking-wider text-sm mb-4">
-                    <Clock size={14} /> 待触发事件
+            {/* Right Panel: Timeline */}
+            <div className="flex-1 bg-gradient-to-br from-transparent to-emerald-900/5 p-6 md:p-10 overflow-y-auto custom-scrollbar relative">
+                <div className="absolute top-0 right-0 p-20 opacity-[0.02] pointer-events-none">
+                     <Clock size={300} />
                 </div>
-                {(safeStory.待触发 || []).length > 0 ? (
-                    <div className="space-y-2 text-sm text-zinc-300">
-                        {(safeStory.待触发 || []).slice(0, 3).map((evt: any, idx: number) => (
-                            <div key={`${evt.预计触发 || idx}`} className="flex flex-col md:flex-row md:items-center md:justify-between gap-1 border border-zinc-800 bg-zinc-900/60 px-3 py-2">
-                                <span className="text-emerald-300 font-mono text-xs">【预计{evt.预计触发}触发】</span>
-                                <span className="flex-1 text-zinc-200">{evt.内容 || "未知事件"}</span>
-                                {evt.类型 && <span className="text-[10px] text-zinc-500 uppercase">{evt.类型}</span>}
-                            </div>
-                        ))}
-                    </div>
-                ) : (
-                    <div className="text-zinc-500 text-sm italic">暂无待触发事件。</div>
-                )}
-            </div>
 
-            {/* Milestones */}
-            {(safeStory.里程碑 && safeStory.里程碑.length > 0) && (
-                <div className="bg-black/30 border border-zinc-800 p-6 mb-8">
-                    <div className="text-zinc-400 uppercase tracking-widest text-xs mb-3">里程碑</div>
-                    <div className="space-y-2 text-sm text-zinc-300">
-                        {safeStory.里程碑.map((m: any, idx: number) => (
-                            <div key={`${m.时间 || idx}`} className="flex flex-col md:flex-row md:items-center md:justify-between gap-1 border border-zinc-800/60 px-3 py-2">
-                                <span className="text-zinc-500 font-mono text-xs">{m.时间 || "未知时间"}</span>
-                                <span className="flex-1 text-zinc-200">{m.事件 || "未知事件"}</span>
-                                {m.影响 && <span className="text-[10px] text-zinc-500">影响: {m.影响}</span>}
+                <div className="relative z-10 max-w-3xl mx-auto">
+                    <h3 className="text-lg font-display uppercase tracking-widest text-zinc-500 mb-8 flex items-center gap-3">
+                        <Hash size={18} /> Timeline Record
+                    </h3>
+
+                    <div className="relative border-l-2 border-zinc-800 ml-3 space-y-8 pb-20">
+                        {/* Pending Events (Future) */}
+                        {safeStory.待触发 && safeStory.待触发.length > 0 && (
+                            <div className="relative pl-8 opacity-60 hover:opacity-100 transition-opacity">
+                                <div className="absolute -left-[5px] top-1 w-2.5 h-2.5 rounded-full border-2 border-emerald-500 bg-black animate-pulse" />
+                                <div className="text-[10px] text-emerald-500 font-mono uppercase tracking-widest mb-1">Upcoming</div>
+                                <div className="space-y-2">
+                                    {safeStory.待触发.slice(0, 3).map((evt: any, idx: number) => (
+                                        <div key={idx} className="bg-emerald-900/10 border border-emerald-500/20 p-3 rounded-sm">
+                                            <div className="text-emerald-300 text-sm font-medium">{evt.内容}</div>
+                                            {evt.预计触发 && <div className="text-[10px] text-emerald-500/50 mt-1 font-mono">Est. {evt.预计触发}</div>}
+                                        </div>
+                                    ))}
+                                </div>
                             </div>
-                        ))}
+                        )}
+
+                        {/* Milestones (Past) */}
+                        {safeStory.里程碑 && safeStory.里程碑.length > 0 ? (
+                            safeStory.里程碑.map((m: any, idx: number) => (
+                                <div key={idx} className="relative pl-8 group">
+                                    <div className="absolute -left-[5px] top-1.5 w-2.5 h-2.5 rounded-full border-2 border-zinc-700 bg-zinc-900 group-hover:border-emerald-500 group-hover:bg-emerald-500 transition-colors" />
+                                    <div className="text-[10px] text-zinc-500 font-mono uppercase tracking-widest mb-1 group-hover:text-emerald-400 transition-colors">
+                                        {m.时间 || "Unknown Date"}
+                                    </div>
+                                    <div className="bg-black/40 border border-white/5 p-4 rounded-sm hover:border-emerald-500/30 transition-colors">
+                                        <div className="text-zinc-200 text-sm">{m.事件}</div>
+                                        {m.影响 && (
+                                            <div className="mt-2 pt-2 border-t border-white/5 text-[10px] text-zinc-500">
+                                                Effect: {m.影响}
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            ))
+                        ) : (
+                            <div className="relative pl-8">
+                                <div className="absolute -left-[5px] top-1.5 w-2.5 h-2.5 rounded-full bg-zinc-800" />
+                                <div className="text-sm text-zinc-600 italic">No historical records available.</div>
+                            </div>
+                        )}
                     </div>
                 </div>
-            )}
-
-            {/* Footer Quote */}
-            <div className="mt-auto w-full bg-zinc-800 p-4 text-center border-t border-green-900/50">
-                <p className="text-zinc-500 text-xs font-mono">
-                    "英雄的愿望是白色的钟声。做出你的选择，冒险者。"
-                </p>
             </div>
         </div>
-      </div>
-    </div>
+    </ModalWrapper>
   );
 };

@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     fontSize: 'medium',
     enableActionOptions: true,
     enableStreaming: true,
+    enableCombatUI: true,
     chatLogLimit: 30,
     apiProtectionEnabled: false,
     promptModules: DEFAULT_PROMPT_MODULES,
@@ -37,6 +38,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
         nativeThinkingChain: true,
         unified: { provider: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com', apiKey: '', modelId: 'gemini-3-flash-preview', forceJsonOutput: false },
         services: {
+            story: { provider: 'gemini', baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
+            memory: { provider: 'gemini', baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
             social: { provider: 'gemini', baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
             world: { provider: 'gemini', baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
             npcSync: { provider: 'gemini', baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },

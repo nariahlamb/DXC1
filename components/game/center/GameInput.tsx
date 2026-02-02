@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Command, X, RotateCcw, Loader2, Square } from 'lucide-react';
+import { Command, X, RotateCcw, Loader2, Square, ArrowUp } from 'lucide-react';
 import { CombatState } from '../../../types';
 
 interface GameInputProps {
@@ -30,7 +30,6 @@ export const GameInput: React.FC<GameInputProps> = ({
     isHellMode
 }) => {
     const [input, setInput] = useState('');
-    const actionBtnSize = 'h-[52px] sm:h-[60px] w-[18vw] sm:w-[90px]';
 
     useEffect(() => {
         if (draftInput !== undefined) {
@@ -60,23 +59,26 @@ export const GameInput: React.FC<GameInputProps> = ({
         if (onStopInteraction) onStopInteraction();
     };
 
-    // Theme logic
-    const borderColor = isProcessing ? 'border-blue-600 shadow-[0_0_15px_blue]' : (isHellMode ? 'border-zinc-600 group-hover:border-red-600 group-hover:shadow-[0_0_20px_rgba(220,38,38,0.3)]' : 'border-zinc-600 group-hover:border-blue-600 group-hover:shadow-[0_0_20px_rgba(37,99,235,0.3)]');
-    const caretColor = isHellMode ? 'text-red-600' : 'text-blue-600';
-    const btnHover = isHellMode ? 'hover:bg-red-600' : 'hover:bg-blue-600';
+    const inputPlaceholder = isProcessing || combatState.是否战斗中
+        ? "处理中..."
+        : combatState.是否战斗中
+            ? (enableCombatUI ? "战斗中 | 输入文字进行自由行动..." : "战斗模式 | 请输入指令...")
+            : "你打算做什么？";
 
     return (
-        <div className="p-6 z-20 bg-gradient-to-t from-black via-zinc-900/90 to-transparent pt-4">
+        <div className="p-4 md:p-6 z-20 pt-8" style={{
+            background: 'linear-gradient(to top, #0e1217, rgba(14,18,23,0.8) 50%, transparent)'
+        }}>
             
             {commandQueue.length > 0 && (
-                <div className="mb-3 animate-in slide-in-from-bottom-2">
+                <div className="mb-3 animate-in slide-in-from-bottom-2 max-w-4xl mx-auto">
                     <div className="flex items-center gap-2 text-[10px] text-zinc-400 uppercase tracking-widest mb-2">
                         <Command size={10} />
                         用户指令
                     </div>
                     <div className="flex flex-wrap gap-2">
                         {commandQueue.map(cmd => (
-                            <div key={cmd.id} className="bg-zinc-900 border border-amber-500/70 text-amber-300 text-xs px-2 py-1 flex items-center gap-2 rounded">
+                            <div key={cmd.id} className="bg-white/5 border border-white/10 text-amber-200 text-xs px-2 py-1 flex items-center gap-2 rounded-full">
                                 <span>{cmd.text}</span>
                                 <button 
                                     type="button"
@@ -94,49 +96,41 @@ export const GameInput: React.FC<GameInputProps> = ({
                 </div>
             )}
 
-            <form onSubmit={handleSubmit} className="relative group max-w-4xl mx-auto flex items-end gap-2 sm:gap-3">
-                {onReroll ? (
+            <form onSubmit={handleSubmit} className="relative group max-w-4xl mx-auto flex items-center gap-3">
+                {onReroll && (
                     <button
                         type="button"
                         onClick={!isProcessing ? onReroll : undefined}
                         disabled={isProcessing}
                         title="重掷"
-                        aria-label="重掷"
-                        className={`bg-white text-black ${actionBtnSize} transform -skew-x-6 border-2 border-transparent transition-all flex items-center justify-center shadow-lg
+                        className={`w-10 h-10 flex items-center justify-center rounded-full transition-all duration-300
                             ${isProcessing 
-                                ? 'bg-zinc-800 text-zinc-500 border-zinc-700' 
-                                : `hover:border-white ${btnHover} hover:text-white`
+                                ? 'text-zinc-600 cursor-not-allowed' 
+                                : 'text-zinc-400 hover:text-white hover:bg-white/10 active:scale-95'
                             }
                         `}
                     >
-                        <div className="transform skew-x-6 font-display uppercase tracking-widest text-xs font-bold flex items-center gap-2">
-                            <RotateCcw size={16} />
-                        </div>
+                        <RotateCcw size={20} className={isProcessing ? 'animate-spin' : ''} />
                     </button>
-                ) : (
-                    <div className={actionBtnSize} />
                 )}
 
                 <div className="flex-1 relative">
-                    <div className="flex justify-end mb-2 opacity-50 hover:opacity-100 transition-opacity">
+                    <div className="flex justify-end mb-1 opacity-0 group-hover:opacity-100 transition-opacity absolute -top-6 right-0">
                         {isProcessing && (
-                            <span className="text-xs text-blue-500 animate-pulse font-mono">
-                                AI IS GENERATING RESPONSE...
+                            <span className="text-[10px] text-zinc-400 animate-pulse font-mono tracking-widest">
+                                AI GENERATING...
                             </span>
                         )}
                     </div>
 
-                    <div className={`relative bg-black transform -skew-x-6 border-2 flex items-center p-1 shadow-lg transition-all ${borderColor}`}>
-                        <div className={`pl-4 pr-2 transform skew-x-6 ${caretColor}`}>
-                            <span className="font-display text-2xl">{`>`}</span>
-                        </div>
+                    <div className={`relative flex items-center bg-slate-900/80 rounded-sm px-5 py-3 transition-all duration-300 focus-within:bg-slate-800 focus-within:ring-1 focus-within:ring-cyan-500/50 border border-slate-700/50`}>
                         <input
                             type="text"
                             value={input}
                             onChange={handleInputChange}
-                            placeholder={isProcessing ? "处理中..." : combatState.是否战斗中 ? (enableCombatUI ? "战斗中 | 输入文字进行自由行动..." : "战斗模式 | 请输入指令...") : "你打算做什么？"}
+                            placeholder={inputPlaceholder}
                             disabled={isProcessing}
-                            className="flex-1 bg-transparent text-white font-display text-xl px-2 py-3 outline-none placeholder-zinc-700 transform skew-x-6 disabled:cursor-not-allowed"
+                            className="flex-1 bg-transparent text-slate-100 text-sm outline-none placeholder:text-slate-500 disabled:cursor-not-allowed font-ui tracking-wide"
                             autoFocus
                         />
                     </div>
@@ -145,20 +139,19 @@ export const GameInput: React.FC<GameInputProps> = ({
                 <button 
                     type={isProcessing ? "button" : "submit"}
                     onClick={isProcessing ? handleStop : undefined}
-                    className={`bg-white text-black ${actionBtnSize} transform -skew-x-6 border-2 border-transparent transition-all flex items-center justify-center shadow-lg
+                    disabled={!input.trim() && !isProcessing && commandQueue.length === 0}
+                    className={`w-10 h-10 flex items-center justify-center rounded-sm transition-all duration-300 shadow-lg
                         ${isProcessing 
-                            ? 'bg-red-600 text-white hover:bg-red-500 border-red-400' 
-                            : `hover:border-white ${btnHover} hover:text-white disabled:bg-zinc-800 disabled:text-zinc-600`
+                            ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 border border-red-500/30' 
+                            : 'bg-cyan-600/20 text-cyan-400 hover:bg-cyan-500/30 border border-cyan-500/30 disabled:opacity-30 disabled:cursor-not-allowed'
                         }
                     `}
                 >
-                    <div className="transform skew-x-6 font-display uppercase tracking-widest text-lg font-bold flex items-center gap-2">
-                        {isProcessing ? (
-                            <>
-                                <Square size={16} fill="currentColor" />
-                            </>
-                        ) : 'ACT'}
-                    </div>
+                    {isProcessing ? (
+                        <Square size={16} fill="currentColor" />
+                    ) : (
+                        <ArrowUp size={20} />
+                    )}
                 </button>
             </form>
         </div>

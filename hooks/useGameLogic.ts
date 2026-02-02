@@ -1,11 +1,14 @@
 ﻿
 import { useState, useEffect, useRef } from 'react';
-import { GameState, AppSettings, LogEntry, InventoryItem, TavernCommand, ActionOption, PhoneMessage, PhoneThread, PhonePendingMessage, Confidant, MemorySystem, MemoryEntry, SaveSlot, Task, ContextModuleConfig, PhonePost, PhoneAIResponse } from '../types';
+import { GameState, AppSettings, LogEntry, InventoryItem, TavernCommand, ActionOption, PhoneMessage, PhoneThread, PhonePendingMessage, Confidant, MemorySystem, MemoryEntry, SaveSlot, Task, ContextModuleConfig, PhonePost, PhoneAIResponse, ForumPost, ForumReply } from '../types';
 import { createNewGameState } from '../utils/dataMapper';
 import { computeMaxCarry, computeMaxHp, computeMaxMind, computeMaxStamina } from '../utils/characterMath';
-import { generateDungeonMasterResponse, generatePhoneResponse, generateWorldInfoResponse, DEFAULT_PROMPT_MODULES, DEFAULT_MEMORY_CONFIG, dispatchAIRequest, generateMemorySummary, extractThinkingBlocks, parseAIResponseText, mergeThinkingSegments, resolveServiceConfig } from '../utils/ai';
+import { applyDynamicLandmarks } from '../utils/mapDynamic';
+import { generateDungeonMasterResponse, generatePhoneResponse, generateWorldInfoResponse, DEFAULT_PROMPT_MODULES, DEFAULT_MEMORY_CONFIG, dispatchAIRequest, generateMemorySummary, extractThinkingBlocks, parseAIResponseText, mergeThinkingSegments, resolveServiceConfig, generateServiceCommands } from '../utils/ai';
 import { P_MEM_S2M, P_MEM_M2L } from '../prompts';
 import { Difficulty } from '../types/enums';
+import { normalizePhoneState } from '../utils/normalizers';
+import { createMicroserviceQueue } from '../utils/microserviceQueue';
 
 type CommandKind = 'EQUIP' | 'UNEQUIP' | 'USE' | 'TOGGLE';
 
@@ -63,11 +66,12 @@ const DEFAULT_CONTEXT_MODULES: ContextModuleConfig[] = [
     { id: 'm_input', type: 'USER_INPUT', name: '玩家输入', enabled: true, order: 13, params: {} },
 ];
 
-const DEFAULT_SETTINGS: AppSettings = {
+export const DEFAULT_SETTINGS: AppSettings = {
     backgroundImage: '',
     fontSize: 'medium',
     enableActionOptions: true,
     enableStreaming: true,
+    enableCombatUI: true,
     chatLogLimit: 30,
     promptModules: DEFAULT_PROMPT_MODULES,
     memoryConfig: DEFAULT_MEMORY_CONFIG,
@@ -99,6 +103,15 @@ const DEFAULT_SETTINGS: AppSettings = {
         enableNarrativePerspective: true,
         narrativePerspective: 'third',
     }
+};
+
+const MICROSERVICE_PRIORITIES: Record<string, number> = {
+    npcSync: 1,
+    npcBrain: 2,
+    social: 3,
+    world: 4,
+    phone: 5,
+    memory: 6
 };
 
 const generateNextId = (prefix: string, list: any[]): string => {
@@ -297,6 +310,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     const [memorySummaryState, setMemorySummaryState] = useState<MemorySummaryState | null>(null);
     const [pendingInteraction, setPendingInteraction] = useState<PendingInteraction | null>(null);
     const [phoneNotifications, setPhoneNotifications] = useState<{ id: string; title: string; message: string }[]>([]);
+    const microserviceQueueRef = useRef(createMicroserviceQueue());
     const silentUpdateInFlight = useRef(false);
     const lastWorldUpdateRef = useRef<string | null>(null);
     const abortControllerRef = useRef<AbortController | null>(null);
@@ -416,6 +430,46 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         }
     }, [gameState.回合数, gameState.当前地点]);
 
+    useEffect(() => {
+        if (!gameState.地图) return;
+        const locationName = gameState.当前地点 || '';
+        const floor = typeof gameState.当前楼层 === 'number' ? gameState.当前楼层 : 0;
+        const currentPos = gameState.世界坐标 || { x: 0, y: 0 };
+        const story = gameState.剧情 as any;
+        const storyText = [
+            story?.备注,
+            story?.主线?.当前篇章,
+            story?.主线?.关键节点,
+            story?.引导?.当前目标
+        ].filter(Boolean).join(' ');
+        const text = [locationName, storyText].filter(Boolean).join(' ');
+        if (!text.trim()) return;
+        const nextMap = applyDynamicLandmarks({
+            mapData: gameState.地图,
+            text,
+            locationName,
+            currentPos,
+            floor,
+            maxPerFloor: 60
+        });
+        const updatedLocations = (nextMap.surfaceLocations || []).map(loc => {
+            if (!locationName || !loc?.name) return loc;
+            const matched = locationName.includes(loc.name) || loc.name.includes(locationName);
+            if (!matched || loc.visited) return loc;
+            return { ...loc, visited: true };
+        });
+        const changed = updatedLocations.some((loc, idx) => loc !== nextMap.surfaceLocations?.[idx]);
+        if (nextMap.surfaceLocations !== gameState.地图.surfaceLocations || changed) {
+            setGameState(prev => ({
+                ...prev,
+                地图: {
+                    ...prev.地图,
+                    surfaceLocations: changed ? updatedLocations : nextMap.surfaceLocations
+                }
+            }));
+        }
+    }, [gameState.当前地点, gameState.剧情, gameState.世界坐标, gameState.当前楼层]);
+
     const manualSave = (slotId: number | string) => {
         const saveKey = `danmachi_save_manual_${slotId}`;
         const optimizedState = createStorageSnapshot(gameState);
@@ -440,7 +494,20 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         if (raw) {
             try {
                 const parsed = JSON.parse(raw);
-                const state = parsed.data || parsed;
+                let state = parsed.data || parsed;
+
+                // Inject Global Settings
+                const globalSys = localStorage.getItem('danmachi_system_settings_global');
+                if (globalSys) {
+                    try {
+                        const globalSettings = JSON.parse(globalSys);
+                        state = {
+                            ...state,
+                            系统设置: { ...(state.系统设置 || {}), ...globalSettings }
+                        };
+                    } catch(e) {}
+                }
+
                 setGameState(ensureDerivedStats(state));
             } catch(e) { console.error("Load failed", e); }
         }
@@ -495,7 +562,19 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         const systemLogs: LogEntry[] = [];
         if (Array.isArray(commands)) {
             commands.forEach(cmd => {
-                try { updateStateByPath(nextState, cmd.key, cmd.value, cmd.action); } catch (e) { console.warn(`Command failed: ${cmd?.action} ${cmd?.key}`, e); }
+                try {
+                    const normalizedAction = (cmd as any)?.action ?? (cmd as any)?.type ?? (cmd as any)?.command;
+                    const normalizedKey = (cmd as any)?.key ?? (cmd as any)?.path;
+                    if (!normalizedAction || !normalizedKey) {
+                        console.warn('Command failed: missing action/key', cmd);
+                        return;
+                    }
+                    updateStateByPath(nextState, normalizedKey, (cmd as any)?.value, normalizedAction);
+                } catch (e) {
+                    const action = (cmd as any)?.action ?? (cmd as any)?.type;
+                    const key = (cmd as any)?.key ?? (cmd as any)?.path;
+                    console.warn(`Command failed: ${action} ${key}`, e);
+                }
             });
         }
         if (state.战斗.是否战斗中 && !nextState.战斗.是否战斗中) {
@@ -604,6 +683,114 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         if (!aiCfg) return false;
         const resolved = resolveServiceConfig(cfg, 'phone');
         return !!resolved?.apiKey;
+    };
+
+    const isMicroserviceMode = () => settings.aiConfig?.mode === 'separate';
+
+    const isServiceConfigured = (serviceKey: string) => {
+        try {
+            const resolved = resolveServiceConfig(settings, serviceKey);
+            return !!resolved?.apiKey;
+        } catch (e) {
+            return false;
+        }
+    };
+
+    const buildServiceInput = (
+        serviceKey: string,
+        state: GameState,
+        meta: { playerInput: string; logs: { sender: string; text: string }[]; appliedCommands: TavernCommand[] }
+    ) => {
+        const base = {
+            当前日期: state.当前日期,
+            游戏时间: state.游戏时间,
+            当前地点: state.当前地点,
+            当前楼层: state.当前楼层,
+            世界坐标: state.世界坐标
+        };
+        const socialBrief = (state.社交 || []).map(c => ({
+            姓名: c.姓名,
+            是否在场: c.是否在场,
+            位置详情: c.位置详情,
+            坐标: c.坐标,
+            好感度: c.好感度,
+            关系状态: c.关系状态,
+            是否队友: c.是否队友,
+            特别关注: c.特别关注,
+            记忆末条: c.记忆 && c.记忆.length > 0 ? c.记忆[c.记忆.length - 1].内容 : ''
+        }));
+        const payload: any = {
+            ...base,
+            玩家输入: meta.playerInput,
+            叙事: meta.logs,
+            已应用指令: meta.appliedCommands
+        };
+        if (serviceKey === 'npcSync') {
+            payload.社交 = socialBrief.map(c => ({
+                姓名: c.姓名,
+                是否在场: c.是否在场,
+                位置详情: c.位置详情,
+                坐标: c.坐标
+            }));
+        } else if (serviceKey === 'npcBrain') {
+            payload.社交 = socialBrief;
+            payload.NPC后台跟踪 = state.世界?.NPC后台跟踪 || [];
+            payload.任务 = state.任务 || [];
+            payload.剧情 = state.剧情 || {};
+        } else if (serviceKey === 'social') {
+            payload.社交 = socialBrief;
+            payload.剧情 = state.剧情 || {};
+        } else {
+            payload.社交 = socialBrief;
+        }
+        return JSON.stringify(payload, null, 2);
+    };
+
+    const enqueueMicroserviceTask = (serviceKey: string, input: string, stateSnapshot: GameState, priority: number) => {
+        if (!isMicroserviceMode()) return;
+        if (!isServiceConfigured(serviceKey)) return;
+        microserviceQueueRef.current.enqueue(async () => {
+            pushDebugToast('MS', `${serviceKey} start`);
+            try {
+                const result = await generateServiceCommands(serviceKey, input, stateSnapshot, settings);
+                setDebugLast('__DXC_MS_LAST', {
+                    ts: Date.now(),
+                    serviceKey,
+                    tavern_commands: result.tavern_commands,
+                    rawResponse: result.rawResponse,
+                    repairNote: result.repairNote
+                });
+                if (shouldDebugMicroservice()) {
+                    console.warn('[DXC][MS]', serviceKey, 'commands=', result.tavern_commands?.length || 0);
+                }
+                if (!result.tavern_commands || result.tavern_commands.length === 0) {
+                    pushDebugToast('MS', `${serviceKey} empty`);
+                    return;
+                }
+                setGameState(prev => processTavernCommands(prev, result.tavern_commands).newState);
+                pushDebugToast('MS', `${serviceKey} applied=${result.tavern_commands.length}`);
+            } catch (e) {
+                const message = e instanceof Error ? e.message : 'unknown error';
+                setDebugLast('__DXC_MS_LAST', {
+                    ts: Date.now(),
+                    serviceKey,
+                    error: message
+                });
+                pushDebugToast('MS', `${serviceKey} error: ${message}`);
+                console.error(`Microservice ${serviceKey} failed`, e);
+            }
+        }, { priority });
+    };
+
+    const enqueuePhoneSyncPlan = (plan: any, baseState: GameState) => {
+        if (!plan) return;
+        if (!isMicroserviceMode()) {
+            handlePhoneSyncPlan(plan, baseState);
+            return;
+        }
+        microserviceQueueRef.current.enqueue(async () => {
+            await handlePhoneSyncPlan(plan, baseState);
+        }, { priority: MICROSERVICE_PRIORITIES.phone });
     };
 
     const upsertPhoneThread = (phone: any, threadType: 'private' | 'group' | 'public', title: string, members?: string[]) => {
@@ -719,6 +906,93 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         }, 4500);
     };
 
+    const DEBUG_BUILD_TAG = '2026-02-02-1945';
+
+    if (typeof window !== 'undefined') {
+        (window as any).__DXC_DEBUG_BUILD = DEBUG_BUILD_TAG;
+    }
+
+    const shouldDebugMicroservice = () => {
+        if (typeof window === 'undefined') return false;
+        return localStorage.getItem('dxc_debug_ms') === '1';
+    };
+
+    const pushDebugToast = (title: string, message: string) => {
+        if (!shouldDebugMicroservice()) return;
+        pushPhoneNotification(`DEBUG ${title}`, message);
+    };
+
+    const setDebugLast = (key: string, payload: any) => {
+        if (typeof window === 'undefined') return;
+        (window as any)[key] = payload;
+    };
+
+    useEffect(() => {
+        if (!shouldDebugMicroservice()) return;
+        pushPhoneNotification('DEBUG READY', 'microservice debug enabled');
+        if (typeof window !== 'undefined') {
+            (window as any).__dxcDebugToast = (msg?: string) => {
+                pushDebugToast('MANUAL', msg || 'ping');
+                return 'ok';
+            };
+        }
+        console.warn('DEBUG READY', DEBUG_BUILD_TAG);
+        console.info('[DXC][DEBUG] microservice debug enabled');
+    }, []);
+
+    useEffect(() => {
+        if (!shouldDebugMicroservice()) return;
+        if (typeof window === 'undefined') return;
+        const summarizeConfig = (serviceKey: string) => {
+            const cfg = resolveServiceConfig(settings, serviceKey);
+            return {
+                hasKey: !!cfg?.apiKey,
+                provider: cfg?.provider,
+                baseUrl: cfg?.baseUrl,
+                modelId: cfg?.modelId
+            };
+        };
+        (window as any).__dxcDebugToast = (msg?: string) => {
+            pushDebugToast('MANUAL', msg || 'ping');
+            return 'ok';
+        };
+        (window as any).__dxcDebug = {
+            build: DEBUG_BUILD_TAG,
+            dump: () => ({
+                mode: settings.aiConfig?.mode,
+                useServiceOverrides: settings.aiConfig?.useServiceOverrides,
+                serviceOverridesEnabled: settings.aiConfig?.serviceOverridesEnabled,
+                isMicroserviceMode: isMicroserviceMode(),
+                isProcessing,
+                gameTime: gameState.游戏时间,
+                nextWorldUpdate: gameState.世界?.下次更新,
+                services: {
+                    world: summarizeConfig('world'),
+                    memory: summarizeConfig('memory'),
+                    social: summarizeConfig('social'),
+                    npcSync: summarizeConfig('npcSync'),
+                    npcBrain: summarizeConfig('npcBrain'),
+                    phone: summarizeConfig('phone')
+                }
+            }),
+            last: () => ({
+                ms: (window as any).__DXC_MS_LAST,
+                world: (window as any).__DXC_WORLD_LAST
+            }),
+            forceWorldUpdate: () => {
+                handleWorldInfoUpdate('debug-force', gameState);
+                return 'queued';
+            },
+            forceService: (serviceKey: string) => {
+                const meta = { playerInput: '[DEBUG]', logs: [], appliedCommands: [] };
+                const input = buildServiceInput(serviceKey, gameState, meta);
+                const priority = (MICROSERVICE_PRIORITIES as any)?.[serviceKey] ?? 5;
+                enqueueMicroserviceTask(serviceKey, input, gameState, priority);
+                return 'queued';
+            }
+        };
+    }, [settings, gameState, isProcessing]);
+
     const mergeThreadList = (base: PhoneThread[] = [], incoming: PhoneThread[] = []) => {
         const map = new Map(base.map(t => [t.id, t]));
         incoming.forEach(t => {
@@ -761,7 +1035,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             phone.对话 = dialog;
         }
         if (updates.待发送) phone.待发送 = updates.待发送;
-        nextState.手机 = phone;
+        nextState.手机 = normalizePhoneState(phone);
         return nextState;
     };
 
@@ -957,6 +1231,10 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             }
             const summaryRequest = getMemorySummaryRequest(baseState);
             if (summaryRequest) {
+                pushDebugToast(
+                    'MEMORY',
+                    `${summaryRequest.type} trigger: entries=${Array.isArray(summaryRequest.entries) ? summaryRequest.entries.length : 0}`
+                );
                 setPendingInteraction({ input, contextType, commandsOverride, stateOverride, logInputOverride });
                 setMemorySummaryState(summaryRequest);
                 setTimeout(() => setDraftInput(input), 0);
@@ -1017,18 +1295,25 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             
             let nextStateForPhoneSync: GameState | null = null;
             setLastAIThinking(aiResponse.thinking || '');
+            const rawCommandsForService = Array.isArray(aiResponse.tavern_commands) ? aiResponse.tavern_commands : [];
+            const filteredCommandsForService = aiResponse.phone_sync_plan
+                ? rawCommandsForService.filter(cmd => !(typeof cmd?.key === 'string' && cmd.key.startsWith('gameState.手机')))
+                : rawCommandsForService;
+            const responseLogsForService = Array.isArray(aiResponse.logs) ? aiResponse.logs : [];
+            const narrativeForService = aiResponse.narrative || '';
+            const logsForService = responseLogsForService.length > 0
+                ? responseLogsForService
+                : (narrativeForService ? [{ sender: '旁白', text: narrativeForService }] : []);
             setGameState(prev => {
                 if (aiResponse.rawResponse) setLastAIResponse(aiResponse.rawResponse);
                 if (aiResponse.action_options) setCurrentOptions(aiResponse.action_options || []);
 
                 const responseId = generateLegacyId();
                 const responseSnapshot = JSON.stringify(createStorageSnapshot(stateWithUserLog));
-                const rawCommands = Array.isArray(aiResponse.tavern_commands) ? aiResponse.tavern_commands : [];
-                const commands = aiResponse.phone_sync_plan
-                    ? rawCommands.filter(cmd => !(typeof cmd?.key === 'string' && cmd.key.startsWith('gameState.手机')))
-                    : rawCommands;
-                let logs = Array.isArray(aiResponse.logs) ? aiResponse.logs : [];
-                const narrative = aiResponse.narrative || "";
+                const rawCommands = rawCommandsForService;
+                const commands = filteredCommandsForService;
+                let logs = responseLogsForService;
+                const narrative = narrativeForService;
                 
                 if (logs.length === 0 && !narrative && aiResponse.rawResponse) {
                     logs = [{ sender: "system", text: `(数据解析异常，原始响应):\n${aiResponse.rawResponse}` }];
@@ -1107,7 +1392,37 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             });
 
             if (aiResponse.phone_sync_plan && nextStateForPhoneSync) {
-                handlePhoneSyncPlan(aiResponse.phone_sync_plan, nextStateForPhoneSync);
+                enqueuePhoneSyncPlan(aiResponse.phone_sync_plan, nextStateForPhoneSync);
+            }
+
+            if (nextStateForPhoneSync && isMicroserviceMode()) {
+                const meta = {
+                    playerInput: input,
+                    logs: logsForService,
+                    appliedCommands: filteredCommandsForService
+                };
+                const npcNames = (nextStateForPhoneSync.社交 || []).map(c => c.姓名).filter(Boolean);
+                const logText = logsForService.map(l => l.text).join('\n');
+                const mentionedNpc = npcNames.some(name => logText.includes(name));
+                const locationChanged = baseState.当前地点 !== nextStateForPhoneSync.当前地点;
+                const hasTracking = Array.isArray(nextStateForPhoneSync.世界?.NPC后台跟踪) && nextStateForPhoneSync.世界?.NPC后台跟踪.length > 0;
+                pushDebugToast(
+                    'MS GATE',
+                    `npc=${mentionedNpc ? 'Y' : 'N'} track=${hasTracking ? 'Y' : 'N'} move=${locationChanged ? 'Y' : 'N'}`
+                );
+                const socialInput = buildServiceInput('social', nextStateForPhoneSync, meta);
+                const npcSyncInput = buildServiceInput('npcSync', nextStateForPhoneSync, meta);
+                const npcBrainInput = buildServiceInput('npcBrain', nextStateForPhoneSync, meta);
+
+                if (locationChanged) {
+                    enqueueMicroserviceTask('npcSync', npcSyncInput, nextStateForPhoneSync, MICROSERVICE_PRIORITIES.npcSync);
+                }
+                if (mentionedNpc || hasTracking) {
+                    enqueueMicroserviceTask('npcBrain', npcBrainInput, nextStateForPhoneSync, MICROSERVICE_PRIORITIES.npcBrain);
+                }
+                if (mentionedNpc) {
+                    enqueueMicroserviceTask('social', socialInput, nextStateForPhoneSync, MICROSERVICE_PRIORITIES.social);
+                }
             }
         } catch (error: any) {
             if (isAbortError(error)) {
@@ -1543,8 +1858,12 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             setPhoneProcessingScope(null);
         }
     };
-    const handleCreatePublicPost = async (content: string, imageDesc?: string, topic?: string) => {
-        if (!content.trim()) return;
+    const handleCreatePublicPost = async (payload: { title: string; content: string; imageDesc?: string; boardName?: string }) => {
+        const title = payload?.title?.trim() || '';
+        const content = payload?.content?.trim() || '';
+        const imageDesc = payload?.imageDesc;
+        const boardName = payload?.boardName;
+        if (!content) return;
         const localCheck = isPhoneLocallyAvailable(gameState);
         if (!localCheck.ok) {
             alert(localCheck.reason || '当前无法使用手机');
@@ -1552,18 +1871,19 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         }
         const timestampValue = Date.now();
         const postId = `Forum_${timestampValue}`;
-        const newPost: PhonePost = {
+        const newPost: ForumPost = {
             id: postId,
+            标题: title || content.slice(0, 20),
+            内容: content,
             发布者: gameState.角色.姓名 || 'Player',
             头像: gameState.角色.头像 || '',
-            内容: content.trim(),
             时间戳: gameState.游戏时间 || '未知',
             timestampValue,
+            板块: boardName || '热门',
             点赞数: 0,
-            评论: [],
+            回复: [],
             图片描述: imageDesc || undefined,
-            可见性: 'public',
-            话题: topic ? [topic] : undefined
+            话题标签: boardName ? [boardName] : undefined
         };
         const nextState: GameState = {
             ...gameState,
@@ -1577,18 +1897,18 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         };
         setGameState(nextState);
         const descText = imageDesc ? `（图片描述：${imageDesc}）` : '';
-        const topicText = topic ? `（板块：${topic}）` : '';
+        const topicText = boardName ? `（板块：${boardName}）` : '';
         if (!isPhoneApiConfigured(settings)) {
-            let finalState = appendPhoneMemoryEntries(nextState, [`【手机】论坛发布：${content.trim()}`]);
+            let finalState = appendPhoneMemoryEntries(nextState, [`【手机】论坛发布：${title || content}`]);
             setGameState(finalState);
-            handleWorldInfoUpdate(`论坛动态：${content.trim()}`, finalState);
+            handleWorldInfoUpdate(`论坛动态：${title || content}`, finalState);
             return;
         }
         try {
             setIsPhoneProcessing(true);
             setPhoneProcessingThreadId(null);
             setPhoneProcessingScope('forum');
-            const phoneResp = await generatePhoneResponse(`[PHONE_POST] 我在公共论坛发布帖子：${content.trim()}${descText}${topicText}`, nextState, settings);
+            const phoneResp = await generatePhoneResponse(`[PHONE_POST] 我在公共论坛发布帖子：【${title || content}】${content}${descText}${topicText}`, nextState, settings);
             if (!phoneResp.allowed) {
                 alert(phoneResp.blocked_reason || '当前剧情环境无法使用手机');
                 setGameState(prev => {
@@ -1611,22 +1931,83 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             let updatedState: GameState | null = null;
             setGameState(prev => {
                 let finalState = applyPhoneResponseToState(prev, phoneResp, gameState.角色?.姓名 || 'Player');
-                finalState = appendPhoneMemoryEntries(finalState, [`【手机】论坛发布：${content.trim()}`]);
+                finalState = appendPhoneMemoryEntries(finalState, [`【手机】论坛发布：${title || content}`]);
                 updatedState = finalState;
                 return finalState;
             });
             if (updatedState) {
-                handleWorldInfoUpdate(`论坛动态：${content.trim()}`, updatedState);
+                handleWorldInfoUpdate(`论坛动态：${title || content}`, updatedState);
             }
         } catch (e: any) {
             alert(`手机API调用失败: ${e.message || '未知错误'}`);
-            setGameState(prev => appendPhoneMemoryEntries(prev, [`【手机】论坛发布：${content.trim()}`]));
-            handleWorldInfoUpdate(`论坛动态：${content.trim()}`, nextState);
+            setGameState(prev => appendPhoneMemoryEntries(prev, [`【手机】论坛发布：${title || content}`]));
+            handleWorldInfoUpdate(`论坛动态：${title || content}`, nextState);
         } finally {
             setIsPhoneProcessing(false);
             setPhoneProcessingThreadId(null);
             setPhoneProcessingScope(null);
         }
+    };
+    const handleLikeForumPost = (postId: string) => {
+        if (!postId) return;
+        setGameState(prev => {
+            const phone = prev.手机;
+            if (!phone) return prev;
+            const nextPosts = (phone.公共帖子?.帖子 || []).map(post => {
+                if (post.id !== postId) return post;
+                return { ...post, 点赞数: (post.点赞数 || 0) + 1 };
+            });
+            return {
+                ...prev,
+                手机: {
+                    ...phone,
+                    公共帖子: {
+                        ...(phone.公共帖子 || {}),
+                        帖子: nextPosts
+                    }
+                }
+            };
+        });
+    };
+    const handleReplyForumPost = (payload: { postId: string; content: string }) => {
+        const postId = payload?.postId;
+        const content = payload?.content?.trim();
+        if (!postId || !content) return;
+        const localCheck = isPhoneLocallyAvailable(gameState);
+        if (!localCheck.ok) {
+            alert(localCheck.reason || '当前无法使用手机');
+            return;
+        }
+        const replyId = `Reply_${Date.now()}`;
+        const reply: ForumReply = {
+            id: replyId,
+            楼层: 1,
+            发布者: gameState.角色?.姓名 || 'Player',
+            内容: content,
+            时间戳: gameState.游戏时间 || '未知'
+        };
+        setGameState(prev => {
+            const phone = prev.手机;
+            if (!phone) return prev;
+            const nextPosts = (phone.公共帖子?.帖子 || []).map(post => {
+                if (post.id !== postId) return post;
+                const replies = Array.isArray(post.回复) ? post.回复 : [];
+                const nextReply = { ...reply, 楼层: replies.length + 1 };
+                return { ...post, 回复: [...replies, nextReply] };
+            });
+            let nextState = {
+                ...prev,
+                手机: {
+                    ...phone,
+                    公共帖子: {
+                        ...(phone.公共帖子 || {}),
+                        帖子: nextPosts
+                    }
+                }
+            };
+            nextState = appendPhoneMemoryEntries(nextState, [`【手机】论坛回复：${content}`]);
+            return nextState;
+        });
     };
     const handleWaitForPhoneReply = (thread?: PhoneThread | null) => {
         if (!thread || isProcessing) return;
@@ -1676,36 +2057,60 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         });
     };
     const handleWorldInfoUpdate = async (reason: string, stateOverride?: GameState) => {
-        if (silentUpdateInFlight.current || isProcessing) return;
+        if (silentUpdateInFlight.current || isProcessing) {
+            pushDebugToast('WORLD', `skip: ${silentUpdateInFlight.current ? 'in-flight' : 'processing'}`);
+            return;
+        }
         silentUpdateInFlight.current = true;
-        try {
-            const baseState = stateOverride || gameState;
-            const input = reason ? `【系统】世界情报更新：${reason}` : '【系统】世界情报静默更新';
-            const aiResponse = await generateWorldInfoResponse(
-                input,
-                baseState,
-                settings,
-                undefined,
-                undefined
-            );
-            let nextStateForPhoneSync: GameState | null = null;
-            setGameState(prev => {
-                const rawCommands = Array.isArray(aiResponse.tavern_commands) ? aiResponse.tavern_commands : [];
-                const commands = aiResponse.phone_sync_plan
-                    ? rawCommands.filter(cmd => !(typeof cmd?.key === 'string' && cmd.key.startsWith('gameState.手机')))
-                    : rawCommands;
-                const { newState } = processTavernCommands(prev, commands);
-                newState.处理中 = false;
-                nextStateForPhoneSync = newState;
-                return newState;
-            });
-            if (aiResponse.phone_sync_plan && nextStateForPhoneSync) {
-                handlePhoneSyncPlan(aiResponse.phone_sync_plan, nextStateForPhoneSync);
+        const baseState = stateOverride || gameState;
+        const input = reason ? `【系统】世界情报更新：${reason}` : '【系统】世界情报静默更新';
+        const runUpdate = async () => {
+            pushDebugToast('WORLD', `update start: ${reason || 'silent'}`);
+            try {
+                const aiResponse = await generateWorldInfoResponse(
+                    input,
+                    baseState,
+                    settings,
+                    undefined,
+                    undefined
+                );
+                let nextStateForPhoneSync: GameState | null = null;
+                setGameState(prev => {
+                    const rawCommands = Array.isArray(aiResponse.tavern_commands) ? aiResponse.tavern_commands : [];
+                    const commands = aiResponse.phone_sync_plan
+                        ? rawCommands.filter(cmd => !(typeof cmd?.key === 'string' && cmd.key.startsWith('gameState.手机')))
+                        : rawCommands;
+                    const { newState } = processTavernCommands(prev, commands);
+                    newState.处理中 = false;
+                    nextStateForPhoneSync = newState;
+                    return newState;
+                });
+                setDebugLast('__DXC_WORLD_LAST', {
+                    ts: Date.now(),
+                    tavern_commands: aiResponse.tavern_commands,
+                    rawResponse: aiResponse.rawResponse,
+                    repairNote: aiResponse.repairNote
+                });
+                pushDebugToast('WORLD', `update cmds=${Array.isArray(aiResponse.tavern_commands) ? aiResponse.tavern_commands.length : 0}`);
+                if (aiResponse.phone_sync_plan && nextStateForPhoneSync) {
+                    enqueuePhoneSyncPlan(aiResponse.phone_sync_plan, nextStateForPhoneSync);
+                }
+            } catch (e) {
+                const message = e instanceof Error ? e.message : 'unknown error';
+                setDebugLast('__DXC_WORLD_LAST', {
+                    ts: Date.now(),
+                    error: message
+                });
+                pushDebugToast('WORLD', `update error: ${message}`);
+                console.error('World info update failed', e);
+            } finally {
+                silentUpdateInFlight.current = false;
             }
-        } catch (e) {
-            console.error('World info update failed', e);
-        } finally {
-            silentUpdateInFlight.current = false;
+        };
+        if (isMicroserviceMode()) {
+            microserviceQueueRef.current.enqueue(runUpdate, { priority: MICROSERVICE_PRIORITIES.world });
+        } else {
+            await runUpdate();
         }
     };
     const handleMarkThreadRead = (threadId: string) => {
@@ -1734,6 +2139,31 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         });
     };
 
+    const calculateNextWorldUpdateTime = (
+        currentGameState: GameState,
+        frequency: SystemSettings['更新频率']
+    ): string | null => {
+        if (frequency === 'manual') return null; // Manual update means no auto '下次更新'
+
+        const currentTime = currentGameState.游戏时间;
+        if (!currentTime) return null;
+
+        let minutesToAdd = 0;
+        switch (frequency) {
+            case 'realtime':
+                minutesToAdd = 30; // 30 game minutes
+                break;
+            case 'fast':
+                minutesToAdd = 2 * 60; // 2 game hours
+                break;
+            case 'normal':
+                minutesToAdd = 8 * 60; // 8 game hours
+                break;
+        }
+
+        return advanceGameTimeByMinutes(currentTime, minutesToAdd).time;
+    };
+
     const handleSilentWorldUpdate = async () => {
         await handleWorldInfoUpdate('世界情报静默更新', gameState);
     };
@@ -1745,9 +2175,28 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         const key = gameState.世界?.下次更新 || '';
         if (nowValue >= nextValue && lastWorldUpdateRef.current !== key) {
             lastWorldUpdateRef.current = key;
+            pushDebugToast('WORLD', `due: now=${gameState.游戏时间} next=${gameState.世界?.下次更新 || 'unknown'}`);
             handleSilentWorldUpdate();
         }
     }, [gameState.游戏时间, gameState.世界?.下次更新]);
+
+    useEffect(() => {
+        const currentFrequency = settings.系统设置?.更新频率;
+        if (!currentFrequency || !gameState.游戏时间) return;
+
+        const newNextUpdateTime = calculateNextWorldUpdateTime(gameState, currentFrequency);
+
+        // Only update if it's actually different from current `下次更新`
+        if (newNextUpdateTime !== (gameState.世界?.下次更新 || null)) {
+            setGameState(prev => ({
+                ...prev,
+                世界: {
+                    ...prev.世界,
+                    下次更新: newNextUpdateTime
+                }
+            }));
+        }
+    }, [settings.系统设置?.更新频率, gameState.游戏时间]); // Depend on frequency and gameTime
 
     useEffect(() => {
         if (!gameState.手机?.待发送 || gameState.手机.待发送.length === 0) return;
@@ -1971,7 +2420,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         gameState, setGameState, settings, setSettings,
         commandQueue, pendingCommands, addToQueue, removeFromQueue, currentOptions, lastAIResponse, lastAIThinking, isProcessing, isStreaming, isPhoneProcessing, phoneProcessingThreadId, phoneProcessingScope, draftInput, setDraftInput,
         memorySummaryState, confirmMemorySummary, applyMemorySummary, cancelMemorySummary,
-        handleAIInteraction, stopInteraction, handlePlayerAction, handlePlayerInput, handleSendMessage, handleCreateMoment, handleCreatePublicPost, handleCreateThread, handleMarkThreadRead, handleSilentWorldUpdate, handleWaitForPhoneReply, saveSettings, manualSave, loadGame, updateConfidant, updateMemory,
+        handleAIInteraction, stopInteraction, handlePlayerAction, handlePlayerInput, handleSendMessage, handleCreateMoment, handleCreatePublicPost, handleReplyForumPost, handleLikeForumPost, handleCreateThread, handleMarkThreadRead, handleSilentWorldUpdate, handleWaitForPhoneReply, saveSettings, manualSave, loadGame, updateConfidant, updateMemory,
         handleReroll, handleEditLog, handleDeleteLog, handleEditUserLog, handleUpdateLogText, handleUserRewrite, handleDeleteTask,
         handleEditPhoneMessage, handleDeletePhoneMessage,
         phoneNotifications

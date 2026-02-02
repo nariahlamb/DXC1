@@ -140,6 +140,43 @@ export interface PhonePost {
   来源?: string;
 }
 
+export interface ForumBoard {
+  id: string;
+  名称: string;
+  图标?: string;
+  颜色?: string;
+  描述?: string;
+}
+
+export interface ForumReply {
+  id: string;
+  楼层: number;
+  发布者: string;
+  头像?: string;
+  内容: string;
+  时间戳: string;
+  引用楼层?: number;
+  点赞数?: number;
+}
+
+export interface ForumPost {
+  id: string;
+  标题: string;
+  内容: string;
+  发布者: string;
+  头像?: string;
+  时间戳: string;
+  timestampValue?: number;
+  板块: string;
+  话题标签?: string[];
+  置顶?: boolean;
+  精华?: boolean;
+  浏览数?: number;
+  点赞数: number;
+  回复: ForumReply[];
+  图片描述?: string;
+}
+
 export interface PhoneState {
   设备: {
     电量: number;
@@ -161,8 +198,8 @@ export interface PhoneState {
     帖子: PhonePost[];
   };
   公共帖子: {
-    板块?: string[];
-    帖子: PhonePost[];
+    板块?: ForumBoard[];
+    帖子: ForumPost[];
   };
   待发送?: PhonePendingMessage[];
 }

@@ -1,7 +1,8 @@
-
 import React from 'react';
-import { X, Scroll, PenTool } from 'lucide-react';
+import { Scroll, PenTool, Skull, Fingerprint, ShieldCheck } from 'lucide-react';
 import { Contract } from '../../../types';
+import { ModalWrapper } from '../../ui/ModalWrapper';
+import clsx from 'clsx';
 
 interface ContractModalProps {
   isOpen: boolean;
@@ -10,94 +11,84 @@ interface ContractModalProps {
 }
 
 export const ContractModal: React.FC<ContractModalProps> = ({ isOpen, onClose, contracts = [] }) => {
-  if (!isOpen) return null;
-
   return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-md p-4 animate-in fade-in duration-200">
-      
-      {/* Background Frame */}
-      <div className="w-full max-w-5xl h-[85vh] relative flex flex-col perspective-1000">
-        
-        {/* Header */}
-        <div className="bg-[#2c1a1a] p-6 flex justify-between items-center border-b-4 border-red-900 shadow-xl z-20 transform -rotate-1">
-             <div className="flex items-center gap-4 text-red-500">
-                <Scroll size={40} className="drop-shadow-md" />
-                <div>
-                    <h2 className="text-4xl font-display uppercase tracking-widest text-white text-shadow-red">契约</h2>
-                    <span className="text-xs font-mono text-zinc-400 tracking-wider">THOU ART I... AND I AM THOU...</span>
-                </div>
-             </div>
-             <button onClick={onClose} className="hover:text-white text-red-600 transition-colors border-2 border-red-600 hover:bg-red-600 p-2 rounded-full">
-                <X size={24} />
-             </button>
-        </div>
+    <ModalWrapper
+        isOpen={isOpen}
+        onClose={onClose}
+        title="Blood Contracts"
+        icon={<Scroll size={20} />}
+        size="m"
+        theme="contract"
+        className="flex flex-col"
+    >
+        <div className="flex-1 overflow-y-auto custom-scrollbar p-6 md:p-10 bg-gradient-to-b from-transparent to-red-950/20">
+            {/* Background Symbol */}
+            <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 opacity-[0.03] pointer-events-none">
+                 <Skull size={400} strokeWidth={0.5} />
+            </div>
 
-        {/* Content Area */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-10 bg-[url('https://www.transparenttextures.com/patterns/dark-wood.png')] bg-[#1a1212] relative shadow-[inset_0_0_100px_rgba(0,0,0,0.8)] border-x-4 border-b-4 border-[#3d2b2b]">
-            
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-12">
+            <div className="relative z-10 grid grid-cols-1 gap-6 max-w-2xl mx-auto">
                 {contracts.length > 0 ? contracts.map((c, idx) => (
                     <div 
                         key={c.id} 
-                        className="relative group perspective-500 hover:z-10"
-                        style={{ transitionDelay: `${idx * 100}ms` }}
+                        className="group relative bg-[#1a0f0f] border border-red-900/30 overflow-hidden transition-all hover:border-red-600/50 hover:shadow-[0_0_15px_rgba(185,28,28,0.2)]"
                     >
-                        {/* Paper Sheet */}
-                        <div className="relative bg-[#f0e6d2] text-black p-8 shadow-[10px_10px_30px_rgba(0,0,0,0.5)] transform transition-all duration-500 group-hover:rotate-0 group-hover:scale-105 group-hover:shadow-[20px_20px_50px_rgba(0,0,0,0.7)] origin-top-left"
-                             style={{ transform: `rotate(${idx % 2 === 0 ? '-2deg' : '2deg'})` }}
-                        >
-                            {/* Paper Texture Overlay */}
-                            <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/paper.png')] opacity-40 pointer-events-none" />
-                            <div className="absolute top-0 left-0 w-full h-full border-2 border-[#d4c5a9] m-2 pointer-events-none" />
+                        {/* Status Strip */}
+                        <div className={clsx(
+                            "absolute top-0 right-0 px-3 py-1 text-[10px] font-bold uppercase tracking-widest border-l border-b",
+                            c.状态 === 'Active' || c.状态 === '生效中'
+                                ? "bg-red-900/40 text-red-400 border-red-900/50" 
+                                : "bg-zinc-900/40 text-zinc-500 border-zinc-800"
+                        )}>
+                            {c.状态}
+                        </div>
 
-                            {/* Stamp - Status Feedback */}
-                            <div className={`absolute top-6 right-6 w-24 h-24 border-4 rounded-full flex items-center justify-center transform rotate-[-15deg] opacity-80 mix-blend-multiply pointer-events-none
-                                ${c.状态 === 'Active' || c.状态 === '生效中' ? 'border-red-800 text-red-800' : 'border-zinc-500 text-zinc-500'}
-                            `}>
-                                <div className="text-xl font-display font-bold uppercase tracking-widest border-y border-current py-1">
-                                    {c.状态}
+                        <div className="p-6 md:p-8 flex flex-col gap-4">
+                            <div className="flex items-start gap-4">
+                                <div className="p-3 bg-red-950/20 border border-red-900/30 text-red-500 rounded-sm shrink-0">
+                                    <Fingerprint size={24} />
+                                </div>
+                                <div>
+                                    <div className="text-[10px] text-zinc-500 uppercase tracking-widest mb-1">Contractor</div>
+                                    <h3 className="text-2xl font-display uppercase tracking-wide text-zinc-200 group-hover:text-white transition-colors">
+                                        {c.名称}
+                                    </h3>
                                 </div>
                             </div>
 
-                            {/* Content */}
-                            <div className="relative z-10 font-serif">
-                                <div className="flex items-center gap-3 border-b-2 border-black pb-3 mb-4">
-                                    <PenTool size={24} />
-                                    <h3 className="text-3xl font-display uppercase tracking-tighter">{c.名称}</h3>
-                                </div>
-                                
-                                <p className="text-base leading-relaxed mb-6 italic text-[#4a3b3b]">
+                            <div className="relative pl-4 border-l-2 border-red-900/30 py-1">
+                                <p className="text-sm text-zinc-400 italic font-serif leading-relaxed">
                                     "{c.描述}"
                                 </p>
-                                
-                                <div className="bg-[#e3d7c1] p-4 border border-[#c4b59d] text-xs font-mono text-[#5c4024] relative">
-                                    <div className="absolute -top-2 left-4 bg-[#f0e6d2] px-2 font-bold uppercase text-[10px]">Terms of Agreement</div>
-                                    <p>{c.条款 || "By establishing this bond, I vow to provide assistance in your rebellion."}</p>
-                                </div>
+                            </div>
 
-                                <div className="mt-6 pt-4 border-t border-dashed border-black/30 flex justify-between items-end">
-                                    <div className="text-[10px] uppercase tracking-widest text-zinc-500">
-                                        Contract ID: #{c.id.substring(0,8)}
-                                    </div>
-                                    <div className="font-cursive text-2xl text-black transform -rotate-6">
-                                        Take Your Heart
-                                    </div>
+                            <div className="bg-black/40 border border-red-900/10 p-4 mt-2">
+                                <div className="flex items-center gap-2 text-[10px] text-red-500 uppercase tracking-widest mb-2">
+                                    <ShieldCheck size={12} /> Terms of Bond
+                                </div>
+                                <p className="text-xs text-zinc-500 font-mono leading-relaxed">
+                                    {c.条款 || "By establishing this bond, I vow to provide assistance in your rebellion. The contract is absolute."}
+                                </p>
+                            </div>
+
+                            <div className="mt-2 flex justify-between items-center pt-4 border-t border-white/5">
+                                <div className="text-[10px] text-zinc-600 font-mono">
+                                    ID: {c.id.substring(0,8).toUpperCase()}
+                                </div>
+                                <div className="text-red-900/40 group-hover:text-red-600/40 transition-colors font-cursive text-xl transform -rotate-3 select-none">
+                                    Signed in Blood
                                 </div>
                             </div>
                         </div>
-                        
-                        {/* Pin (Visual Decor) */}
-                        <div className="absolute -top-3 left-1/2 w-4 h-4 rounded-full bg-red-900 shadow-md border border-white z-20" />
                     </div>
                 )) : (
-                    <div className="col-span-full flex flex-col items-center justify-center py-20 opacity-50">
-                        <h3 className="text-[#8b5a2b] font-display text-4xl uppercase tracking-widest mb-4">No Contracts Found</h3>
-                        <p className="text-zinc-500 font-mono">Forge bonds to gain strength.</p>
+                    <div className="text-center py-20 opacity-50">
+                        <PenTool size={48} className="mx-auto mb-4 text-red-900" />
+                        <h3 className="text-xl font-display uppercase tracking-widest text-red-900">No Active Contracts</h3>
                     </div>
                 )}
             </div>
         </div>
-      </div>
-    </div>
+    </ModalWrapper>
   );
 };

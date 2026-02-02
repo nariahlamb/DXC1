@@ -1,26 +1,29 @@
 
 import React from 'react';
+import { normalizeNewsItems } from '../../utils/normalizers';
+import type { NewsItem } from '../../types';
 
 interface BottomBannerProps {
   isHellMode?: boolean;
-  announcements?: string[];
+  announcements?: NewsItem[] | string[];
 }
 
 export const BottomBanner: React.FC<BottomBannerProps> = ({ isHellMode, announcements }) => {
-  const overlayColor = isHellMode ? 'bg-red-600' : 'bg-blue-600';
-  const accentText = isHellMode ? 'text-red-800' : 'text-blue-800';
-  const baseAnnouncements = Array.isArray(announcements)
-    ? announcements.filter((item) => typeof item === 'string' && item.trim().length > 0)
-    : [];
+  const overlayColor = isHellMode ? 'bg-red-600/70' : 'bg-hestia-blue-500/70';
+  const accentText = isHellMode ? 'text-red-300' : 'text-bronze-300';
+  const normalized = normalizeNewsItems(announcements);
+  const baseAnnouncements = normalized
+    .map((item) => item.标题)
+    .filter((item) => typeof item === 'string' && item.trim().length > 0);
   const displayItems = baseAnnouncements.length > 0
     ? baseAnnouncements.map((item) => `公会官方通告：${item}`)
     : ['公会官方通告：暂无最新公告'];
   const loopItems = displayItems.length > 1 ? [...displayItems, ...displayItems] : displayItems;
 
   return (
-    <div className="w-full h-10 bg-black flex items-center relative overflow-hidden border-t-2 border-zinc-800 shrink-0 z-40">
+    <div className="w-full h-10 panel-metal flex items-center relative overflow-hidden border-t border-bronze-800/40 shrink-0 z-40">
         {/* Scrolling Ticker Animation */}
-        <div className="absolute whitespace-nowrap animate-marquee flex items-center gap-8 text-zinc-600 font-display uppercase tracking-widest text-lg select-none opacity-50">
+        <div className="absolute whitespace-nowrap animate-marquee flex items-center gap-8 text-dungeon-300 font-display uppercase tracking-widest text-lg select-none opacity-60">
             {loopItems.map((item, idx) => (
                 <React.Fragment key={`${item}-${idx}`}>
                     <span>{item}</span>

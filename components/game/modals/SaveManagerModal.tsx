@@ -1,6 +1,8 @@
-﻿import React, { useEffect, useRef, useState } from 'react';
-import { X, HardDrive, Clock, FileDown, FileUp, Database } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { HardDrive, Clock, FileDown, FileUp, Database, Save, RotateCw, Trash2 } from 'lucide-react';
 import { GameState, SaveSlot } from '../../../types';
+import { ModalWrapper } from '../../ui/ModalWrapper';
+import clsx from 'clsx';
 
 interface SaveManagerModalProps {
   isOpen: boolean;
@@ -61,7 +63,7 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
       id: 'export',
       type: 'EXPORT',
       timestamp: Date.now(),
-      summary: `导出: ${gameState.角色?.姓名 || '玩家'} - Lv.${gameState.角色?.等级 || '1'}`,
+      summary: `Export: ${gameState.角色?.姓名 || 'Player'} - Lv.${gameState.角色?.等级 || '1'}`,
       data: gameState,
       version: '3.0',
     };
@@ -89,7 +91,7 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
         try {
           parsed = JSON.parse(content);
         } catch (jsonErr) {
-          throw new Error('文件格式错误 (Invalid JSON)');
+          throw new Error('Format Error (Invalid JSON)');
         }
 
         let stateToLoad = parsed.data ? parsed.data : parsed;
@@ -100,114 +102,143 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
         if (stateToLoad.logs && !stateToLoad.日志) stateToLoad.日志 = stateToLoad.logs;
 
         const missingFields = [];
-        if (!stateToLoad.角色) missingFields.push('角色 (Character)');
-        if (!stateToLoad.地图) missingFields.push('地图 (Map)');
+        if (!stateToLoad.角色) missingFields.push('Character');
+        if (!stateToLoad.地图) missingFields.push('Map');
 
         if (missingFields.length > 0) {
-          throw new Error(`存档数据不完整，缺少核心字段:\n${missingFields.join(', ')}`);
+          throw new Error(`Incomplete save data. Missing: ${missingFields.join(', ')}`);
         }
 
-        const summary = parsed.summary || stateToLoad.角色?.姓名 || '未知存档';
-        const timeStr = parsed.timestamp ? new Date(parsed.timestamp).toLocaleString() : '未知时间';
+        const summary = parsed.summary || stateToLoad.角色?.姓名 || 'Unknown Save';
+        const timeStr = parsed.timestamp ? new Date(parsed.timestamp).toLocaleString() : 'Unknown Date';
 
-        if (window.confirm(`确认导入存档？\n\n信息: ${summary}\n时间: ${timeStr}\n\n警告：这将覆盖当前未保存进度！`)) {
+        if (window.confirm(`Import this save?\n\nInfo: ${summary}\nTime: ${timeStr}\n\nWARNING: Unsaved progress will be lost!`)) {
           onUpdateGameState(stateToLoad);
-          alert('存档导入成功！');
+          alert('Save imported successfully!');
           onClose();
         }
       } catch (err: any) {
-        console.error('导入错误:', err);
-        alert('导入失败: ' + err.message);
+        console.error('Import Error:', err);
+        alert('Import Failed: ' + err.message);
       }
     };
     reader.readAsText(file);
     e.target.value = '';
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-md p-3 md:p-6 animate-in fade-in duration-200">
-      <div className="w-full max-w-6xl h-full md:h-[90vh] bg-zinc-100 border-2 border-black shadow-2xl flex flex-col overflow-hidden">
-        <div className="bg-zinc-900 text-white p-4 flex justify-between items-center border-b-2 border-black">
-          <div className="flex items-center gap-3">
-            <HardDrive size={22} />
-            <h2 className="text-xl md:text-2xl font-display uppercase tracking-widest">存档管理</h2>
-          </div>
-          <button onClick={onClose} className="hover:text-red-400 transition-colors">
-            <X size={24} />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-4 md:p-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-            <div className="space-y-2">
-              <h4 className="font-bold text-sm uppercase text-zinc-500 border-b border-zinc-300 pb-1 mb-2">自动存档</h4>
+    <ModalWrapper
+        isOpen={isOpen}
+        onClose={onClose}
+        title="Data Management"
+        icon={<HardDrive size={20} />}
+        size="m"
+        theme="default"
+        className="flex flex-col"
+    >
+        <div className="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-8 bg-gradient-to-br from-transparent to-zinc-900/50">
+          
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            
+            {/* Auto Saves */}
+            <div className="space-y-3">
+              <h4 className="flex items-center gap-2 text-[10px] font-bold uppercase text-zinc-500 tracking-widest border-b border-white/10 pb-2">
+                 <Clock size={12} /> Auto Saves
+              </h4>
               {autoSlots.length > 0 ? (
                 autoSlots.map((slot) => (
-                  <div key={slot.id} className="flex items-center gap-2 bg-zinc-50 border border-zinc-300 p-3 text-xs text-zinc-900 opacity-80 hover:opacity-100 hover:border-blue-500 transition-all">
-                    <Clock size={16} className="text-zinc-400" />
-                    <div className="flex-1 min-w-0">
-                      <div className="font-bold truncate text-black">{slot.summary}</div>
-                      <div className="text-zinc-600">{new Date(slot.timestamp).toLocaleString()}</div>
+                  <div key={slot.id} className="group flex items-center gap-3 bg-black/40 border border-white/5 p-3 hover:border-blue-500/30 transition-all rounded-sm">
+                    <div className="p-2 bg-white/5 rounded-sm text-zinc-400 group-hover:text-blue-400 transition-colors">
+                        <Save size={16} />
                     </div>
-                    <button onClick={() => { onLoadGame(slot.id); onClose(); }} className="text-blue-600 hover:underline font-bold">读取</button>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-xs font-bold text-zinc-300 truncate group-hover:text-white transition-colors">{slot.summary}</div>
+                      <div className="text-[10px] text-zinc-600 font-mono">{new Date(slot.timestamp).toLocaleString()}</div>
+                    </div>
+                    <button 
+                        onClick={() => { onLoadGame(slot.id); onClose(); }}
+                        className="px-3 py-1 bg-white/5 hover:bg-blue-600 hover:text-white text-[10px] font-bold uppercase tracking-wider text-zinc-400 transition-colors rounded-sm"
+                    >
+                        Load
+                    </button>
                   </div>
                 ))
               ) : (
-                <div className="text-zinc-400 text-xs italic">暂无自动存档。</div>
+                <div className="text-zinc-600 text-xs italic px-2">No auto saves found.</div>
               )}
             </div>
-            <div className="space-y-2">
-              <h4 className="font-bold text-sm uppercase text-zinc-500 border-b border-zinc-300 pb-1 mb-2">手动存档</h4>
+
+            {/* Manual Saves */}
+            <div className="space-y-3">
+              <h4 className="flex items-center gap-2 text-[10px] font-bold uppercase text-zinc-500 tracking-widest border-b border-white/10 pb-2">
+                 <HardDrive size={12} /> Manual Slots
+              </h4>
               {[1, 2, 3].map((id) => {
                 const slot = saveSlots.find((s) => s.id === id);
                 return (
-                  <div key={id} className="flex items-center gap-2 bg-white border border-zinc-300 p-4 shadow-sm hover:border-black transition-colors">
-                    <div className="font-display text-xl w-8 text-zinc-400">{id}</div>
+                  <div key={id} className="group flex items-center gap-3 bg-black/40 border border-white/5 p-3 hover:border-emerald-500/30 transition-all rounded-sm">
+                    <div className="font-display text-lg w-6 text-zinc-600 group-hover:text-emerald-500 transition-colors text-center">{id}</div>
                     <div className="flex-1 min-w-0">
                       {slot ? (
                         <>
-                          <div className="font-bold text-sm truncate">{slot.summary}</div>
-                          <div className="text-xs text-zinc-400">{new Date(slot.timestamp).toLocaleString()}</div>
+                          <div className="text-xs font-bold text-zinc-300 truncate group-hover:text-white transition-colors">{slot.summary}</div>
+                          <div className="text-[10px] text-zinc-600 font-mono">{new Date(slot.timestamp).toLocaleString()}</div>
                         </>
                       ) : (
-                        <div className="text-zinc-300 italic">空存档</div>
+                        <div className="text-zinc-600 italic text-xs">Empty Slot</div>
                       )}
                     </div>
-                    <button onClick={() => { onSaveGame(id); loadSaveSlots(); }} className="bg-black text-white px-3 py-1 text-xs font-bold uppercase hover:bg-green-600">保存</button>
-                    {slot && (
-                      <button onClick={() => { onLoadGame(id); onClose(); }} className="bg-white border border-black text-black px-3 py-1 text-xs font-bold uppercase hover:bg-blue-600 hover:text-white">读取</button>
-                    )}
+                    <div className="flex gap-1">
+                        <button 
+                            onClick={() => { onSaveGame(id); loadSaveSlots(); }}
+                            className="p-2 hover:bg-emerald-600 hover:text-white text-zinc-500 transition-colors rounded-sm"
+                            title="Save"
+                        >
+                            <Save size={14} />
+                        </button>
+                        {slot && (
+                        <button 
+                            onClick={() => { onLoadGame(id); onClose(); }}
+                            className="p-2 hover:bg-blue-600 hover:text-white text-zinc-500 transition-colors rounded-sm"
+                            title="Load"
+                        >
+                            <RotateCw size={14} />
+                        </button>
+                        )}
+                    </div>
                   </div>
                 );
               })}
             </div>
           </div>
 
-          <div className="mt-8 border-t border-zinc-200 pt-6">
-            <h4 className="font-bold text-sm uppercase text-zinc-500 border-b border-zinc-300 pb-1 mb-4 flex items-center gap-2">
-              <Database size={16} /> 备份与迁移
+          {/* Backup & Import */}
+          <div className="border-t border-white/5 pt-6 mt-4">
+            <h4 className="flex items-center gap-2 text-[10px] font-bold uppercase text-zinc-500 tracking-widest mb-4">
+              <Database size={12} /> Backup & Migration
             </h4>
             <div className="flex flex-col md:flex-row gap-4">
-              <button onClick={handleExportSave} className="flex-1 flex flex-col items-center justify-center p-6 border-2 border-dashed border-zinc-400 hover:border-black hover:bg-zinc-50 transition-all group">
-                <FileDown size={32} className="mb-2 text-zinc-400 group-hover:text-black" />
-                <span className="font-bold uppercase text-sm text-black">导出当前存档</span>
-                <span className="text-[10px] text-zinc-600">下载 .json</span>
+              <button 
+                onClick={handleExportSave} 
+                className="flex-1 flex flex-col items-center justify-center p-6 border border-dashed border-white/10 bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/20 transition-all group rounded-sm"
+              >
+                <FileDown size={24} className="mb-2 text-zinc-600 group-hover:text-zinc-300 transition-colors" />
+                <span className="font-bold uppercase text-xs text-zinc-400 group-hover:text-white transition-colors">Export Save Data</span>
+                <span className="text-[10px] text-zinc-700 font-mono mt-1">Download .json</span>
               </button>
-              <div onClick={() => fileInputRef.current?.click()} className="flex-1 flex flex-col items-center justify-center p-6 border-2 border-dashed border-zinc-400 hover:border-blue-600 hover:bg-blue-50 transition-all group cursor-pointer">
-                <FileUp size={32} className="mb-2 text-zinc-400 group-hover:text-blue-600" />
-                <span className="font-bold uppercase text-sm text-black group-hover:text-blue-600">导入存档</span>
-                <span className="text-[10px] text-zinc-600 group-hover:text-blue-600">读取 .json</span>
+              
+              <div 
+                onClick={() => fileInputRef.current?.click()} 
+                className="flex-1 flex flex-col items-center justify-center p-6 border border-dashed border-white/10 bg-white/[0.02] hover:bg-white/[0.05] hover:border-blue-500/30 transition-all group cursor-pointer rounded-sm"
+              >
+                <FileUp size={24} className="mb-2 text-zinc-600 group-hover:text-blue-400 transition-colors" />
+                <span className="font-bold uppercase text-xs text-zinc-400 group-hover:text-blue-400 transition-colors">Import Save Data</span>
+                <span className="text-[10px] text-zinc-700 font-mono mt-1 group-hover:text-blue-500/70">Upload .json</span>
                 <input type="file" ref={fileInputRef} className="hidden" accept=".json" onChange={handleImportSave} />
               </div>
             </div>
           </div>
         </div>
-      </div>
-    </div>
+    </ModalWrapper>
   );
 };
-
-
-

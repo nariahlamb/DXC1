@@ -2,7 +2,9 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Target, Plus, Minus, Layers, Eye, EyeOff, Map as MapIcon, Info, X, ChevronDown } from 'lucide-react';
 import { WorldMapData, GeoPoint, Confidant, MapMidLocation, MapSmallLocation } from '../../types';
-import { drawWorldMapCanvas, resizeCanvasToContainer } from '../../utils/mapCanvas';
+import { LocalMapSVG } from '../game/map/LocalMapSVG';
+import { useMapRender } from '../game/map/hooks/useMapRender';
+import { computeZoomAnchor } from '../../utils/mapMath';
 
 interface MobileMapViewProps {
   worldMap: WorldMapData;
@@ -317,67 +319,39 @@ export const MobileMapView: React.FC<MobileMapViewProps> = ({
       setTimeout(() => centerOnPlayer(), 0);
   }, [isLayoutView, viewMode, activeSmall, activeMid]);
 
-  useEffect(() => {
-      if (isLayoutView) return;
-      const draw = () => {
-          const canvas = canvasRef.current;
-          const container = containerRef.current;
-          if (!canvas || !container) return;
-          resizeCanvasToContainer(canvas, container);
-          const ctx = canvas.getContext('2d');
-          if (!ctx) return;
-          drawWorldMapCanvas(ctx, mapData, {
-              floor: viewingFloor,
-              scale,
-              offset,
-              showTerritories,
-              showNPCs,
-              showPlayer: viewingFloor === floor || viewingFloor === 0,
-              showLabels: true,
-              currentPos,
-              confidants
-          });
-      };
-      draw();
-      window.addEventListener('resize', draw);
-      return () => window.removeEventListener('resize', draw);
-  }, [mapData, scale, offset, viewingFloor, showTerritories, showNPCs, floor, currentPos, confidants, viewMode, isLayoutView]);
+  useMapRender({
+      enabled: !isLayoutView,
+      canvasRef,
+      containerRef,
+      mapData,
+      floor: viewingFloor,
+      scale,
+      offset,
+      showTerritories,
+      showNPCs,
+      showPlayer: viewingFloor === floor || viewingFloor === 0,
+      showLabels: true,
+      currentPos,
+      confidants
+  });
 
   // --- Zoom Logic (Visual Center) ---
   const applyZoom = (deltaScale: number) => {
-      if (!containerRef.current) return;
-      const { clientWidth, clientHeight } = containerRef.current;
-      
-      const newScale = Math.min(Math.max(0.05, scale + deltaScale), 3.0);
-      if (Math.abs(newScale - scale) < 0.0001) return;
-
-      const cx = clientWidth / 2;
-      const cy = clientHeight / 2;
-
-      const mapX = (cx - offset.x) / scale;
-      const mapY = (cy - offset.y) / scale;
-
-      const newOffsetX = cx - (mapX * newScale);
-      const newOffsetY = cy - (mapY * newScale);
-
-      setScale(newScale);
-      setOffset({ x: newOffsetX, y: newOffsetY });
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const anchor = { x: rect.width / 2, y: rect.height / 2 };
+      const result = computeZoomAnchor({ scale, offset, deltaScale, anchor });
+      setScale(result.scale);
+      setOffset(result.offset);
   };
 
   const applyLayoutZoom = (deltaScale: number) => {
-      const container = layoutContainerRef.current;
-      if (!container) return;
-      const { clientWidth, clientHeight } = container;
-      const newScale = Math.min(Math.max(0.3, layoutScale + deltaScale), 4.0);
-      if (Math.abs(newScale - layoutScale) < 0.0001) return;
-      const cx = clientWidth / 2;
-      const cy = clientHeight / 2;
-      const mapX = (cx - layoutOffset.x) / layoutScale;
-      const mapY = (cy - layoutOffset.y) / layoutScale;
-      const newOffsetX = cx - (mapX * newScale);
-      const newOffsetY = cy - (mapY * newScale);
-      setLayoutScale(newScale);
-      setLayoutOffset({ x: newOffsetX, y: newOffsetY });
+      const rect = layoutContainerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const anchor = { x: rect.width / 2, y: rect.height / 2 };
+      const result = computeZoomAnchor({ scale: layoutScale, offset: layoutOffset, deltaScale, anchor });
+      setLayoutScale(result.scale);
+      setLayoutOffset(result.offset);
   };
 
 
@@ -449,7 +423,7 @@ export const MobileMapView: React.FC<MobileMapViewProps> = ({
       const mapX = (clientX - rect.left - offset.x) / scale;
       const mapY = (clientY - rect.top - offset.y) / scale;
       return mapData.surfaceLocations
-          .filter(l => (l.floor || 0) === viewingFloor)
+          .filter(l => (l.floor || 0) === viewingFloor && l.visited !== false)
           .find(l => {
               const dx = mapX - l.coordinates.x;
               const dy = mapY - l.coordinates.y;
@@ -508,76 +482,19 @@ export const MobileMapView: React.FC<MobileMapViewProps> = ({
                           transformOrigin: '0 0'
                       }}
                   >
-                      <div
-                          className="relative bg-[#f4f1e8] border-2 border-zinc-800 shadow-xl"
-                          style={{
-                              width: layoutWidth * unit,
-                              height: layoutHeight * unit,
-                              backgroundImage: `linear-gradient(to right, rgba(0,0,0,0.1) 1px, transparent 1px), linear-gradient(to bottom, rgba(0,0,0,0.1) 1px, transparent 1px)`,
-                              backgroundSize: `${unit}px ${unit}px`
-                          }}
-                      >
-                      {layout.rooms.map(room => (
-                          <div
-                              key={room.id}
-                              className="absolute border border-zinc-900/80 bg-white/70 text-[8px] text-zinc-800 font-bold flex items-center justify-center"
-                              style={{
-                                  left: room.bounds.x * unit,
-                                  top: room.bounds.y * unit,
-                                  width: room.bounds.width * unit,
-                                  height: room.bounds.height * unit
-                              }}
-                          >
-                              {room.name}
-                          </div>
-                      ))}
-                      {layout.furniture.map(item => (
-                          <div
-                              key={item.id}
-                              className="absolute bg-amber-600/70 border border-amber-900 text-[7px] text-white flex items-center justify-center"
-                              style={{
-                                  left: item.position.x * unit,
-                                  top: item.position.y * unit,
-                                  width: (item.size?.width || 1) * unit,
-                                  height: (item.size?.height || 1) * unit
-                              }}
-                              title={item.description || item.name}
-                          >
-                              {item.name}
-                          </div>
-                      ))}
-                      {layout.entrances.map(entrance => (
-                          <div
-                              key={entrance.id}
-                              className="absolute w-2.5 h-2.5 bg-blue-600 border border-blue-900 rounded-full"
-                              style={{
-                                  left: entrance.position.x * unit - 5,
-                                  top: entrance.position.y * unit - 5
-                              }}
-                              title={entrance.name}
-                          />
-                      ))}
-                      {playerLocal && (
-                          <div
-                              className="absolute w-2.5 h-2.5 rounded-full bg-emerald-500 border border-white"
-                              style={{ left: playerLocal.x * unit - 5, top: playerLocal.y * unit - 5 }}
-                              title="玩家"
-                          />
-                      )}
-                      {npcLocals.map(npc => (
-                          <div
-                              key={npc.name}
-                              className="absolute w-2 h-2 rounded-full bg-pink-500 border border-white"
-                              style={{ left: npc.local!.x * unit - 4, top: npc.local!.y * unit - 4 }}
-                              title={npc.name}
-                          />
-                      ))}
-                      </div>
+                      <LocalMapSVG
+                          layout={layout}
+                          layoutWidth={layoutWidth}
+                          layoutHeight={layoutHeight}
+                          unit={unit}
+                          player={playerLocal ? { x: playerLocal.x, y: playerLocal.y, label: '玩家' } : undefined}
+                          npcs={npcLocals.map(npc => ({ name: npc.name, x: npc.local!.x, y: npc.local!.y }))}
+                      />
                   </div>
                   <div className="text-[9px] text-zinc-400 font-mono">
                       比例: {layout.scale} | 尺寸: {layoutWidth} × {layoutHeight} 米
                   </div>
-                  <div className="w-full bg-black/60 border border-zinc-700 p-2 text-[9px] text-zinc-200 space-y-1">
+                  <div className="w-full bg-iron-900/60 border border-iron-800 p-2 text-[9px] text-dungeon-200 space-y-1">
                       <div>玩家坐标: {Math.round(currentPos.x)}, {Math.round(currentPos.y)}</div>
                       {npcLocals.length > 0 && (
                           <div>在场角色: {npcLocals.map(n => n.name).join(' / ')}</div>
@@ -626,14 +543,14 @@ export const MobileMapView: React.FC<MobileMapViewProps> = ({
         <div className="absolute top-16 left-1/2 -translate-x-1/2 z-20">
             <button 
                 onClick={() => setShowFloorSelect(!showFloorSelect)}
-                className="bg-black/80 backdrop-blur-sm border border-blue-600 text-white px-4 py-2 rounded-full text-xs font-bold flex items-center gap-2 shadow-lg"
+                className="bg-iron-900/80 backdrop-blur-sm border border-hestia-blue-600/60 text-hestia-blue-100 px-4 py-2 rounded-full text-xs font-bold flex items-center gap-2 shadow-lg"
             >
                 {viewingFloor === 0 ? "地表区域" : `地下 ${viewingFloor} 层`}
                 <ChevronDown size={12} />
             </button>
             {showFloorSelect && (
                 <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 w-40 bg-zinc-900 border border-zinc-700 rounded shadow-xl max-h-60 overflow-y-auto custom-scrollbar flex flex-col">
-                    <button onClick={() => handleSelectFloor(0)} className="p-3 text-xs text-left text-white border-b border-zinc-800 hover:bg-blue-900">
+                    <button onClick={() => handleSelectFloor(0)} className="p-3 text-xs text-left text-hestia-blue-100 border-b border-iron-800 hover:bg-hestia-blue-900/20">
                         地表 (欧拉丽)
                     </button>
                     {Array.from({length: 50}, (_, i) => i + 1).map(f => (
@@ -650,22 +567,22 @@ export const MobileMapView: React.FC<MobileMapViewProps> = ({
         </div>
 
         {viewingFloor === 0 && (
-            <div className="absolute top-28 left-1/2 -translate-x-1/2 z-20 bg-black/80 border border-blue-600 rounded-full overflow-hidden flex text-[10px] font-bold">
+            <div className="absolute top-28 left-1/2 -translate-x-1/2 z-20 bg-iron-900/80 border border-hestia-blue-600/60 rounded-full overflow-hidden flex text-[10px] font-bold text-dungeon-200">
                 <button
                     onClick={() => setViewMode('macro')}
-                    className={`px-3 py-1.5 ${viewMode === 'macro' ? 'bg-blue-600 text-white' : 'text-zinc-300'}`}
+                    className={`px-3 py-1.5 ${viewMode === 'macro' ? 'bg-hestia-blue-600 text-hestia-blue-100' : 'text-dungeon-300'}`}
                 >
                     大地图
                 </button>
                 <button
                     onClick={enterMidView}
-                    className={`px-3 py-1.5 ${viewMode === 'mid' ? 'bg-blue-600 text-white' : midLocations.length > 0 ? 'text-zinc-300' : 'text-zinc-600'}`}
+                    className={`px-3 py-1.5 ${viewMode === 'mid' ? 'bg-hestia-blue-600 text-hestia-blue-100' : midLocations.length > 0 ? 'text-dungeon-300' : 'text-dungeon-500'}`}
                 >
                     中地点
                 </button>
                 <button
                     onClick={enterSmallView}
-                    className={`px-3 py-1.5 ${viewMode === 'small' ? 'bg-blue-600 text-white' : smallLocations.length > 0 ? 'text-zinc-300' : 'text-zinc-600'}`}
+                    className={`px-3 py-1.5 ${viewMode === 'small' ? 'bg-hestia-blue-600 text-hestia-blue-100' : smallLocations.length > 0 ? 'text-dungeon-300' : 'text-dungeon-500'}`}
                 >
                     小地点
                 </button>
@@ -673,7 +590,7 @@ export const MobileMapView: React.FC<MobileMapViewProps> = ({
         )}
 
         {viewingFloor === 0 && (
-            <div className="absolute top-36 left-1/2 -translate-x-1/2 z-20 bg-black/80 border border-blue-600 rounded-xl p-2 flex flex-col gap-2 text-[10px] w-56">
+            <div className="absolute top-36 left-1/2 -translate-x-1/2 z-20 bg-iron-900/80 border border-hestia-blue-600/60 rounded-xl p-2 flex flex-col gap-2 text-[10px] w-56">
                 <select
                     value={selectedMacroId || ''}
                     onChange={(e) => selectMacroById(e.target.value)}
@@ -744,7 +661,7 @@ export const MobileMapView: React.FC<MobileMapViewProps> = ({
                                 y: -y * scale + clientHeight / 2
                             });
                         }}
-                        className="px-2 py-1 bg-blue-700 text-white border border-blue-500"
+                        className="px-2 py-1 bg-hestia-blue-700 text-hestia-blue-100 border border-hestia-blue-500"
                     >
                         定位
                     </button>
@@ -753,7 +670,7 @@ export const MobileMapView: React.FC<MobileMapViewProps> = ({
         )}
 
         {/* Coordinates Pill */}
-        <div className="absolute top-4 left-4 bg-black/80 px-3 py-1.5 rounded-full text-xs text-white border border-zinc-700 pointer-events-none flex items-center gap-2 backdrop-blur-sm shadow-lg z-10">
+        <div className="absolute top-4 left-4 bg-iron-900/80 px-3 py-1.5 rounded-full text-xs text-hestia-blue-100 border border-iron-800 pointer-events-none flex items-center gap-2 backdrop-blur-sm shadow-lg z-10">
             <Target size={14} className="text-blue-500"/>
             <span className="font-mono">{Math.round(currentPos.x)}, {Math.round(currentPos.y)}</span>
         </div>
@@ -763,14 +680,14 @@ export const MobileMapView: React.FC<MobileMapViewProps> = ({
             {/* Layer Toggle */}
             <button 
                 onClick={() => setShowLayers(!showLayers)}
-                className={`w-12 h-12 rounded-full flex items-center justify-center border shadow-lg transition-colors ${showLayers ? 'bg-blue-600 text-white border-blue-400' : 'bg-zinc-800 text-zinc-400 border-zinc-600'}`}
+                className={`w-12 h-12 rounded-full flex items-center justify-center border shadow-lg transition-colors ${showLayers ? 'bg-hestia-blue-600 text-hestia-blue-100 border-hestia-blue-400' : 'bg-iron-900/80 text-dungeon-400 border-iron-800'}`}
             >
                 <Layers size={20} />
             </button>
 
             {/* Layer Menu (Popup) */}
             {showLayers && (
-                <div className="absolute right-14 bottom-0 bg-black/90 border border-zinc-700 rounded-lg p-3 w-40 flex flex-col gap-2 shadow-xl animate-in slide-in-from-right-4 fade-in">
+                <div className="absolute right-14 bottom-0 bg-iron-900/90 border border-iron-800 rounded-lg p-3 w-40 flex flex-col gap-2 shadow-xl animate-in slide-in-from-right-4 fade-in">
                     <div className="text-[10px] text-zinc-500 font-bold uppercase mb-1">图层控制</div>
                     <button onClick={() => setShowTerritories(!showTerritories)} className={`flex items-center gap-2 text-xs px-2 py-2 rounded border ${showTerritories ? 'bg-blue-900/30 text-blue-300 border-blue-800' : 'bg-transparent text-zinc-500 border-zinc-800'}`}>
                         {showTerritories ? <Eye size={12}/> : <EyeOff size={12}/>} <span>领地</span>
@@ -784,16 +701,16 @@ export const MobileMapView: React.FC<MobileMapViewProps> = ({
             <div className="h-px bg-zinc-700/50 my-1" />
 
             {/* Zoom Controls */}
-            <button onClick={() => (isLayoutView ? applyLayoutZoom(0.1) : applyZoom(0.1))} className="w-12 h-12 bg-zinc-800/90 text-white rounded-full flex items-center justify-center border border-zinc-600 shadow-lg active:scale-95">
+            <button onClick={() => (isLayoutView ? applyLayoutZoom(0.1) : applyZoom(0.1))} className="w-12 h-12 bg-iron-900/90 text-hestia-blue-100 rounded-full flex items-center justify-center border border-iron-800 shadow-lg active:scale-95">
                 <Plus size={24}/>
             </button>
-            <button onClick={() => (isLayoutView ? applyLayoutZoom(-0.1) : applyZoom(-0.1))} className="w-12 h-12 bg-zinc-800/90 text-white rounded-full flex items-center justify-center border border-zinc-600 shadow-lg active:scale-95">
+            <button onClick={() => (isLayoutView ? applyLayoutZoom(-0.1) : applyZoom(-0.1))} className="w-12 h-12 bg-iron-900/90 text-hestia-blue-100 rounded-full flex items-center justify-center border border-iron-800 shadow-lg active:scale-95">
                 <Minus size={24}/>
             </button>
-            <button onClick={centerOnPlayer} className="w-12 h-12 bg-blue-600 text-white rounded-full flex items-center justify-center border border-blue-400 shadow-lg active:scale-95">
+            <button onClick={centerOnPlayer} className="w-12 h-12 bg-hestia-blue-600 text-hestia-blue-100 rounded-full flex items-center justify-center border border-hestia-blue-400 shadow-lg active:scale-95">
                 <Target size={24}/>
             </button>
-            <button onClick={resetToPlayerView} className="w-12 h-12 bg-zinc-800/90 text-white rounded-full flex items-center justify-center border border-zinc-600 shadow-lg active:scale-95">
+            <button onClick={resetToPlayerView} className="w-12 h-12 bg-iron-900/90 text-hestia-blue-100 rounded-full flex items-center justify-center border border-iron-800 shadow-lg active:scale-95">
                 <MapIcon size={20}/>
             </button>
         </div>
@@ -801,7 +718,7 @@ export const MobileMapView: React.FC<MobileMapViewProps> = ({
         {/* Legend Button (Bottom Left) */}
         <button 
             onClick={() => setShowLegend(!showLegend)}
-            className={`absolute bottom-24 left-4 p-2 rounded-lg border flex items-center gap-2 shadow-lg backdrop-blur-sm transition-colors z-20 ${showLegend ? 'bg-white text-black border-white' : 'bg-black/60 text-zinc-300 border-zinc-600'}`}
+            className={`absolute bottom-24 left-4 p-2 rounded-lg border flex items-center gap-2 shadow-lg backdrop-blur-sm transition-colors z-20 ${showLegend ? 'bg-iron-800 text-hestia-blue-100 border-bronze-300/60' : 'bg-iron-900/60 text-dungeon-300 border-iron-800'}`}
         >
             <Info size={16} />
             <span className="text-xs font-bold uppercase">图例</span>
@@ -810,14 +727,14 @@ export const MobileMapView: React.FC<MobileMapViewProps> = ({
         {/* Legend Sheet Overlay */}
         {showLegend && (
             <>
-                <div className="absolute inset-0 bg-black/40 z-30 animate-in fade-in duration-200" onClick={() => setShowLegend(false)} />
+                <div className="absolute inset-0 bg-iron-900/40 z-30 animate-in fade-in duration-200" onClick={() => setShowLegend(false)} />
                 <div className="absolute bottom-0 left-0 w-full bg-zinc-900 border-t border-blue-600 p-4 pb-6 z-40 animate-in slide-in-from-bottom-full rounded-t-2xl shadow-2xl">
                     <div className="flex justify-between items-center mb-4">
-                        <h4 className="text-white font-display uppercase tracking-widest text-sm flex items-center gap-2">
+                        <h4 className="text-hestia-blue-100 font-display uppercase tracking-widest text-sm flex items-center gap-2">
                             <Info size={16} className="text-blue-500" />
                             {isLayoutView ? '布局图例' : '势力与地标'}
                         </h4>
-                        <button onClick={() => setShowLegend(false)} className="bg-zinc-800 p-1.5 rounded-full text-zinc-400 hover:bg-zinc-700 hover:text-white transition-colors">
+                        <button onClick={() => setShowLegend(false)} className="bg-iron-900/80 p-1.5 rounded-full text-dungeon-400 hover:bg-iron-800 hover:text-hestia-blue-100 transition-colors">
                             <X size={16}/>
                         </button>
                     </div>
@@ -836,12 +753,12 @@ export const MobileMapView: React.FC<MobileMapViewProps> = ({
                                 <span>出入口</span>
                             </div>
                             <div className="flex items-center gap-2 text-xs text-zinc-300">
-                                <div className="w-3 h-3 bg-emerald-500 border border-white rounded-full" />
+                                <div className="w-3 h-3 bg-emerald-500 border border-hestia-blue-100/70 rounded-full" />
                                 <span>玩家</span>
                             </div>
                             {showNPCs && (
                                 <div className="flex items-center gap-2 text-xs text-zinc-300">
-                                    <div className="w-3 h-3 bg-pink-500 border border-white rounded-full" />
+                                    <div className="w-3 h-3 bg-pink-500 border border-hestia-blue-100/70 rounded-full" />
                                     <span>在场角色</span>
                                 </div>
                             )}
@@ -850,12 +767,12 @@ export const MobileMapView: React.FC<MobileMapViewProps> = ({
                         <div className="space-y-3">
                             <div className="space-y-2">
                                 <div className="flex items-center gap-2 text-xs text-zinc-300">
-                                    <div className="w-3 h-3 bg-emerald-500 border border-white rounded-full" />
+                                    <div className="w-3 h-3 bg-emerald-500 border border-hestia-blue-100/70 rounded-full" />
                                     <span>玩家</span>
                                 </div>
                                 {showNPCs && (
                                     <div className="flex items-center gap-2 text-xs text-zinc-300">
-                                        <div className="w-3 h-3 bg-pink-500 border border-white rounded-full" />
+                                        <div className="w-3 h-3 bg-pink-500 border border-hestia-blue-100/70 rounded-full" />
                                         <span>在场角色</span>
                                     </div>
                                 )}
@@ -865,7 +782,7 @@ export const MobileMapView: React.FC<MobileMapViewProps> = ({
                                 {showTerritories ? (
                                     <div className="grid grid-cols-2 gap-3 max-h-52 overflow-y-auto custom-scrollbar">
                                         {mapData.factions.map(f => (
-                                            <div key={f.id} className="flex items-center gap-3 bg-black/50 p-2.5 rounded border border-zinc-800/50">
+                                            <div key={f.id} className="flex items-center gap-3 bg-iron-900/50 p-2.5 rounded border border-iron-800/50">
                                                 <div className="w-3 h-3 rounded-full border shadow-[0_0_5px_currentColor]" style={{ backgroundColor: f.color, borderColor: f.borderColor, color: f.color }} />
                                                 <span className="text-xs text-zinc-300 font-bold truncate">{f.name}</span>
                                             </div>
@@ -883,18 +800,18 @@ export const MobileMapView: React.FC<MobileMapViewProps> = ({
 
         {selectedLocation && (
             <div className="absolute bottom-0 left-0 w-full z-30 p-4 pb-safe">
-                <div className="bg-black/90 border border-blue-600 rounded-xl p-4 shadow-2xl">
+                <div className="bg-iron-900/90 border border-hestia-blue-600/60 rounded-xl p-4 shadow-2xl">
                     <div className="flex items-start justify-between gap-3">
                         <div>
                             <div className="text-[10px] uppercase tracking-widest text-blue-400">地点详情</div>
-                            <div className="text-lg font-display text-white">{selectedLocation.name}</div>
+                            <div className="text-lg font-display text-hestia-blue-100">{selectedLocation.name}</div>
                             <div className="text-[10px] text-blue-200 font-mono uppercase">
                                 {getLocationTypeLabel(selectedLocation.type)} · {selectedLocation.floor ? `地下 ${selectedLocation.floor} 层` : '地表'}
                             </div>
                         </div>
                         <button
                             onClick={() => setSelectedLocation(null)}
-                            className="text-zinc-400 hover:text-white transition-colors"
+                            className="text-dungeon-400 hover:text-hestia-blue-100 transition-colors"
                             aria-label="关闭地点详情"
                         >
                             <X size={16} />
@@ -914,4 +831,3 @@ export const MobileMapView: React.FC<MobileMapViewProps> = ({
     </div>
   );
 };
-

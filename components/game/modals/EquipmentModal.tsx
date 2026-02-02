@@ -1,8 +1,9 @@
-
 import React, { useEffect, useMemo, useState } from 'react';
-import { X, Shield, Sword, User, AlertCircle, Gem, ChevronRight, Star } from 'lucide-react';
+import { Shield, Sword, User, Gem, ChevronRight, Star, AlertCircle, RefreshCw } from 'lucide-react';
 import { InventoryItem } from '../../../types';
 import { getQualityLabel, getTypeLabel, isWeaponItem, isArmorItem } from '../../../utils/itemUtils';
+import { ModalWrapper } from '../../ui/ModalWrapper';
+import clsx from 'clsx';
 
 interface EquipmentModalProps {
   isOpen: boolean;
@@ -19,19 +20,17 @@ export const EquipmentModal: React.FC<EquipmentModalProps> = ({
     inventory, 
     onUnequipItem
 }) => {
-  if (!isOpen) return null;
-
   const equipSlots = [
-    { key: '主手', label: '主手武器', icon: <Sword size={18}/> },
-    { key: '副手', label: '副手武器', icon: <Shield size={18}/> },
-    { key: '头部', label: '头部', icon: <User size={18}/> },
-    { key: '身体', label: '身体', icon: <Shield size={18}/> },
-    { key: '手部', label: '手部', icon: <Shield size={18}/> },
-    { key: '腿部', label: '腿部', icon: <User size={18}/> },
-    { key: '足部', label: '足部', icon: <User size={18}/> },
-    { key: '饰品1', label: '饰品 1', icon: <Gem size={18}/> },
-    { key: '饰品2', label: '饰品 2', icon: <Gem size={18}/> },
-    { key: '饰品3', label: '饰品 3', icon: <Gem size={18}/> }
+    { key: '主手', label: '主手武器', icon: <Sword size={16}/> },
+    { key: '副手', label: '副手武器', icon: <Shield size={16}/> },
+    { key: '头部', label: '头部防具', icon: <User size={16}/> },
+    { key: '身体', label: '身体防具', icon: <Shield size={16}/> },
+    { key: '手部', label: '手部防具', icon: <Shield size={16}/> },
+    { key: '腿部', label: '腿部防具', icon: <User size={16}/> },
+    { key: '足部', label: '足部防具', icon: <User size={16}/> },
+    { key: '饰品1', label: '饰品 I', icon: <Gem size={16}/> },
+    { key: '饰品2', label: '饰品 II', icon: <Gem size={16}/> },
+    { key: '饰品3', label: '饰品 III', icon: <Gem size={16}/> }
   ];
 
   const [activeSlot, setActiveSlot] = useState<string>(equipSlots[0].key);
@@ -58,24 +57,19 @@ export const EquipmentModal: React.FC<EquipmentModalProps> = ({
   const getTypeLabelSafe = (type?: string) => getTypeLabel(type);
 
   return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-md p-0 md:p-4 animate-in fade-in duration-200">
-      <div className="w-full h-full md:h-[85vh] md:max-w-6xl bg-zinc-900 border-0 md:border-4 border-blue-600 relative flex flex-col shadow-[0_0_50px_rgba(37,99,235,0.3)]">
-        
-        {/* Header */}
-        <div className="bg-blue-800 p-4 flex justify-between items-center text-white z-10 shrink-0">
-             <div className="flex items-center gap-3">
-                <Shield className="w-6 h-6 md:w-8 md:h-8" />
-                <h2 className="text-xl md:text-3xl font-display uppercase tracking-widest">装备详情</h2>
-             </div>
-             <button onClick={onClose} className="p-2 hover:bg-white hover:text-blue-800 transition-colors border-2 border-white">
-                <X size={24} />
-             </button>
-        </div>
-
-        <div className="flex flex-col md:flex-row flex-1 overflow-hidden">
-            {/* Slot List */}
-            <div className="w-full md:w-1/3 bg-black border-b md:border-b-0 md:border-r border-zinc-800 p-4 md:p-6 overflow-y-auto custom-scrollbar space-y-3">
-                <div className="text-xs text-zinc-500 uppercase font-bold tracking-widest mb-2">装备槽位</div>
+    <ModalWrapper
+        isOpen={isOpen}
+        onClose={onClose}
+        title="Equipment"
+        icon={<Shield size={20} />}
+        size="l"
+        theme="monitor"
+        className="flex flex-col md:flex-row overflow-hidden"
+    >
+        {/* Slot List (Left Panel) */}
+        <div className="w-full md:w-1/3 border-b md:border-b-0 md:border-r border-white/10 bg-black/20 shrink-0 flex flex-col overflow-y-auto custom-scrollbar">
+            <div className="p-4 space-y-1">
+                <div className="text-[10px] text-zinc-500 uppercase font-bold tracking-widest mb-2 px-2">Slots</div>
                 {equipSlots.map((slot) => {
                     const itemName = equipment?.[slot.key];
                     const isActive = activeSlot === slot.key;
@@ -84,180 +78,167 @@ export const EquipmentModal: React.FC<EquipmentModalProps> = ({
                             key={slot.key}
                             type="button"
                             onClick={() => setActiveSlot(slot.key)}
-                            className={`w-full flex items-center gap-3 p-3 border transition-all text-left ${
-                                isActive ? 'border-blue-500 bg-blue-950/40' : 'border-zinc-800 bg-zinc-900/50 hover:border-blue-700'
-                            }`}
+                            className={clsx(
+                                "w-full flex items-center gap-3 p-3 text-left transition-all border",
+                                isActive 
+                                    ? "border-blue-500/50 bg-blue-900/20 text-blue-100" 
+                                    : "border-transparent hover:bg-white/5 text-zinc-400"
+                            )}
                         >
-                            <div className={`w-10 h-10 flex items-center justify-center border ${
-                                isActive ? 'border-blue-500 text-blue-300' : 'border-zinc-700 text-zinc-500'
-                            }`}>
+                            <div className={clsx(
+                                "w-8 h-8 flex items-center justify-center rounded-sm border",
+                                isActive ? "border-blue-500 text-blue-400" : "border-zinc-700 text-zinc-600"
+                            )}>
                                 {slot.icon}
                             </div>
                             <div className="flex-1 min-w-0">
-                                <div className="text-[10px] text-zinc-500 uppercase font-bold tracking-wider">{slot.label}</div>
-                                <div className={`text-sm truncate ${itemName ? 'text-white' : 'text-zinc-600 italic'}`}>
-                                    {itemName || '未装备'}
+                                <div className="text-[10px] uppercase font-bold tracking-wider opacity-70">{slot.label}</div>
+                                <div className={clsx("text-xs truncate", itemName ? "text-white" : "text-zinc-600 italic")}>
+                                    {itemName || 'Empty'}
                                 </div>
                             </div>
-                            <ChevronRight size={14} className={isActive ? 'text-blue-400' : 'text-zinc-600'} />
+                            {isActive && <ChevronRight size={14} className="text-blue-400" />}
                         </button>
                     );
                 })}
             </div>
+        </div>
 
-            {/* Detail Panel */}
-            <div className="flex-1 bg-zinc-950 p-6 md:p-8 overflow-y-auto custom-scrollbar">
-                <div className="flex items-start justify-between border-b border-zinc-800 pb-4 mb-6">
+        {/* Detail View (Right Panel) */}
+        <div className="flex-1 bg-gradient-to-br from-transparent to-black/40 p-4 md:p-8 overflow-y-auto custom-scrollbar relative">
+            {/* Background Decor */}
+            <div className="absolute top-0 right-0 p-32 opacity-[0.02] pointer-events-none">
+                <Shield size={400} />
+            </div>
+
+            <div className="relative z-10 max-w-2xl mx-auto">
+                {/* Header Info */}
+                <div className="flex items-start justify-between border-b border-white/10 pb-6 mb-6">
                     <div>
-                        <div className="text-[10px] uppercase text-zinc-500 tracking-widest">当前槽位</div>
-                        <div className="text-3xl md:text-4xl font-display text-white">{equipSlots.find(s => s.key === activeSlot)?.label}</div>
-                        <div className="text-xs text-zinc-500 mt-1">路径: gameState.角色.装备.{activeSlot}</div>
+                        <div className="text-[10px] uppercase text-zinc-500 tracking-widest mb-1">Selected Slot</div>
+                        <div className="text-2xl font-display text-white tracking-wide">{equipSlots.find(s => s.key === activeSlot)?.label}</div>
                     </div>
                     {slotItem.label && (
                         <button
                             type="button"
                             onClick={() => onUnequipItem(activeSlot, slotItem.label, slotItem.item?.id)}
-                            className="px-4 py-2 border border-red-500 text-red-300 hover:bg-red-600 hover:text-white transition-colors text-xs uppercase font-bold"
+                            className="flex items-center gap-2 px-4 py-2 border border-red-500/50 text-red-400 hover:bg-red-900/20 transition-colors text-xs uppercase font-bold tracking-wider rounded-sm"
                         >
-                            卸下装备
+                            <RefreshCw size={14} /> Unequip
                         </button>
                     )}
                 </div>
 
-                <div className="bg-black/60 border border-zinc-800 p-5 space-y-4">
-                    <div className="flex items-center gap-4">
-                        <div className="w-16 h-16 bg-zinc-900 border border-blue-900 flex items-center justify-center text-blue-400">
+                {/* Main Item Card */}
+                <div className="bg-[#0f0f14] border border-white/10 p-6 shadow-xl relative overflow-hidden group">
+                    <div className="absolute top-0 right-0 w-32 h-32 bg-blue-500/5 rounded-full blur-3xl" />
+                    
+                    <div className="flex items-start gap-5 relative z-10">
+                        <div className="w-20 h-20 bg-black/50 border border-white/10 flex items-center justify-center text-zinc-500 shadow-inner shrink-0">
                             {slotItem.item && isWeaponItem(slotItem.item)
-                                ? <Sword size={32} />
+                                ? <Sword size={32} className="text-blue-400" />
                                 : slotItem.item && isArmorItem(slotItem.item)
-                                    ? <Shield size={32} />
-                                    : <Gem size={32} />}
+                                    ? <Shield size={32} className="text-blue-400" />
+                                    : <Gem size={32} className="text-blue-400" />}
                         </div>
                         <div className="flex-1 min-w-0">
-                            <div className="text-[10px] uppercase text-zinc-500 tracking-widest">装备名称</div>
-                            <div className={`text-2xl font-display truncate ${slotItem.label ? 'text-white' : 'text-zinc-600 italic'}`}>
-                                {slotItem.label || '未装备'}
+                            <div className="text-[10px] uppercase text-blue-500 tracking-widest font-bold mb-1">Current Equipment</div>
+                            <div className={clsx("text-xl md:text-2xl font-bold truncate font-display", slotItem.label ? "text-white" : "text-zinc-600 italic")}>
+                                {slotItem.label || 'No Equipment'}
                             </div>
                             {slotItem.item && (
-                                <div className="flex flex-wrap gap-2 text-[10px] text-zinc-400 mt-2">
-                                    <span className="border border-zinc-700 px-2 py-0.5">类型: {getTypeLabelSafe(slotItem.item.类型)}</span>
-                                    <span className="border border-zinc-700 px-2 py-0.5">品质: {getQualityLabelSafe(slotItem.item.品质 || slotItem.item.稀有度)}</span>
-                                    {slotItem.item.等级需求 !== undefined && (
-                                        <span className="border border-zinc-700 px-2 py-0.5">需求等级: {slotItem.item.等级需求}</span>
-                                    )}
+                                <div className="flex flex-wrap gap-2 text-[10px] text-zinc-400 mt-3">
+                                    <span className="bg-white/5 border border-white/10 px-2 py-0.5 rounded-sm">TYPE: {getTypeLabelSafe(slotItem.item.类型)}</span>
+                                    <span className="bg-white/5 border border-white/10 px-2 py-0.5 rounded-sm text-blue-300">RANK: {getQualityLabelSafe(slotItem.item.品质 || slotItem.item.稀有度)}</span>
                                 </div>
                             )}
                         </div>
                     </div>
 
                     {slotItem.item ? (
-                        <>
-                            <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-xs font-mono">
+                        <div className="mt-6 space-y-6">
+                            {/* Stats Grid */}
+                            <div className="grid grid-cols-2 gap-3 text-xs font-mono">
                                 {slotItem.item.攻击力 !== undefined && (
-                                    <div className="bg-zinc-900 border border-zinc-800 p-2 text-red-400">攻击 {slotItem.item.攻击力}</div>
+                                    <div className="bg-black/40 border border-white/5 p-2 px-3 text-red-400 flex justify-between">
+                                        <span>ATK</span> <span>{slotItem.item.攻击力}</span>
+                                    </div>
                                 )}
                                 {slotItem.item.防御力 !== undefined && (
-                                    <div className="bg-zinc-900 border border-zinc-800 p-2 text-blue-400">防御 {slotItem.item.防御力}</div>
+                                    <div className="bg-black/40 border border-white/5 p-2 px-3 text-blue-400 flex justify-between">
+                                        <span>DEF</span> <span>{slotItem.item.防御力}</span>
+                                    </div>
                                 )}
                                 {slotItem.item.恢复量 !== undefined && (
-                                    <div className="bg-zinc-900 border border-zinc-800 p-2 text-green-400">恢复 {slotItem.item.恢复量}</div>
-                                )}
-                                {slotItem.item.价值 !== undefined && (
-                                    <div className="bg-zinc-900 border border-zinc-800 p-2 text-yellow-400">价值 {slotItem.item.价值}</div>
+                                    <div className="bg-black/40 border border-white/5 p-2 px-3 text-green-400 flex justify-between">
+                                        <span>HEAL</span> <span>{slotItem.item.恢复量}</span>
+                                    </div>
                                 )}
                             </div>
 
-                            {(slotItem.item.武器 || slotItem.item.防具 || slotItem.item.魔剑 || slotItem.item.制作者 || slotItem.item.材质) && (
-                                <div className="bg-zinc-900/60 border border-zinc-800 p-3 space-y-2 text-[10px] text-zinc-300">
-                                    {slotItem.item.武器 && (
-                                        <div>
-                                            <div className="text-[10px] text-zinc-500 uppercase">武器信息</div>
-                                            <div>类型: {slotItem.item.武器.类型 || "未知"} · 伤害: {slotItem.item.武器.伤害类型 || "未标注"} · 射程: {slotItem.item.武器.射程 || "近战"}</div>
-                                            {slotItem.item.武器.双手 !== undefined && <div>双手: {slotItem.item.武器.双手 ? "是" : "否"}</div>}
-                                        </div>
-                                    )}
-                                    {slotItem.item.防具 && (
-                                        <div>
-                                            <div className="text-[10px] text-zinc-500 uppercase">防具信息</div>
-                                            <div>类型: {slotItem.item.防具.类型 || "未知"} · 部位: {slotItem.item.防具.部位 || "未标注"} · 护甲: {slotItem.item.防具.护甲等级 || "未标注"}</div>
-                                        </div>
-                                    )}
-                                    {slotItem.item.魔剑 && (
-                                        <div className="border border-purple-900/60 bg-purple-950/30 p-2">
-                                            <div className="text-[10px] text-purple-300 uppercase">魔剑术式</div>
-                                            <div>名称: {slotItem.item.魔剑.魔法名称 || slotItem.item.名称}</div>
-                                            <div>属性: {slotItem.item.魔剑.属性 || "未标注"} · 威力: {slotItem.item.魔剑.威力 || "未标注"}</div>
-                                            {(slotItem.item.魔剑.剩余次数 !== undefined || slotItem.item.魔剑.最大次数 !== undefined) && (
-                                                <div>剩余次数: {slotItem.item.魔剑.剩余次数 ?? "?"}/{slotItem.item.魔剑.最大次数 ?? "?"}</div>
-                                            )}
-                                            {slotItem.item.魔剑.触发方式 && <div>触发方式: {slotItem.item.魔剑.触发方式}</div>}
-                                        </div>
-                                    )}
-                                    {(slotItem.item.制作者 || slotItem.item.材质) && (
-                                        <div className="text-[10px] text-zinc-500">
-                                            {slotItem.item.制作者 && <span>制作者: {slotItem.item.制作者} </span>}
-                                            {slotItem.item.材质 && <span>材质: {slotItem.item.材质}</span>}
-                                        </div>
-                                    )}
-                                </div>
-                            )}
+                            {/* Description */}
+                            <div className="text-sm text-zinc-400 leading-relaxed border-t border-white/5 pt-4 font-serif italic">
+                                "{slotItem.item.描述 || 'No description available.'}"
+                            </div>
 
+                            {/* Additional Info / Effects */}
+                            <div className="space-y-3">
+                                {slotItem.item.魔剑 && (
+                                    <div className="border border-purple-500/30 bg-purple-900/10 p-3 rounded-sm">
+                                        <div className="text-[10px] text-purple-400 uppercase font-bold mb-1 flex items-center gap-2">
+                                            <Star size={10} fill="currentColor"/> Magic Sword Arts
+                                        </div>
+                                        <div className="text-xs text-purple-200">
+                                            <span className="text-white font-bold">{slotItem.item.魔剑.魔法名称 || slotItem.item.名称}</span>
+                                            <span className="mx-2 opacity-50">|</span>
+                                            {slotItem.item.魔剑.属性} / Power {slotItem.item.魔剑.威力}
+                                        </div>
+                                    </div>
+                                )}
+
+                                {(slotItem.item.效果 || slotItem.item.攻击特效) && (
+                                    <div className="space-y-2">
+                                        {slotItem.item.效果 && (
+                                            <div className="text-xs text-blue-300 flex items-start gap-2">
+                                                <AlertCircle size={14} className="mt-0.5 shrink-0"/> 
+                                                <span>Effect: {slotItem.item.效果}</span>
+                                            </div>
+                                        )}
+                                        {slotItem.item.攻击特效 && slotItem.item.攻击特效 !== '无' && (
+                                            <div className="text-xs text-red-300 flex items-start gap-2">
+                                                <AlertCircle size={14} className="mt-0.5 shrink-0"/> 
+                                                <span>Special: {slotItem.item.攻击特效}</span>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Durability */}
                             {slotItem.item.耐久 !== undefined && (
                                 <div>
                                     <div className="flex justify-between text-[10px] text-zinc-500 uppercase mb-1">
-                                        <span>耐久度</span>
-                                        <span>{slotItem.item.耐久}/{slotItem.item.最大耐久 ?? 100}</span>
+                                        <span>Durability</span>
+                                        <span className={slotItem.item.耐久 < 20 ? 'text-red-500' : 'text-zinc-400'}>{slotItem.item.耐久}/{slotItem.item.最大耐久 ?? 100}</span>
                                     </div>
-                                    <div className="h-2 bg-zinc-900 border border-zinc-700 overflow-hidden">
+                                    <div className="h-1 bg-white/10 w-full overflow-hidden">
                                         <div
-                                            className={`h-full ${slotItem.item.耐久 < 20 ? 'bg-red-600' : 'bg-cyan-500'}`}
+                                            className={clsx("h-full transition-all", slotItem.item.耐久 < 20 ? "bg-red-500" : "bg-blue-500")}
                                             style={{ width: `${Math.min(100, (slotItem.item.耐久 / (slotItem.item.最大耐久 || 100)) * 100)}%` }}
                                         />
                                     </div>
                                 </div>
                             )}
-
-                            {slotItem.item.附加属性 && slotItem.item.附加属性.length > 0 && (
-                                <div className="flex flex-wrap gap-2">
-                                    {slotItem.item.附加属性.map((stat, i) => (
-                                        <span key={i} className="text-[10px] bg-blue-900/20 text-blue-300 border border-blue-900 px-2 py-1 flex items-center gap-1 font-bold uppercase tracking-wider">
-                                            <Star size={10} /> {stat.名称} <span className="text-white">{stat.数值}</span>
-                                        </span>
-                                    ))}
-                                </div>
-                            )}
-
-                            {(slotItem.item.效果 || slotItem.item.攻击特效 || slotItem.item.防御特效) && (
-                                <div className="space-y-2 bg-blue-900/10 p-3 border-l-2 border-blue-600">
-                                    {slotItem.item.效果 && (
-                                        <div className="text-[10px] text-cyan-300 flex items-start gap-2">
-                                            <AlertCircle size={10} className="mt-0.5"/> {slotItem.item.效果}
-                                        </div>
-                                    )}
-                                    {slotItem.item.攻击特效 && slotItem.item.攻击特效 !== '无' && (
-                                        <div className="text-[10px] text-red-300 flex items-start gap-2">
-                                            <AlertCircle size={10} className="mt-0.5"/> {slotItem.item.攻击特效}
-                                        </div>
-                                    )}
-                                    {slotItem.item.防御特效 && slotItem.item.防御特效 !== '无' && (
-                                        <div className="text-[10px] text-blue-300 flex items-start gap-2">
-                                            <AlertCircle size={10} className="mt-0.5"/> {slotItem.item.防御特效}
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-
-                            <div className="text-xs text-zinc-400 leading-relaxed border-t border-zinc-800 pt-3">
-                                {slotItem.item.描述 || '暂无描述。'}
-                            </div>
-                        </>
+                        </div>
                     ) : (
-                        <div className="text-sm text-zinc-500 italic">当前槽位没有装备。</div>
+                        <div className="mt-8 flex flex-col items-center justify-center text-zinc-600 space-y-2 opacity-50">
+                            <Shield size={48} strokeWidth={1} />
+                            <div className="text-sm font-display tracking-widest">SLOT EMPTY</div>
+                        </div>
                     )}
                 </div>
             </div>
         </div>
-      </div>
-    </div>
+    </ModalWrapper>
   );
 };

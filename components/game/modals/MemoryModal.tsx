@@ -1,7 +1,7 @@
-
 import React, { useState, useEffect } from 'react';
-import { X, Brain, Save, Plus, Trash2, Layers } from 'lucide-react';
-import { MemorySystem, MemoryEntry, LogEntry } from '../../../types';
+import { Brain, Save, Plus, Trash2, Layers } from 'lucide-react';
+import { MemorySystem, LogEntry } from '../../../types';
+import { ModalWrapper } from '../../ui/ModalWrapper';
 
 interface MemoryModalProps {
   isOpen: boolean;
@@ -19,8 +19,6 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({ isOpen, onClose, memor
         setLocalMemory(JSON.parse(JSON.stringify(memory)));
     }
   }, [isOpen, memory]);
-
-  if (!isOpen) return null;
 
   const handleSave = () => {
     onUpdateMemory(localMemory);
@@ -55,44 +53,44 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({ isOpen, onClose, memor
       };
 
       return (
-        <div className="flex-1 flex flex-col h-[320px] bg-zinc-800 p-4 border border-zinc-700 overflow-hidden">
+        <div className="flex-1 flex flex-col min-h-[250px] bg-zinc-900/50 p-3 border border-zinc-800 overflow-hidden rounded-sm">
             <div className="flex justify-between items-center mb-2 shrink-0">
-                <h4 className="text-zinc-400 font-bold uppercase text-xs">{title} ({list.length})</h4>
+                <h4 className="text-zinc-400 font-bold uppercase text-[10px] tracking-wider">{title} ({list.length})</h4>
                 <button 
                     onClick={addItem} 
-                    className="text-xs bg-zinc-700 text-white px-2 py-1 hover:bg-green-600 flex items-center gap-1"
+                    className="text-[10px] bg-zinc-800 text-zinc-300 px-2 py-1 hover:bg-zinc-700 transition-colors flex items-center gap-1 rounded-sm"
                 >
                     <Plus size={10} /> Add
                 </button>
             </div>
             
-            <div className="flex-1 overflow-y-auto custom-scrollbar space-y-2 bg-zinc-900 p-2 border border-zinc-600">
-                {list.length === 0 && <div className="text-zinc-600 text-xs italic p-2">{placeholder}</div>}
+            <div className="flex-1 overflow-y-auto custom-scrollbar space-y-2 bg-black/40 p-2 border border-zinc-800/50">
+                {list.length === 0 && <div className="text-zinc-600 text-[10px] italic p-2">{placeholder}</div>}
                 {list.map((item, idx) => (
-                    <div key={idx} className="flex flex-col gap-1 border-b border-zinc-800 pb-2 mb-2">
+                    <div key={idx} className="flex flex-col gap-1 border-b border-zinc-800 pb-2 mb-2 last:border-0 last:mb-0 last:pb-0">
                         {isObject && (
-                            <div className="flex items-center gap-2 mb-1">
-                                <span className="text-[10px] text-zinc-500 font-mono">
+                            <div className="flex items-center gap-2 mb-0.5">
+                                <span className="text-[9px] text-zinc-600 font-mono">
                                     {item.timestamp || 'No Time'}
                                 </span>
                                 {item.turnIndex && (
-                                    <span className="text-[10px] bg-zinc-700 text-zinc-300 px-1.5 rounded font-bold">
-                                        TURN {item.turnIndex}
+                                    <span className="text-[9px] bg-zinc-800 text-zinc-400 px-1 rounded-sm">
+                                        T{item.turnIndex}
                                     </span>
                                 )}
                             </div>
                         )}
                         <div className="flex gap-2">
                             <textarea
-                                className="flex-1 bg-black text-green-400 font-mono text-xs p-2 border border-zinc-700 focus:border-white outline-none resize-none h-16"
+                                className="flex-1 bg-transparent text-zinc-300 font-mono text-[10px] p-1 border border-transparent focus:border-zinc-700 outline-none resize-none h-12 leading-relaxed"
                                 value={isObject ? item.content : item}
                                 onChange={(e) => updateItem(idx, e.target.value)}
                             />
                             <button 
                                 onClick={() => removeItem(idx)}
-                                className="text-zinc-500 hover:text-red-500 px-1"
+                                className="text-zinc-600 hover:text-red-500 px-1 self-start"
                             >
-                                <Trash2 size={14} />
+                                <Trash2 size={12} />
                             </button>
                         </div>
                     </div>
@@ -103,9 +101,7 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({ isOpen, onClose, memor
   };
 
   const InstantMemoryView = () => {
-      // Group last 30 logs by Turn
-      // This is purely for UI display, distinct from context construction logic
-      const recentLogs = logs.filter(l => l.sender !== 'system').slice(-30);
+      const recentLogs = logs.filter(l => l.sender !== 'system').slice(-20);
       const groupedLogs: { [key: number]: LogEntry[] } = {};
       const turns: number[] = [];
 
@@ -119,65 +115,62 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({ isOpen, onClose, memor
       });
 
       return (
-        <div className="flex-1 flex flex-col h-[320px] bg-zinc-800 p-4 border border-zinc-700 overflow-hidden">
+        <div className="flex-1 flex flex-col min-h-[250px] bg-zinc-900/50 p-3 border border-zinc-800 overflow-hidden rounded-sm">
             <div className="flex justify-between items-center mb-2 shrink-0">
-                <h4 className="text-zinc-400 font-bold uppercase text-xs">1. 即时记忆 (Instant - Grouped by Turn)</h4>
-                <span className="text-[10px] text-zinc-500 uppercase bg-black px-2 py-0.5">Read-Only</span>
+                <h4 className="text-zinc-400 font-bold uppercase text-[10px] tracking-wider">1. Instant Memory (Logs)</h4>
+                <span className="text-[9px] text-zinc-600 uppercase bg-black px-1.5 py-0.5 border border-zinc-800">Read-Only</span>
             </div>
-            <div className="flex-1 overflow-y-auto custom-scrollbar space-y-4 bg-zinc-900 p-2 border border-zinc-600">
+            <div className="flex-1 overflow-y-auto custom-scrollbar space-y-3 bg-black/40 p-2 border border-zinc-800/50">
                 {turns.length > 0 ? turns.map(turn => (
-                    <div key={turn} className="bg-black/40 border border-zinc-700 p-2">
-                        {/* Header: Turn ID + Timestamp (taken from first log of the turn) */}
-                        <div className="flex items-center gap-2 mb-2 border-b border-zinc-800 pb-1">
-                            <Layers size={10} className="text-yellow-600"/>
-                            <span className="text-[10px] font-bold text-yellow-600 uppercase">
-                                TURN {turn} <span className="text-zinc-500 font-mono ml-2">[{groupedLogs[turn][0]?.gameTime || '??:??'}]</span>
+                    <div key={turn} className="bg-zinc-900/30 border border-zinc-800/50 p-2">
+                        <div className="flex items-center gap-2 mb-1 border-b border-zinc-800 pb-1">
+                            <Layers size={10} className="text-purple-500"/>
+                            <span className="text-[9px] font-bold text-purple-400 uppercase">
+                                TURN {turn} <span className="text-zinc-600 font-mono ml-1">[{groupedLogs[turn][0]?.gameTime || '??:??'}]</span>
                             </span>
                         </div>
-                        {/* Body: Messages without individual timestamps */}
                         {groupedLogs[turn].map((log) => (
-                            <div key={log.id} className="mb-2 last:mb-0 flex gap-2">
-                                <span className="text-[10px] font-bold text-zinc-500 uppercase shrink-0 min-w-[40px] text-right">{log.sender}:</span>
-                                <span className="text-xs font-mono text-zinc-300 leading-relaxed whitespace-pre-wrap">{log.text}</span>
+                            <div key={log.id} className="mb-1 last:mb-0 flex gap-2">
+                                <span className="text-[9px] font-bold text-zinc-500 uppercase shrink-0 min-w-[30px] text-right">{log.sender}:</span>
+                                <span className="text-[10px] font-mono text-zinc-400 leading-snug whitespace-pre-wrap">{log.text}</span>
                             </div>
                         ))}
                     </div>
-                )) : <div className="text-zinc-600 text-xs italic p-2">Waiting for interaction...</div>}
+                )) : <div className="text-zinc-600 text-[10px] italic p-2">Waiting for input...</div>}
             </div>
         </div>
       );
   };
 
   return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-md p-0 md:p-4 animate-in fade-in duration-200">
-      <div className="w-full h-full md:max-w-7xl md:h-[95vh] bg-zinc-950 border-0 md:border-4 border-purple-600 relative flex flex-col shadow-[0_0_50px_rgba(147,51,234,0.3)]">
-        
-        {/* Header */}
-        <div className="bg-purple-900/50 p-4 flex justify-between items-center border-b border-purple-600 shrink-0">
-             <div className="flex items-center gap-3 text-purple-300">
-                <Brain size={24} className="animate-pulse" />
-                <h2 className="text-xl md:text-3xl font-display uppercase tracking-widest">记忆核心</h2>
-             </div>
-             <div className="flex gap-4">
-                 <button 
+    <ModalWrapper
+        isOpen={isOpen}
+        onClose={onClose}
+        title="Memory Core"
+        icon={<Brain size={20} />}
+        size="l"
+        theme="default"
+        footer={
+            <div className="flex justify-between items-center w-full">
+                <div className="text-[10px] text-zinc-600 font-mono">
+                    WARNING: MEMORY MODIFICATION MAY CAUSE INSTABILITY.
+                </div>
+                <button 
                     onClick={handleSave}
-                    className="flex items-center gap-2 bg-green-600 text-white px-3 py-1.5 hover:bg-green-500 transition-colors uppercase font-bold text-xs rounded"
-                 >
-                    <Save size={14} /> 保存
-                 </button>
-                 <button onClick={onClose} className="hover:text-white text-purple-300 transition-colors">
-                    <X size={24} />
-                 </button>
-             </div>
-        </div>
-
-        {/* Content - Stack vertically on mobile, grid on desktop */}
-        <div className="flex-1 p-4 md:p-6 overflow-y-auto custom-scrollbar">
-            <div className="flex flex-col md:grid md:grid-cols-2 gap-4">
+                    className="flex items-center gap-2 bg-purple-900/20 text-purple-300 border border-purple-900/50 px-4 py-1.5 hover:bg-purple-900/40 transition-colors uppercase font-bold text-xs rounded-sm"
+                >
+                    <Save size={14} /> Save Changes
+                </button>
+            </div>
+        }
+        className="flex flex-col"
+    >
+        <div className="flex-1 p-4 md:p-6 overflow-y-auto custom-scrollbar bg-[#0f0f12]">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 h-full">
                 <InstantMemoryView />
 
                 <MemoryListEditor 
-                    title="2. 短期记忆 (Short Term)"
+                    title="2. Short Term (Context)"
                     list={localMemory.shortTerm}
                     onChange={(l) => handleUpdateList('shortTerm', l)}
                     placeholder="Recent conversation summaries..."
@@ -185,26 +178,20 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({ isOpen, onClose, memor
                 />
 
                 <MemoryListEditor 
-                    title="3. 中期记忆 (Medium Term)"
+                    title="3. Medium Term (Episode)"
                     list={localMemory.mediumTerm}
                     onChange={(l) => handleUpdateList('mediumTerm', l)}
                     placeholder="Summarized events of the current period..."
                 />
 
                 <MemoryListEditor 
-                    title="4. 长期记忆 (Long Term)"
+                    title="4. Long Term (Facts)"
                     list={localMemory.longTerm}
                     onChange={(l) => handleUpdateList('longTerm', l)}
-                    placeholder="Critical facts, relationships..."
+                    placeholder="Critical facts, relationships, world lore..."
                 />
             </div>
         </div>
-        
-        <div className="p-2 bg-black text-center text-[10px] text-zinc-600 font-mono border-t border-purple-900 shrink-0">
-            WARNING: DIRECT MODIFICATION OF MEMORY CORE MAY CAUSE COGNITIVE DISSONANCE.
-        </div>
-
-      </div>
-    </div>
+    </ModalWrapper>
   );
 };

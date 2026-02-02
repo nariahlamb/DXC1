@@ -157,6 +157,9 @@ export interface OrarioLocation {
     radius: number; 
     description: string;
     icon?: string;
+    source?: 'static' | 'dynamic';
+    lastSeenAt?: number;
+    visited?: boolean;
     floor?: number; 
 }
 
@@ -221,11 +224,35 @@ export interface WarGameState {
   备注?: string;
 }
 
+export interface NewsItem {
+  id: string;
+  标题: string;
+  内容?: string;
+  时间戳?: string;
+  来源: 'guild' | 'street' | 'familia' | 'dungeon' | string;
+  重要度?: 'urgent' | 'normal' | 'minor';
+  关联传闻?: string;
+}
+
+export interface RumorItem {
+  id: string;
+  主题: string;
+  内容?: string;
+  传播度: number;
+  可信度?: 'verified' | 'likely' | 'rumor' | 'fake';
+  来源?: string;
+  话题标签?: string[];
+  发现时间?: string;
+  评论数?: number;
+  已升级为新闻?: boolean;
+  关联新闻?: string;
+}
+
 // Refactor Business States to Chinese
 export interface WorldState {
   异常指数: number; // tensionLevel
-  头条新闻: string[]; // breakingNews
-  街头传闻: { 主题: string; 传播度: number }[]; // activeRumors
+  头条新闻: NewsItem[]; // breakingNews
+  街头传闻: RumorItem[]; // activeRumors
   诸神神会: DenatusState;
   NPC后台跟踪: NpcBackgroundTracking[];
   派阀格局?: FactionTierState;

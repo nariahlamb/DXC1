@@ -1,8 +1,8 @@
 
-
-import React, { useState } from 'react';
-import { X, Globe, Crown, Mic2, AlertTriangle, Scroll, Clock, Radar, ListChecks, Swords, Flag } from 'lucide-react';
-import { WorldState } from '../../../types';
+import React, { useMemo, useState } from 'react';
+import { X, Globe, Crown, Mic2, AlertTriangle, Scroll, Clock, Radar, ListChecks, Swords, Flag, Settings, ArrowLeft } from 'lucide-react';
+import { NewsItem, RumorItem, WorldState, SystemSettings } from '../../../types';
+import { normalizeWorldState } from '../../../utils/normalizers';
 
 interface DynamicWorldModalProps {
   isOpen: boolean;
@@ -11,30 +11,35 @@ interface DynamicWorldModalProps {
   npcStates?: any[];
   gameTime?: string;
   onSilentWorldUpdate?: () => void;
+  systemSettings?: SystemSettings;
+  onUpdateSettings?: (settings: any) => void;
 }
 
 type WorldTab = 'GUILD' | 'DENATUS' | 'RUMORS' | 'TRACKING' | 'FACTIONS' | 'WAR_GAME';
+
+const parseGameTime = (input?: string) => {
+    if (!input) return null;
+    const dayMatch = input.match(/第(\d+)日/);
+    const timeMatch = input.match(/(\d{{1,2}}):(\d{2})/);
+    if (!dayMatch || !timeMatch) return null;
+    const day = parseInt(dayMatch[1], 10);
+    const hour = parseInt(timeMatch[1], 10);
+    const minute = parseInt(timeMatch[2], 10);
+    if ([day, hour, minute].some(n => Number.isNaN(n))) return null;
+    return day * 24 * 60 + hour * 60 + minute;
+};
 
 export const DynamicWorldModal: React.FC<DynamicWorldModalProps> = ({ 
     isOpen, 
     onClose,
     worldState,
     gameTime,
-    onSilentWorldUpdate
+    onSilentWorldUpdate,
+    systemSettings,
+    onUpdateSettings
 }) => {
   const [activeTab, setActiveTab] = useState<WorldTab>('GUILD');
-
-  const parseGameTime = (input?: string) => {
-      if (!input) return null;
-      const dayMatch = input.match(/第(\d+)日/);
-      const timeMatch = input.match(/(\d{1,2}):(\d{2})/);
-      if (!dayMatch || !timeMatch) return null;
-      const day = parseInt(dayMatch[1], 10);
-      const hour = parseInt(timeMatch[1], 10);
-      const minute = parseInt(timeMatch[2], 10);
-      if ([day, hour, minute].some(n => Number.isNaN(n))) return null;
-      return day * 24 * 60 + hour * 60 + minute;
-  };
+  const [showSettings, setShowSettings] = useState(false);
 
   const safeWorldState = worldState || {
       异常指数: 0,
@@ -52,8 +57,14 @@ export const DynamicWorldModal: React.FC<DynamicWorldModalProps> = ({
       下次更新: "未知"
   };
 
+  const normalizedWorld = normalizeWorldState(safeWorldState, gameTime) || safeWorldState;
+  const rumorIndex = useMemo(() => {
+      const list = Array.isArray(normalizedWorld.街头传闻) ? normalizedWorld.街头传闻 : [];
+      return new Map(list.map(item => [item.id, item]));
+  }, [normalizedWorld.街头传闻]);
+
   const nowValue = parseGameTime(gameTime);
-  const nextValue = parseGameTime(safeWorldState.下次更新);
+  const nextValue = parseGameTime(normalizedWorld.下次更新);
   const isUpdateDue = nowValue !== null && nextValue !== null ? nowValue >= nextValue : false;
 
   if (!isOpen) return null;
@@ -71,13 +82,18 @@ export const DynamicWorldModal: React.FC<DynamicWorldModalProps> = ({
                     <div className="text-[10px] font-mono opacity-70">WORLD MONITOR SYSTEM // ORARIO</div>
                 </div>
              </div>
-             <button onClick={onClose} className="p-2 hover:bg-white hover:text-[#1e3a8a] text-white transition-colors border border-white rounded-full">
-                <X size={24} />
-             </button>
+             <div className="flex items-center gap-3">
+                 <button onClick={() => setShowSettings(!showSettings)} className="p-2 hover:bg-white hover:text-[#1e3a8a] text-white transition-colors border border-white rounded-full">
+                    <Settings size={24} />
+                 </button>
+                 <button onClick={onClose} className="p-2 hover:bg-white hover:text-[#1e3a8a] text-white transition-colors border border-white rounded-full">
+                    <X size={24} />
+                 </button>
+             </div>
         </div>
 
         {/* Sidebar + Content Layout */}
-        <div className="flex flex-col md:flex-row flex-1 overflow-hidden">
+        <div className="flex flex-col md:flex-row flex-1 overflow-hidden relative">
             {/* Sidebar */}
             <div className="w-full md:w-64 bg-[#020617] border-b md:border-b-0 md:border-r border-[#1e293b] p-0 md:p-4 flex md:flex-col shrink-0 overflow-x-auto">
                 <TabButton 
@@ -126,7 +142,7 @@ export const DynamicWorldModal: React.FC<DynamicWorldModalProps> = ({
                     <Clock size={12} className="text-blue-400" />
                     <div className="flex flex-col leading-tight">
                         <span className="text-[10px] text-zinc-400 font-mono">当前时间: {gameTime || "未知"}</span>
-                        <span className="text-[10px] text-zinc-400 font-mono">下次更新: {safeWorldState.下次更新 || "计算中..."}</span>
+                        <span className="text-[10px] text-zinc-400 font-mono">下次更新: {normalizedWorld.下次更新 || "计算中..."}</span>
                         <span className={`text-[10px] font-mono ${isUpdateDue ? 'text-green-400' : 'text-zinc-500'}`}>
                             {isUpdateDue ? '已到更新时间' : '监测中'}
                         </span>
@@ -141,13 +157,83 @@ export const DynamicWorldModal: React.FC<DynamicWorldModalProps> = ({
                     )}
                 </div>
 
-                {activeTab === 'GUILD' && <GuildPanel world={safeWorldState} />}
-                {activeTab === 'DENATUS' && <DenatusPanel world={safeWorldState} />}
-                {activeTab === 'RUMORS' && <RumorsPanel world={safeWorldState} />}
-                {activeTab === 'FACTIONS' && <FactionsPanel world={safeWorldState} />}
-                {activeTab === 'WAR_GAME' && <WarGamePanel world={safeWorldState} />}
-                {activeTab === 'TRACKING' && <TrackingPanel world={safeWorldState} />}
+                {activeTab === 'GUILD' && <GuildPanel world={normalizedWorld} rumorIndex={rumorIndex} />}
+                {activeTab === 'DENATUS' && <DenatusPanel world={normalizedWorld} />}
+                {activeTab === 'RUMORS' && <RumorsPanel world={normalizedWorld} />}
+                {activeTab === 'FACTIONS' && <FactionsPanel world={normalizedWorld} />}
+                {activeTab === 'WAR_GAME' && <WarGamePanel world={normalizedWorld} />}
+                {activeTab === 'TRACKING' && <TrackingPanel world={normalizedWorld} />}
             </div>
+
+            {/* Settings Overlay */}
+            {showSettings && (
+                <div className="absolute inset-0 z-50 bg-[#0f172a] animate-in slide-in-from-right flex flex-col">
+                    <div className="bg-[#1e3a8a] p-4 flex items-center gap-4 border-b-2 border-[#3b82f6] shrink-0">
+                        <button onClick={() => setShowSettings(false)} className="text-white hover:scale-110 transition-transform"><ArrowLeft size={24}/></button>
+                        <div>
+                            <h2 className="text-xl font-display uppercase tracking-widest text-white">监测系统设置 (System Config)</h2>
+                            <div className="text-[10px] font-mono text-blue-200 opacity-70">CONFIGURATION // ACCESS LEVEL: 2</div>
+                        </div>
+                    </div>
+                    
+                    <div className="flex-1 p-8 overflow-y-auto">
+                        <div className="max-w-2xl mx-auto space-y-8">
+                            
+                            <div className="bg-[#020617] border border-[#1e40af] p-6 shadow-[0_0_20px_rgba(30,58,138,0.3)]">
+                                <h3 className="text-blue-400 font-bold uppercase tracking-widest mb-6 flex items-center gap-2">
+                                    <Globe size={18}/> 数据同步 (Synchronization)
+                                </h3>
+                                
+                                <div className="space-y-6">
+                                    <div className="flex justify-between items-center">
+                                        <div>
+                                            <div className="text-white font-bold">自动更新频率</div>
+                                            <div className="text-xs text-zinc-500">决定系统后台拉取世界状态的间隔周期</div>
+                                        </div>
+                                        <div className="flex gap-1 bg-black p-1 border border-zinc-700 rounded">
+                                            {['realtime', 'fast', 'normal', 'manual'].map(mode => (
+                                                <button
+                                                    key={mode}
+                                                    onClick={() => onUpdateSettings?.({ 更新频率: mode })}
+                                                    className={`px-3 py-1 text-xs font-bold uppercase transition-all ${systemSettings?.更新频率 === mode ? 'bg-blue-600 text-white shadow-lg' : 'text-zinc-500 hover:text-zinc-300'}`}
+                                                >
+                                                    {mode === 'realtime' ? '实时' : mode === 'fast' ? '急速' : mode === 'normal' ? '常规' : '手动'}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="bg-[#020617] border border-[#1e40af] p-6 shadow-[0_0_20px_rgba(30,58,138,0.3)]">
+                                <h3 className="text-blue-400 font-bold uppercase tracking-widest mb-6 flex items-center gap-2">
+                                    <Radar size={18}/> 监测过滤器 (Filters)
+                                </h3>
+                                <div className="space-y-4">
+                                    <div className="flex items-center justify-between p-3 border border-zinc-800 bg-zinc-900/30">
+                                        <span className="text-zinc-300 text-sm">公会特急通告 (Urgent News)</span>
+                                        <div className={`w-3 h-3 rounded-full ${systemSettings?.通知设置?.新闻推送 ? 'bg-green-500 shadow-[0_0_5px_lime]' : 'bg-red-900'}`}/>
+                                    </div>
+                                    <div className="flex items-center justify-between p-3 border border-zinc-800 bg-zinc-900/30">
+                                        <span className="text-zinc-300 text-sm">街头传闻录入 (Active Rumors)</span>
+                                        <button 
+                                            onClick={() => onUpdateSettings?.({ 通知设置: { ...systemSettings?.通知设置, 传闻更新: !systemSettings?.通知设置?.传闻更新 } })}
+                                            className={`w-12 h-6 rounded-full relative transition-colors ${systemSettings?.通知设置?.传闻更新 ? 'bg-blue-600' : 'bg-zinc-700'}`}
+                                        >
+                                            <div className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all ${systemSettings?.通知设置?.传闻更新 ? 'left-7' : 'left-1'}`} />
+                                        </button>
+                                    </div>
+                                    <div className="flex items-center justify-between p-3 border border-zinc-800 bg-zinc-900/30">
+                                        <span className="text-zinc-300 text-sm">神会结果推送 (Denatus Push)</span>
+                                        <button className="text-xs text-zinc-500 uppercase border border-zinc-700 px-2 py-1">Auto-Enabled</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
       </div>
     </div>
@@ -170,52 +256,104 @@ const TabButton = ({ label, icon, active, onClick }: any) => (
 
 // --- Panels ---
 
-const GuildPanel = ({ world }: { world: WorldState }) => (
-    <div className="space-y-8 animate-in slide-in-from-bottom-4 duration-500">
-        <div className="border-b border-blue-900 pb-2 mb-6">
-            <h3 className="text-blue-400 font-display text-2xl uppercase tracking-widest">公会官方通告</h3>
-        </div>
+const formatNewsSource = (source?: string) => {
+    if (!source) return '未知来源';
+    if (source === 'guild') return '公会总部';
+    if (source === 'street') return '街头消息';
+    if (source === 'familia') return '眷族情报';
+    if (source === 'dungeon') return '迷宫管理';
+    return source;
+};
 
-        {/* Threat Level */}
-        <div className="bg-[#020617] p-6 border border-blue-900/50 shadow-lg relative overflow-hidden">
-             <div className="flex justify-between items-center mb-2 z-10 relative">
-                 <h4 className="text-white font-bold uppercase flex items-center gap-2"><AlertTriangle size={18} className="text-red-500"/> 地下城异常指数 (Irregularity)</h4>
-                 <span className="text-red-500 font-mono text-2xl font-bold">{world.异常指数}%</span>
-             </div>
-             <div className="w-full h-4 bg-zinc-900 rounded-full overflow-hidden border border-zinc-700 relative z-10">
-                  <div 
-                    className="h-full bg-gradient-to-r from-green-600 via-yellow-500 to-red-600 transition-all duration-1000"
-                    style={{ width: `${world.异常指数}%` }}
-                  />
-             </div>
-             <p className="text-zinc-500 text-xs mt-3 italic relative z-10">
-                 {world.异常指数 < 30 ? "目前处于稳定期，建议新人进行探索。" : 
-                  world.异常指数 < 70 ? "中层区域观测到不规则怪物刷新，请注意安全。" : 
-                  "警报！深层区域出现‘强化种’反应，非第一级冒险者请勿靠近。"}
-             </p>
-             <div className="absolute right-0 top-0 text-red-900/10 transform rotate-12 pointer-events-none">
-                 <AlertTriangle size={150} />
-             </div>
+const NewsCard = ({ item, linkedRumor }: { item: NewsItem; linkedRumor?: RumorItem }) => {
+    const level = item.重要度 || 'normal';
+    const borderTone = level === 'urgent' ? 'border-red-500/60' : level === 'minor' ? 'border-zinc-700/60' : 'border-blue-500/60';
+    const badgeTone = level === 'urgent' ? 'text-red-400 bg-red-900/40 border-red-500/40' : level === 'minor' ? 'text-zinc-400 bg-zinc-900/40 border-zinc-700/40' : 'text-blue-300 bg-blue-900/30 border-blue-500/40';
+    const badgeLabel = level === 'urgent' ? '紧急' : level === 'minor' ? '次要' : '通告';
+    return (
+        <div className={`bg-[#020617] p-4 border ${borderTone} hover:border-blue-400/80 transition-colors group`}>
+            <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs">
+                    <span className={`px-2 py-0.5 rounded-full border ${badgeTone}`}>{badgeLabel}</span>
+                    <span className="text-[10px] text-zinc-500 font-mono">{item.时间戳 || '未知时间'}</span>
+                </div>
+                <span className="text-[10px] text-zinc-500 uppercase tracking-widest">{formatNewsSource(item.来源)}</span>
+            </div>
+            <div className="mt-2 text-zinc-100 font-bold text-sm">{item.标题}</div>
+            {item.内容 && <div className="mt-1 text-xs text-zinc-400 leading-relaxed">{item.内容}</div>}
+            {linkedRumor && (
+                <div className="mt-2 text-[10px] text-emerald-400 flex items-center gap-1">
+                    <span className="uppercase tracking-widest">关联传闻</span>
+                    <span className="text-zinc-300">{linkedRumor.主题}</span>
+                </div>
+            )}
         </div>
+    );
+};
 
-        {/* News Feed */}
-        <div className="space-y-4">
-             <div className="flex justify-between items-center">
-                 <h4 className="text-blue-300 font-bold uppercase text-sm border-l-4 border-blue-600 pl-2">头条新闻 (Breaking News)</h4>
-                 <span className="text-[10px] text-zinc-600">SOURCE: GUILD HQ</span>
-             </div>
-             {world.头条新闻.length > 0 ? (
-                 world.头条新闻.map((news, i) => (
-                     <div key={i} className="bg-zinc-900/80 p-4 border-l-2 border-zinc-700 hover:border-blue-500 transition-colors flex justify-between group">
-                         <p className="text-zinc-300 font-sans text-sm">{news}</p>
-                     </div>
-                 ))
-             ) : (
-                 <div className="text-zinc-600 italic p-4 text-center border border-dashed border-zinc-800">暂无重大新闻。</div>
-             )}
+const GuildPanel = ({ world, rumorIndex }: { world: WorldState; rumorIndex: Map<string, RumorItem> }) => {
+    const [filter, setFilter] = useState<'all' | 'urgent' | 'normal' | 'minor'>('all');
+    const newsItems = Array.isArray(world.头条新闻) ? world.头条新闻 : [];
+    const sortedNews = useMemo(() => {
+        const list = [...newsItems];
+        return list.sort((a, b) => (parseGameTime(b.时间戳) || 0) - (parseGameTime(a.时间戳) || 0));
+    }, [newsItems]);
+    const filteredNews = useMemo(() => {
+        if (filter === 'all') return sortedNews;
+        return sortedNews.filter(item => (item.重要度 || 'normal') === filter);
+    }, [sortedNews, filter]);
+    return (
+        <div className="space-y-8 animate-in slide-in-from-bottom-4 duration-500">
+            <div className="border-b border-blue-900 pb-2 mb-6">
+                <h3 className="text-blue-400 font-display text-2xl uppercase tracking-widest">公会官方通告</h3>
+            </div>
+
+            {/* Threat Level */}
+            <div className="bg-[#020617] p-6 border border-blue-900/50 shadow-lg relative overflow-hidden">
+                 <div className="flex justify-between items-center mb-2 z-10 relative">
+                     <h4 className="text-white font-bold uppercase flex items-center gap-2"><AlertTriangle size={18} className="text-red-500"/> 地下城异常指数 (Irregularity)</h4>
+                     <span className="text-red-500 font-mono text-2xl font-bold">{world.异常指数}%</span>
+                 </div>
+                 <div className="w-full h-4 bg-zinc-900 rounded-full overflow-hidden border border-zinc-700 relative z-10">
+                      <div 
+                        className="h-full bg-gradient-to-r from-green-600 via-yellow-500 to-red-600 transition-all duration-1000"
+                        style={{ width: `${world.异常指数}%` }}
+                      />
+                 </div>
+                 <p className="text-zinc-500 text-xs mt-3 italic relative z-10">
+                     {world.异常指数 < 30 ? "目前处于稳定期，建议新人进行探索。" : 
+                      world.异常指数 < 70 ? "中层区域观测到不规则怪物刷新，请注意安全。" : 
+                      "警报！深层区域出现‘强化种’反应，非第一级冒险者请勿靠近。"}
+                 </p>
+                 <div className="absolute right-0 top-0 text-red-900/10 transform rotate-12 pointer-events-none">
+                     <AlertTriangle size={150} />
+                 </div>
+            </div>
+
+            {/* News Feed */}
+            <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h4 className="text-blue-300 font-bold uppercase text-sm border-l-4 border-blue-600 pl-2">实时信息流</h4>
+                    <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
+                        <button onClick={() => setFilter('all')} className={`px-2 py-1 border ${filter === 'all' ? 'border-blue-500 text-blue-300' : 'border-transparent hover:text-zinc-300'}`}>全部</button>
+                        <button onClick={() => setFilter('urgent')} className={`px-2 py-1 border ${filter === 'urgent' ? 'border-red-500 text-red-300' : 'border-transparent hover:text-zinc-300'}`}>紧急</button>
+                        <button onClick={() => setFilter('normal')} className={`px-2 py-1 border ${filter === 'normal' ? 'border-blue-500 text-blue-300' : 'border-transparent hover:text-zinc-300'}`}>常规</button>
+                        <button onClick={() => setFilter('minor')} className={`px-2 py-1 border ${filter === 'minor' ? 'border-zinc-600 text-zinc-300' : 'border-transparent hover:text-zinc-300'}`}>次要</button>
+                    </div>
+                </div>
+                <div className="space-y-3">
+                    {filteredNews.length > 0 ? (
+                        filteredNews.map((item) => (
+                            <NewsCard key={item.id} item={item} linkedRumor={item.关联传闻 ? rumorIndex.get(item.关联传闻) : undefined} />
+                        ))
+                    ) : (
+                        <div className="text-zinc-600 italic p-4 text-center border border-dashed border-zinc-800">暂无重大新闻。</div>
+                    )}
+                </div>
+            </div>
         </div>
-    </div>
-);
+    );
+};
 
 const DenatusPanel = ({ world }: { world: WorldState }) => (
     <div className="space-y-8 animate-in slide-in-from-bottom-4 duration-500">
@@ -266,38 +404,97 @@ const DenatusPanel = ({ world }: { world: WorldState }) => (
     </div>
 );
 
-const RumorsPanel = ({ world }: { world: WorldState }) => (
-    <div className="space-y-8 animate-in slide-in-from-bottom-4 duration-500">
-        <div className="border-b border-green-900 pb-2 mb-6">
-            <h3 className="text-green-400 font-display text-2xl uppercase tracking-widest">街头传闻 (Rumors)</h3>
-        </div>
+const formatCredibility = (value?: RumorItem['可信度']) => {
+    if (value === 'verified') return { label: '可靠', tone: 'text-emerald-400' };
+    if (value === 'rumor') return { label: '谣言', tone: 'text-amber-400' };
+    if (value === 'fake') return { label: '虚假', tone: 'text-red-400' };
+    return { label: '存疑', tone: 'text-blue-300' };
+};
 
-        <div className="grid grid-cols-1 gap-4">
-             {world.街头传闻.length > 0 ? (
-                 world.街头传闻.map((rumor, i) => (
-                     <div key={i} className="flex gap-4 items-center bg-[#020617] p-4 border border-zinc-800 hover:border-green-600 transition-colors group">
-                         <div className="bg-green-900/20 w-12 h-12 flex items-center justify-center shrink-0 rounded-full group-hover:bg-green-600 group-hover:text-black transition-colors text-green-600">
-                             <Mic2 size={20} />
-                         </div>
-                         <div className="flex-1">
-                             <p className="text-zinc-200 text-sm mb-1 font-bold">"{rumor.主题}"</p>
-                             <div className="flex items-center gap-2">
-                                 <div className="flex-1 h-1 bg-zinc-900 rounded-full overflow-hidden">
-                                     <div className="h-full bg-green-600" style={{ width: `${rumor.传播度}%` }} />
-                                 </div>
-                                 <span className="text-xs text-green-500 font-mono">{rumor.传播度}% 传播度</span>
-                             </div>
-                         </div>
-                     </div>
-                 ))
-             ) : (
-                 <div className="text-center py-10 text-zinc-600 border border-dashed border-zinc-800">
-                     <p>最近风平浪静，没有什么特别的流言。</p>
-                 </div>
-             )}
+const RumorCard = ({ rumor }: { rumor: RumorItem }) => {
+    const credibility = formatCredibility(rumor.可信度);
+    const tags = Array.isArray(rumor.话题标签) ? rumor.话题标签 : [];
+    const spread = Math.max(0, Math.min(100, rumor.传播度 || 0));
+    return (
+        <div className="bg-[#020617] p-4 border border-zinc-800 hover:border-green-600 transition-colors group">
+            <div className="flex items-start gap-4">
+                <div className="bg-green-900/20 w-12 h-12 flex items-center justify-center shrink-0 rounded-full group-hover:bg-green-600 group-hover:text-black transition-colors text-green-600">
+                    <Mic2 size={20} />
+                </div>
+                <div className="flex-1 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-zinc-200 text-sm font-bold">"{rumor.主题}"</span>
+                        {rumor.已升级为新闻 && <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-900/30 text-emerald-300 border border-emerald-500/30">已升级</span>}
+                        {rumor.关联新闻 && <span className="text-[10px] text-emerald-400">关联新闻</span>}
+                    </div>
+                    {rumor.内容 && <p className="text-xs text-zinc-400 leading-relaxed">{rumor.内容}</p>}
+                    {tags.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                            {tags.map(tag => (
+                                <span key={tag} className="text-[10px] px-2 py-0.5 rounded-full bg-black/40 text-zinc-400 border border-zinc-700/60">#{tag}</span>
+                            ))}
+                        </div>
+                    )}
+                    <div className="flex items-center gap-2">
+                        <div className="flex-1 h-1 bg-zinc-900 rounded-full overflow-hidden">
+                            <div className="h-full bg-green-600" style={{ width: `${spread}%` }} />
+                        </div>
+                        <span className="text-[10px] text-green-400 font-mono">{spread}%</span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-zinc-500">
+                        <span>来源: {rumor.来源 || '街头消息'}</span>
+                        <span>时间: {rumor.发现时间 || '未知'}</span>
+                        <span className={credibility.tone}>可信度: {credibility.label}</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[10px] uppercase tracking-widest">
+                        <button className="px-2 py-1 border border-zinc-700 text-zinc-400 hover:text-white hover:border-zinc-500">留言</button>
+                        <button className="px-2 py-1 border border-zinc-700 text-zinc-400 hover:text-white hover:border-zinc-500">标记</button>
+                        <button className="px-2 py-1 border border-zinc-700 text-zinc-400 hover:text-white hover:border-zinc-500">追踪</button>
+                    </div>
+                </div>
+            </div>
         </div>
-    </div>
-);
+    );
+};
+
+const RumorsPanel = ({ world }: { world: WorldState }) => {
+    const [filter, setFilter] = useState<'all' | 'hot' | 'latest' | 'verified'>('all');
+    const rumors = Array.isArray(world.街头传闻) ? world.街头传闻 : [];
+    const sorted = useMemo(() => {
+        const list = [...rumors];
+        if (filter === 'hot') return list.sort((a, b) => (b.传播度 || 0) - (a.传播度 || 0));
+        if (filter === 'latest') return list.sort((a, b) => (parseGameTime(b.发现时间) || 0) - (parseGameTime(a.发现时间) || 0));
+        return list;
+    }, [rumors, filter]);
+    const filtered = useMemo(() => {
+        if (filter === 'verified') return sorted.filter(item => item.可信度 === 'verified');
+        return sorted;
+    }, [sorted, filter]);
+    return (
+        <div className="space-y-8 animate-in slide-in-from-bottom-4 duration-500">
+            <div className="border-b border-green-900 pb-2 mb-6">
+                <h3 className="text-green-400 font-display text-2xl uppercase tracking-widest">街头传闻 (Rumors)</h3>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
+                <button onClick={() => setFilter('all')} className={`px-2 py-1 border ${filter === 'all' ? 'border-green-500 text-green-300' : 'border-transparent hover:text-zinc-300'}`}>全部</button>
+                <button onClick={() => setFilter('hot')} className={`px-2 py-1 border ${filter === 'hot' ? 'border-amber-500 text-amber-300' : 'border-transparent hover:text-zinc-300'}`}>热门</button>
+                <button onClick={() => setFilter('latest')} className={`px-2 py-1 border ${filter === 'latest' ? 'border-blue-500 text-blue-300' : 'border-transparent hover:text-zinc-300'}`}>最新</button>
+                <button onClick={() => setFilter('verified')} className={`px-2 py-1 border ${filter === 'verified' ? 'border-emerald-500 text-emerald-300' : 'border-transparent hover:text-zinc-300'}`}>已验证</button>
+            </div>
+            <div className="grid grid-cols-1 gap-4">
+                {filtered.length > 0 ? (
+                    filtered.map((rumor) => (
+                        <RumorCard key={rumor.id} rumor={rumor} />
+                    ))
+                ) : (
+                    <div className="text-center py-10 text-zinc-600 border border-dashed border-zinc-800">
+                        <p>最近风平浪静，没有什么特别的流言。</p>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+};
 
 const FactionsPanel = ({ world }: { world: WorldState }) => {
     const tiers = world.派阀格局 || { S级: [], A级: [], B级至I级: [], 备注: "" };

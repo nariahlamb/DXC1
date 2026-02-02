@@ -69,7 +69,7 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
             case 'Epic': return 'text-purple-300 border-purple-500 bg-purple-950/20';
             case 'Rare': return 'text-cyan-300 border-cyan-500 bg-cyan-950/20';
             case 'Broken': return 'text-red-400 border-red-600 bg-red-950/20';
-            default: return 'text-blue-100 border-zinc-700 bg-zinc-900';
+            default: return 'text-hestia-blue-100 border-iron-800 bg-iron-900/80';
         }
     };
 
@@ -81,17 +81,17 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
     };
 
     return (
-        <div className="w-full h-full bg-black flex flex-col relative">
+        <div className="w-full h-full bg-iron-900/90 flex flex-col relative">
             {/* Filter Tabs - Blue Theme */}
-            <div className="flex overflow-x-auto bg-zinc-900 border-b border-blue-900 shrink-0 no-scrollbar py-1">
+            <div className="flex overflow-x-auto bg-iron-900/80 border-b border-bronze-800/40 shrink-0 no-scrollbar py-1">
                 {['ALL', 'WEAPON', 'ARMOR', 'CONSUMABLE'].map(f => (
                     <button
                         key={f}
                         onClick={() => { setFilter(f as any); setSelectedItem(null); }}
                         className={`px-6 py-3 text-xs font-bold uppercase whitespace-nowrap transition-all transform skew-x-[-10deg] mx-1 border-2
                             ${filter === f 
-                                ? 'bg-blue-600 text-white border-blue-400 shadow-[0_0_10px_rgba(59,130,246,0.5)]' 
-                                : 'bg-transparent text-zinc-500 border-zinc-800 hover:border-blue-800 hover:text-blue-400'
+                                ? 'bg-hestia-blue-600 text-hestia-blue-100 border-hestia-blue-300/60 shadow-[0_0_10px_rgba(99,102,241,0.5)]' 
+                                : 'bg-transparent text-dungeon-400 border-iron-800 hover:border-hestia-blue-800/60 hover:text-hestia-blue-200'
                             }
                         `}
                     >
@@ -102,7 +102,7 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
             </div>
 
             {/* List */}
-            <div className="flex-1 overflow-y-auto p-3 space-y-2 pb-32 bg-[url('https://www.transparenttextures.com/patterns/diagmonds-light.png')] bg-zinc-950">
+            <div className="flex-1 overflow-y-auto p-3 space-y-2 pb-32 bg-[url('https://www.transparenttextures.com/patterns/diagmonds-light.png')] bg-iron-900">
                 {filteredItems.length > 0 ? filteredItems.map(item => {
                     const quality = item.品质 || item.稀有度 || 'Common';
                     const qualityLabel = getQualityLabel(quality);
@@ -116,11 +116,11 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
                             className={`flex items-center gap-4 p-3 border-l-4 transition-all active:bg-blue-900/20
                                 ${isSelected 
                                     ? 'border-cyan-400 bg-blue-900/30' 
-                                    : item.已装备 ? 'border-cyan-600 bg-cyan-950/20' : `border-zinc-800 bg-black ${rarityStyle.split(' ')[2]}`
+                                    : item.已装备 ? 'border-cyan-600 bg-cyan-950/20' : `border-iron-800 bg-iron-900/80 ${rarityStyle.split(' ')[2]}`
                                 }
                             `}
                         >
-                            <div className={`w-10 h-10 flex items-center justify-center rounded border ${rarityStyle.split(' ')[1]} ${rarityStyle.split(' ')[0]} shrink-0 bg-black`}>
+                            <div className={`w-10 h-10 flex items-center justify-center rounded border ${rarityStyle.split(' ')[1]} ${rarityStyle.split(' ')[0]} shrink-0 bg-iron-900/80`}>
                                 {getItemIcon(item)}
                             </div>
                             <div className="flex-1 min-w-0">
@@ -128,10 +128,10 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
                                     <h4 className={`font-bold text-sm truncate uppercase font-display tracking-wide ${isSelected ? 'text-cyan-300' : rarityStyle.split(' ')[0]}`}>
                                         {item.名称}
                                     </h4>
-                                    {item.数量 > 1 && <span className="text-[10px] text-zinc-400 bg-zinc-900 px-1.5 border border-zinc-700">x{item.数量}</span>}
+                                    {item.数量 > 1 && <span className="text-[10px] text-dungeon-400 bg-iron-900/80 px-1.5 border border-iron-800">x{item.数量}</span>}
                                 </div>
                                 <div className="flex items-center justify-between mt-1">
-                                    <span className="text-[9px] text-zinc-500 uppercase">{qualityLabel} {getTypeLabel(item.类型)}</span>
+                                    <span className="text-[9px] text-dungeon-400 uppercase">{qualityLabel} {getTypeLabel(item.类型)}</span>
                                     {item.已装备 && <span className="text-[9px] text-black font-bold bg-cyan-500 px-1 uppercase skew-x-[-10deg]">已装备</span>}
                                 </div>
                             </div>
@@ -148,25 +148,25 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
 
             {/* Detail Sheet (Bottom Drawer) - Unified Blue */}
             {selectedItem && (
-                <div className="absolute bottom-0 left-0 w-full bg-zinc-950 border-t-4 border-blue-600 p-5 shadow-[0_-10px_50px_rgba(0,0,0,0.9)] animate-in slide-in-from-bottom-full z-20 max-h-[70vh] flex flex-col">
+                <div className="absolute bottom-0 left-0 w-full bg-iron-900 border-t-4 border-hestia-blue-600 p-5 shadow-[0_-10px_50px_rgba(0,0,0,0.9)] animate-in slide-in-from-bottom-full z-20 max-h-[70vh] flex flex-col">
                     {/* Decorative Header Bar */}
-                    <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-blue-900 via-cyan-400 to-blue-900" />
+                    <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-hestia-blue-900 via-cyan-400 to-hestia-blue-900" />
                     
-                    <div className="flex justify-between items-start mb-4 border-b border-blue-900 pb-3">
+                    <div className="flex justify-between items-start mb-4 border-b border-hestia-blue-900/60 pb-3">
                         <div>
                             <div className="text-[10px] text-blue-400 font-bold uppercase tracking-widest mb-1">选中物品</div>
                             <h3 className={`text-2xl font-display uppercase tracking-tighter italic ${getRarityColor(selectedItem.品质 || selectedItem.稀有度).split(' ')[0]}`}>
                                 {selectedItem.名称}
                             </h3>
                         </div>
-                        <button onClick={() => setSelectedItem(null)} className="text-blue-500 p-2 bg-black border border-blue-800 hover:text-white hover:border-white transition-colors rounded-full">
-                            <X size={20}/>
-                        </button>
+                            <button onClick={() => setSelectedItem(null)} className="text-hestia-blue-200 p-2 bg-iron-900/80 border border-hestia-blue-800/40 hover:text-hestia-blue-100 hover:border-bronze-300/60 transition-colors rounded-full">
+                                <X size={20}/>
+                            </button>
                     </div>
                     
                     <div className="flex-1 overflow-y-auto custom-scrollbar space-y-4 pr-1">
                         {/* Stats Grid */}
-                        <div className="grid grid-cols-2 gap-2 text-xs font-mono bg-black p-3 border border-blue-900/50 relative overflow-hidden">
+                        <div className="grid grid-cols-2 gap-2 text-xs font-mono bg-iron-900/90 p-3 border border-hestia-blue-900/40 relative overflow-hidden">
                             <div className="absolute top-0 right-0 p-1 bg-blue-900/30 border-l border-b border-blue-800 text-[9px] text-blue-300 uppercase">属性</div>
                             
                             {selectedItem.攻击力 !== undefined && <span className="text-red-400 font-bold text-base">攻击 {selectedItem.攻击力}</span>}
@@ -177,11 +177,11 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
                             {/* Visual Durability */}
                             {selectedItem.耐久 !== undefined && (
                                 <div className="col-span-2 mt-2">
-                                    <div className="flex justify-between text-[9px] text-zinc-500 uppercase mb-1">
+                                    <div className="flex justify-between text-[9px] text-dungeon-400 uppercase mb-1">
                                         <span>耐久度</span>
                                         <span>{selectedItem.耐久}/{selectedItem.最大耐久}</span>
                                     </div>
-                                    <div className="h-1.5 w-full bg-zinc-900 border border-zinc-700 skew-x-[-15deg] overflow-hidden">
+                                    <div className="h-1.5 w-full bg-iron-900/80 border border-iron-800 skew-x-[-15deg] overflow-hidden">
                                         <div 
                                             className={`h-full ${selectedItem.耐久 < 20 ? 'bg-red-600 animate-pulse' : 'bg-cyan-500 shadow-[0_0_5px_cyan]'}`} 
                                             style={{ width: `${(selectedItem.耐久 / (selectedItem.最大耐久 || 100)) * 100}%` }}
@@ -196,7 +196,7 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
                             <div className="flex flex-wrap gap-2">
                                 {selectedItem.附加属性.map((stat, i) => (
                                     <span key={i} className="text-[10px] bg-cyan-900/20 text-cyan-300 border border-cyan-800 px-2 py-1 flex items-center gap-1 font-bold uppercase tracking-wider">
-                                        <Star size={10} /> {stat.名称} <span className="text-white">{stat.数值}</span>
+                                        <Star size={10} /> {stat.名称} <span className="text-hestia-blue-100">{stat.数值}</span>
                                     </span>
                                 ))}
                             </div>
@@ -232,14 +232,14 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
                             selectedItem.已装备 ? (
                                 <button 
                                     onClick={() => { onUnequipItem(getDefaultEquipSlot(selectedItem), selectedItem.名称, selectedItem.id); setSelectedItem(null); }}
-                                    className="flex-1 py-3 bg-black text-yellow-500 border-2 border-yellow-600 font-bold uppercase flex items-center justify-center gap-2 hover:bg-yellow-600 hover:text-black transition-colors"
+                                    className="flex-1 py-3 bg-iron-900/90 text-yellow-400 border-2 border-yellow-600 font-bold uppercase flex items-center justify-center gap-2 hover:bg-yellow-600 hover:text-dungeon-900 transition-colors"
                                 >
                                     <LogOut size={16}/> 卸下
                                 </button>
                             ) : (
                                 <button 
                                     onClick={() => { onEquipItem(selectedItem); setSelectedItem(null); }}
-                                    className="flex-1 py-3 bg-blue-600 text-white font-bold uppercase flex items-center justify-center gap-2 shadow-[4px_4px_0_#000] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all border-2 border-blue-400"
+                                    className="flex-1 py-3 bg-hestia-blue-600 text-hestia-blue-100 font-bold uppercase flex items-center justify-center gap-2 shadow-[4px_4px_0_rgba(0,0,0,0.6)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all border-2 border-hestia-blue-400"
                                 >
                                     <Shield size={16}/> 装备
                                 </button>
@@ -248,7 +248,7 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
                         {getItemCategory(selectedItem) === 'CONSUMABLE' && (
                             <button 
                                 onClick={() => { onUseItem(selectedItem); setSelectedItem(null); }}
-                                className="flex-1 py-3 bg-green-600 text-white font-bold uppercase flex items-center justify-center gap-2 shadow-[4px_4px_0_#000] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all border-2 border-green-400"
+                                className="flex-1 py-3 bg-green-600 text-hestia-blue-100 font-bold uppercase flex items-center justify-center gap-2 shadow-[4px_4px_0_rgba(0,0,0,0.6)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all border-2 border-green-400"
                             >
                                 <ArrowRightCircle size={16}/> 使用
                             </button>

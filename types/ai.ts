@@ -13,14 +13,18 @@ export interface GlobalAISettings {
   mode?: 'unified' | 'separate';
   unified: AIEndpointConfig;
   services: {
+    story: AIEndpointConfig;
+    memory: AIEndpointConfig;
     social: AIEndpointConfig;
     world: AIEndpointConfig;
     npcSync: AIEndpointConfig;
     npcBrain: AIEndpointConfig;
-    phone?: AIEndpointConfig;
+    phone: AIEndpointConfig;
   };
   useServiceOverrides?: boolean;
   serviceOverridesEnabled?: {
+    story?: boolean;
+    memory?: boolean;
     social?: boolean;
     world?: boolean;
     npcSync?: boolean;
@@ -144,6 +148,7 @@ export interface AppSettings {
   fontSize: 'small' | 'medium' | 'large';
   enableActionOptions: boolean; // NEW: Toggle for Action Suggestions
   enableStreaming: boolean; // NEW: Toggle for AI Streaming
+  enableCombatUI: boolean; // Toggle for combat panel UI
   chatLogLimit?: number | null; // UI render limit, null for unlimited
   apiProtectionEnabled?: boolean;
   promptModules: PromptModule[];

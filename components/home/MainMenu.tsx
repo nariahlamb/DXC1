@@ -14,12 +14,12 @@ export const MainMenu: React.FC<MainMenuProps> = ({ onNewGame, onLoadGame, onOpe
     <div className="flex flex-col gap-4 w-full max-w-sm z-20 md:transform md:-skew-x-6 md:translate-y-10">
         
         <div className="w-full transform transition-all hover:scale-105 hover:-translate-x-4 duration-300 animate-in slide-in-from-right duration-700 delay-500">
-            <P5Button 
-                label="开始游戏" 
-                variant="blue" 
-                icon={<Play className="fill-current" />} 
+            <P5Button
+                label="开始游戏"
+                variant="gold"
+                icon={<Play className="fill-current" />}
                 onClick={onNewGame}
-                className="w-full shadow-[10px_10px_0_rgba(0,0,0,0.8)] border-white"
+                className="w-full shadow-[10px_10px_0_rgba(251,191,36,0.3)]"
             />
         </div>
         

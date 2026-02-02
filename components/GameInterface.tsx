@@ -1,6 +1,7 @@
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { GameState, Difficulty, InventoryItem, Confidant } from '../types';
+import { Briefcase, ClipboardList, Navigation, Smartphone } from 'lucide-react';
 import { TopNav } from './game/TopNav';
 import { LeftPanel } from './game/LeftPanel';
 import { CenterPanel } from './game/CenterPanel';
@@ -11,13 +12,15 @@ import { MobileBottomNav } from './mobile/MobileBottomNav';
 import { MobileInventoryView } from './mobile/MobileInventoryView';
 import { MobileMenuOverlay } from './mobile/MobileMenuOverlay';
 import { MobileMapView } from './mobile/MobileMapView'; // Import MobileMapView
+import { InventoryView } from './game/views/InventoryView';
+import { CharacterView } from './game/views/CharacterView';
+import { WorldView } from './game/views/WorldView';
 
 // Modals
 import { InventoryModal } from './game/modals/InventoryModal';
 import { SettingsModal } from './game/modals/SettingsModal';
 import { SaveManagerModal } from './game/modals/SaveManagerModal';
 import { EquipmentModal } from './game/modals/EquipmentModal';
-import { SocialModal } from './game/modals/SocialModal';
 import { SocialPhoneModal } from './game/modals/SocialPhoneModal';
 import { TasksModal } from './game/modals/TasksModal';
 import { SkillsModal } from './game/modals/SkillsModal';
@@ -49,7 +52,6 @@ type ActiveModal =
     | 'INVENTORY'
     | 'EQUIPMENT'
     | 'SETTINGS'
-    | 'SOCIAL'
     | 'PHONE'
     | 'TASKS'
     | 'SKILLS'
@@ -75,23 +77,53 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
       currentOptions, lastAIResponse, lastAIThinking, isProcessing, isStreaming, isPhoneProcessing, phoneProcessingThreadId, phoneProcessingScope,
       draftInput, setDraftInput,
       memorySummaryState, confirmMemorySummary, applyMemorySummary, cancelMemorySummary,
-      handlePlayerAction, handlePlayerInput, handleSendMessage, handleCreateMoment, handleCreatePublicPost, handleCreateThread, handleMarkThreadRead, handleSilentWorldUpdate, handleWaitForPhoneReply,
+      handlePlayerAction, handlePlayerInput, handleSendMessage, handleCreateMoment, handleCreatePublicPost, handleReplyForumPost, handleLikeForumPost, handleCreateThread, handleMarkThreadRead, handleSilentWorldUpdate, handleWaitForPhoneReply,
       stopInteraction, handleEditLog, handleDeleteLog, handleEditUserLog, handleUpdateLogText, handleUserRewrite,
       manualSave, loadGame, handleReroll, handleDeleteTask,
       handleEditPhoneMessage, handleDeletePhoneMessage,
       phoneNotifications,
   } = useGameLogic(initialState, onExit);
 
+  // View States
+  const [viewMode, setViewMode] = useState<'ADVENTURE' | 'INVENTORY' | 'CHARACTER' | 'WORLD'>('ADVENTURE');
+
   // Modal States
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [mobileActiveTab, setMobileActiveTab] = useState<'CHAT' | 'CHAR' | 'INV' | 'MAP' | 'MENU'>('CHAT');
   const [settingsView, setSettingsView] = useState<string>('MAIN');
+  const [phoneInitialTab, setPhoneInitialTab] = useState<'COMM' | 'CHAT' | 'CONTACTS' | 'MOMENTS' | 'FORUM'>('CHAT');
 
   const closeModal = () => setActiveModal(null);
+  const handleOpenInventory = () => setViewMode('INVENTORY');
+  const handleOpenCharacter = () => setViewMode('CHARACTER');
+  const handleOpenSocial = () => {
+      setPhoneInitialTab('COMM');
+      setActiveModal('PHONE');
+  };
+  const handleOpenWorld = () => setViewMode('WORLD');
+  const handleCloseView = () => setViewMode('ADVENTURE');
+  const handleResetView = () => setViewMode('ADVENTURE'); // Alias for clear intent
   const openSettings = (view: string = 'MAIN') => {
       setSettingsView(view);
       setActiveModal('SETTINGS');
   };
+
+  useEffect(() => {
+      const handleKeyDown = (event: KeyboardEvent) => {
+          if (event.key !== 'Escape') return;
+          if (activeModal) {
+              closeModal();
+              return;
+          }
+          if (mobileActiveTab === 'MENU') {
+              setMobileActiveTab('CHAT');
+          }
+      };
+      window.addEventListener('keydown', handleKeyDown);
+      return () => {
+          window.removeEventListener('keydown', handleKeyDown);
+      };
+  }, [activeModal, mobileActiveTab]);
 
   // Helper to handle commands that need to update state directly (like equipping)
   const handleUpdateConfidant = (id: string, updates: Partial<Confidant>) => {
@@ -127,13 +159,42 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
       });
   };
 
+  const handleUpdateSystemSettings = (newSettings: any) => {
+      setGameState(prev => ({
+          ...prev,
+          系统设置: {
+              更新频率: 'normal',
+              通知设置: { 新闻推送: true, 传闻更新: true, 私信通知: true, 论坛动态: true },
+              订阅源: [],
+              ...(prev.系统设置 || {}),
+              ...newSettings
+          }
+      }));
+  };
+
   const handleEquipItem = (item: InventoryItem) => {
       queueEquipItem(item);
   };
 
   const isHellMode = gameState.游戏难度 === Difficulty.HELL;
   const hasMagicPhone = (gameState.背包 || []).some(item => item.名称 === '魔石通讯终端');
+  const combatUIEnabled = settings.enableCombatUI !== false;
   const activeCommands = isProcessing ? pendingCommands : commandQueue;
+  const handleToggleCombatUI = () => {
+      saveSettings({ ...settings, enableCombatUI: !combatUIEnabled });
+  };
+
+  const openPhone = (tab: 'COMM' | 'CHAT' | 'CONTACTS' | 'MOMENTS' | 'FORUM' = 'COMM') => {
+      if (!hasMagicPhone) return;
+      setPhoneInitialTab(tab);
+      setActiveModal('PHONE');
+  };
+
+  useEffect(() => {
+      if (!hasMagicPhone && activeModal === 'PHONE') {
+          setActiveModal(null);
+      }
+  }, [hasMagicPhone, activeModal]);
 
   const previewState = useMemo(
       () => buildPreviewState(gameState, activeCommands as any),
@@ -154,6 +215,21 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
   const inventoryWeight = computeInventoryWeight(previewState.背包 || []);
   const maxCarry = computeMaxCarry(previewState.角色);
   const lootCount = (gameState.公共战利品?.length || 0) + (gameState.战利品?.length || 0);
+
+  const MobileQuickButton = ({ label, icon, onClick, badge, disabled }: { label: string; icon: React.ReactNode; onClick: () => void; badge?: number; disabled?: boolean }) => (
+      <button
+          type="button"
+          onClick={disabled ? undefined : onClick}
+          disabled={disabled}
+          className="relative flex-1 h-10 flex items-center justify-center gap-2 px-2 rounded-sm transition-all text-zinc-400 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed active:bg-white/5"
+      >
+          <span className="opacity-80">{icon}</span>
+          <span className="text-[10px] font-bold tracking-wider">{label}</span>
+          {typeof badge === 'number' && badge > 0 && (
+              <span className="absolute top-1 right-2 w-2 h-2 bg-red-500 rounded-full shadow-[0_0_5px_rgba(239,68,68,0.5)]"></span>
+          )}
+      </button>
+  );
 
   const centerPanelProps = {
       logs: gameState.日志,
@@ -183,27 +259,34 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
       actionOptions: currentOptions,
       fontSize: settings.fontSize,
       chatLogLimit: settings.chatLogLimit ?? 30,
-      enableCombatUI: settings.enableCombatUI,
+      enableCombatUI: combatUIEnabled,
       isHellMode,
   };
 
   return (
     <div 
         data-theme={isHellMode ? 'hell' : 'default'}
-        className="w-full h-dvh flex flex-col bg-zinc-950 overflow-hidden relative" 
-        style={{ backgroundImage: settings.backgroundImage ? `url(${settings.backgroundImage})` : "url('https://www.transparenttextures.com/patterns/carbon-fibre.png')" }}
+        className="w-full fixed inset-0 flex flex-col bg-dungeon-black font-body text-hestia-blue-100 overflow-hidden"
+        style={settings.backgroundImage ? { backgroundImage: `url(${settings.backgroundImage})`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}}
     >
+        {!settings.backgroundImage && (
+            <div className="absolute inset-0 pointer-events-none z-0">
+                <div className="absolute inset-0 bg-noise opacity-30" />
+                <div className="absolute inset-0 bg-gradient-to-t from-dungeon-black/90 via-dungeon-black/40 to-transparent" />
+                <div className="absolute inset-0 bg-black/20 backdrop-blur-[2px]" />
+            </div>
+        )}
         {phoneNotifications.length > 0 && (
             <div className="absolute top-4 right-4 z-50 space-y-2 pointer-events-none">
                 {phoneNotifications.map(note => (
-                    <div key={note.id} className="bg-black/90 border border-blue-500 text-white px-4 py-2 rounded shadow-lg text-xs">
-                        <div className="font-bold uppercase tracking-widest text-blue-300">{note.title}</div>
-                        <div className="text-zinc-300 mt-1">{note.message}</div>
+                    <div key={note.id} className="panel-metal border border-bronze-400/50 text-hestia-blue-100 px-4 py-2 rounded shadow-lg text-xs">
+                        <div className="font-bold uppercase tracking-widest text-bronze-200">{note.title}</div>
+                        <div className="text-dungeon-200 mt-1">{note.message}</div>
                     </div>
                 ))}
             </div>
         )}
-        <div className="hidden md:flex flex-col h-full">
+        <div className="hidden md:flex flex-col h-full w-full max-w-[1920px] mx-auto relative shadow-2xl border-x border-white/5">
             <TopNav 
                 time={gameState.游戏时间} 
                 location={gameState.当前地点}
@@ -212,33 +295,81 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                 weather={gameState.天气} 
                 coords={gameState.世界坐标}
                 isHellMode={isHellMode}
+                enableCombatUI={combatUIEnabled}
+                onToggleCombatUI={handleToggleCombatUI}
+                onOpenInventory={handleOpenInventory}
+                onOpenMap={() => setActiveModal('MAP')}
+                onOpenTasks={() => setActiveModal('TASKS')}
+                onOpenPhone={() => openPhone('COMM')}
+                hasPhone={hasMagicPhone}
+                unreadMessages={unreadPhoneCount}
+                activeTasks={activeTaskCount}
             />
             
             <div className="flex-1 flex flex-col lg:flex-row relative overflow-hidden z-10">
                 <div className="contents animate-in fade-in slide-in-from-bottom-4 duration-700">
                     <LeftPanel stats={previewState.角色} isHellMode={isHellMode} difficulty={gameState.游戏难度} />
                     
-                    <CenterPanel {...centerPanelProps} />
+                    {viewMode === 'ADVENTURE' ? (
+                        <CenterPanel {...centerPanelProps} />
+                    ) : viewMode === 'INVENTORY' ? (
+                        <div className="flex-1 relative overflow-hidden glass-elite rounded-lg mx-2 my-1">
+                             <InventoryView 
+                                items={previewState.背包} 
+                                equipment={previewState.角色.装备} 
+                                onEquipItem={handleEquipItem} 
+                                onUnequipItem={queueUnequipItem} 
+                                onUseItem={queueUseItem}
+                                onClose={handleCloseView}
+                             />
+                        </div>
+                    ) : viewMode === 'CHARACTER' ? (
+                        <div className="flex-1 relative overflow-hidden glass-elite rounded-lg mx-2 my-1">
+                             <CharacterView 
+                                player={previewState.角色}
+                                inventory={previewState.背包}
+                                onUnequipItem={queueUnequipItem}
+                                onClose={handleCloseView}
+                             />
+                        </div>
+                    ) : viewMode === 'WORLD' ? (
+                        <div className="flex-1 relative overflow-hidden glass-elite rounded-lg mx-2 my-1">
+                             <WorldView 
+                                worldMap={gameState.地图}
+                                currentPos={gameState.世界坐标}
+                                floor={gameState.当前楼层}
+                                location={gameState.当前地点}
+                                playerName={gameState.角色.姓名}
+                                confidants={gameState.社交}
+                                tasks={gameState.任务}
+                                story={gameState.剧情}
+                                onDeleteTask={handleDeleteTask}
+                                onClose={handleCloseView}
+                             />
+                        </div>
+                    ) : null}
 
                     <RightPanel 
-                        onOpenInventory={() => setActiveModal('INVENTORY')}
+                        viewMode={viewMode}
+                        onOpenInventory={handleOpenInventory}
+                        onOpenCharacter={handleOpenCharacter}
                         onOpenEquipment={() => setActiveModal('EQUIPMENT')}
-                        onOpenSettings={() => openSettings('MAIN')}
-                        onOpenSocial={() => setActiveModal('SOCIAL')}
-                        onOpenTasks={() => setActiveModal('TASKS')}
-                        onOpenSkills={() => setActiveModal('SKILLS')}
-                        onOpenMap={() => setActiveModal('MAP')}
-                        onOpenLibrary={() => openSettings('LIBRARY')}
-                        onOpenPhone={() => hasMagicPhone && setActiveModal('PHONE')}
-                        onOpenWorld={() => setActiveModal('WORLD')}
+                        onOpenSocial={handleOpenSocial}
+                        onOpenParty={() => setActiveModal('PARTY')}
                         onOpenFamilia={() => setActiveModal('FAMILIA')}
+                        onOpenPhone={openPhone}
+                        onOpenMap={() => setActiveModal('MAP')}
+                        onOpenWorld={() => setActiveModal('WORLD')}
+                        onOpenTasks={() => setActiveModal('TASKS')}
                         onOpenStory={() => setActiveModal('STORY')}
+                        onOpenSettings={() => openSettings('MAIN')}
+                        onOpenSkills={() => setActiveModal('SKILLS')}
+                        onOpenLibrary={() => openSettings('AI_SERVICES')}
                         onOpenContract={() => setActiveModal('CONTRACT')}
                         onOpenLoot={() => setActiveModal('LOOT')}
                         onOpenLootVault={() => setActiveModal('LOOT_VAULT')}
                         onOpenMemory={() => setActiveModal('MEMORY')}
                         onOpenPresent={() => setActiveModal('PRESENT')}
-                        onOpenParty={() => setActiveModal('PARTY')}
                         onOpenSaveManager={() => setActiveModal('SAVE_MANAGER')}
                         isHellMode={isHellMode}
                         hasPhone={hasMagicPhone}
@@ -247,6 +378,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                         summary={{
                             activeTasks: activeTaskCount,
                             unreadMessages: unreadPhoneCount,
+                            unreadNews: (gameState.世界?.头条新闻 || []).filter(n => n.重要度 === 'urgent').length,
                             partySize: partyCount,
                             presentCount,
                             inventoryWeight: Math.round(inventoryWeight * 10) / 10,
@@ -270,7 +402,34 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                 weather={gameState.天气}
                 coords={gameState.世界坐标}
                 isHellMode={isHellMode}
+                enableCombatUI={combatUIEnabled}
+                onToggleCombatUI={handleToggleCombatUI}
             />
+            <div className="flex items-center gap-2 px-3 py-2 bg-iron-900/85 border-b border-bronze-800/30">
+                <MobileQuickButton
+                    label="背包"
+                    icon={<Briefcase size={14} />}
+                    onClick={() => setMobileActiveTab('INV')}
+                />
+                <MobileQuickButton
+                    label="地图"
+                    icon={<Navigation size={14} />}
+                    onClick={() => setMobileActiveTab('MAP')}
+                />
+                <MobileQuickButton
+                    label="任务"
+                    icon={<ClipboardList size={14} />}
+                    onClick={() => setActiveModal('TASKS')}
+                    badge={activeTaskCount}
+                />
+                <MobileQuickButton 
+                    label="手机" 
+                    icon={<Smartphone size={14} />} 
+                    onClick={() => openPhone('COMM')} 
+                    badge={unreadPhoneCount}
+                    disabled={!hasMagicPhone}
+                />
+            </div>
             <div className="flex-1 relative overflow-hidden w-full">
                  {mobileActiveTab === 'CHAT' && (
                      <CenterPanel {...centerPanelProps} className="border-none w-full" />
@@ -285,7 +444,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                      />
                  )}
                  {mobileActiveTab === 'CHAR' && (
-                     <div className="h-full overflow-y-auto bg-zinc-950 p-4">
+                     <div className="h-full overflow-y-auto bg-iron-900/90 p-4">
                          <LeftPanel stats={previewState.角色} className="w-full border-none shadow-none" isHellMode={isHellMode} difficulty={gameState.游戏难度} />
                      </div>
                  )}
@@ -307,10 +466,10 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                         actions={{
                             onOpenSettings: () => openSettings('MAIN'),
                             onOpenEquipment: () => setActiveModal('EQUIPMENT'),
-                            onOpenSocial: () => setActiveModal('SOCIAL'),
+                            onOpenSocial: handleOpenSocial,
                             onOpenTasks: () => setActiveModal('TASKS'),
                             onOpenSkills: () => setActiveModal('SKILLS'),
-                            onOpenPhone: () => hasMagicPhone && setActiveModal('PHONE'),
+                            onOpenPhone: openPhone,
                             onOpenWorld: () => setActiveModal('WORLD'),
                             onOpenFamilia: () => setActiveModal('FAMILIA'),
                             onOpenStory: () => setActiveModal('STORY'),
@@ -351,14 +510,6 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
             onUnequipItem={queueUnequipItem}
         />
         
-        <SocialModal 
-            isOpen={activeModal === 'SOCIAL'}
-            onClose={closeModal}
-            confidants={gameState.社交}
-            onAddToQueue={addToQueue}
-            onUpdateConfidant={handleUpdateConfidant}
-        />
-
         <SocialPhoneModal 
             isOpen={activeModal === 'PHONE'}
             onClose={closeModal}
@@ -367,17 +518,24 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
             npcTracking={gameState.世界?.NPC后台跟踪}
             playerName={gameState.角色.姓名}
             hasPhone={hasMagicPhone}
+            initialTab={phoneInitialTab}
             onSendMessage={handleSendMessage}
             onEditMessage={handleEditPhoneMessage}
             onDeleteMessage={handleDeletePhoneMessage}
             onCreateThread={handleCreateThread}
             onReadThread={handleMarkThreadRead}
             onCreateMoment={(content, imageDesc) => handleCreateMoment(content, imageDesc)}
-            onCreatePublicPost={(content, imageDesc, topic) => handleCreatePublicPost(content, imageDesc, topic)}
+            onCreatePublicPost={(payload) => handleCreatePublicPost(payload)}
+            onReplyForumPost={handleReplyForumPost}
+            onLikeForumPost={handleLikeForumPost}
             onWaitReply={handleWaitForPhoneReply}
+            onUpdateConfidant={handleUpdateConfidant}
+            onAddToQueue={addToQueue}
             isPhoneProcessing={isPhoneProcessing}
             phoneProcessingThreadId={phoneProcessingThreadId}
             phoneProcessingScope={phoneProcessingScope}
+            systemSettings={gameState.系统设置}
+            onUpdateSettings={handleUpdateSystemSettings}
         />
 
         {/* Updated Tasks Modal */}
@@ -470,6 +628,8 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
             worldState={gameState.世界}
             gameTime={gameState.游戏时间}
             onSilentWorldUpdate={handleSilentWorldUpdate}
+            systemSettings={gameState.系统设置}
+            onUpdateSettings={handleUpdateSystemSettings}
         />
 
         <MemorySummaryModal

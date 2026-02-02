@@ -90,6 +90,42 @@ export const Home: React.FC<HomeProps> = ({ onStart, onNewGame }) => {
     setIsLoadModalOpen(true);
   };
 
+  const getLatestSave = (): SaveSlot | null => {
+    const candidates: SaveSlot[] = [];
+    const pushSlot = (key: string, id: number | string, type: 'AUTO' | 'MANUAL') => {
+      const raw = localStorage.getItem(key);
+      if (!raw) return;
+      try {
+        const data = JSON.parse(raw);
+        candidates.push({
+          id,
+          type,
+          timestamp: data.timestamp ?? 0,
+          summary: data.summary,
+          data: data.data ? data.data : data
+        });
+      } catch {}
+    };
+
+    for (let i = 1; i <= 3; i++) {
+      pushSlot(`danmachi_save_auto_${i}`, `auto_${i}`, 'AUTO');
+      pushSlot(`danmachi_save_manual_${i}`, i, 'MANUAL');
+    }
+
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => b.timestamp - a.timestamp);
+    return candidates[0];
+  };
+
+  const handleQuickContinue = () => {
+    const latest = getLatestSave();
+    if (!latest) {
+      handleOpenLoadModal();
+      return;
+    }
+    onStart(latest.data as GameState);
+  };
+
   // Foreground transform for the content layer
   const fgStyle = {
       transform: `translate(${mousePos.x * 15}px, ${mousePos.y * 15}px)`
@@ -119,7 +155,7 @@ export const Home: React.FC<HomeProps> = ({ onStart, onNewGame }) => {
         {/* Menu Section */}
         <MainMenu 
             onNewGame={onNewGame}
-            onLoadGame={handleOpenLoadModal}
+            onLoadGame={handleQuickContinue}
             onOpenSettings={() => setIsSettingsOpen(true)}
         />
 
@@ -154,32 +190,32 @@ export const Home: React.FC<HomeProps> = ({ onStart, onNewGame }) => {
 
       {isLoadModalOpen && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-6">
-          <div className="w-full max-w-2xl bg-zinc-100 border-4 border-black shadow-2xl">
-            <div className="flex items-center justify-between bg-black text-white px-6 py-4">
+          <div className="w-full max-w-2xl panel-metal border border-bronze-500/60 shadow-2xl">
+            <div className="flex items-center justify-between bg-iron-900/80 text-hestia-blue-100 px-6 py-4 border-b border-bronze-800/40">
               <div className="text-lg font-display uppercase tracking-widest">选择存档</div>
-              <button onClick={() => setIsLoadModalOpen(false)} className="text-white hover:text-red-400">关闭</button>
+              <button onClick={() => setIsLoadModalOpen(false)} className="text-dungeon-300 hover:text-hestia-blue-100">关闭</button>
             </div>
-            <div className="p-6 space-y-6 text-black">
+            <div className="p-6 space-y-6 text-hestia-blue-100">
               <div>
-                <div className="text-xs font-bold uppercase text-zinc-500 border-b border-zinc-300 pb-2 mb-3">自动存档</div>
+                <div className="text-xs font-bold uppercase text-dungeon-300 border-b border-bronze-800/40 pb-2 mb-3">自动存档</div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   {autoSlots.length > 0 ? autoSlots.map(slot => (
                     <button
                       key={slot.id}
                       onClick={() => handleLoadGame(slot.id)}
-                      className="bg-white border-2 border-zinc-300 hover:border-black p-3 text-left"
+                      className="bg-iron-900/80 border border-iron-800 hover:border-bronze-400/60 p-3 text-left"
                     >
-                      <div className="text-xs font-bold text-black">AUTO #{String(slot.id).replace('auto_', '')}</div>
-                      <div className="text-[10px] text-zinc-500">{new Date(slot.timestamp).toLocaleString()}</div>
-                      <div className="text-[11px] text-zinc-700 mt-1 truncate">{slot.summary || '无摘要'}</div>
+                      <div className="text-xs font-bold text-hestia-blue-100">AUTO #{String(slot.id).replace('auto_', '')}</div>
+                      <div className="text-[10px] text-dungeon-400">{new Date(slot.timestamp).toLocaleString()}</div>
+                      <div className="text-[11px] text-dungeon-200 mt-1 truncate">{slot.summary || '无摘要'}</div>
                     </button>
                   )) : (
-                    <div className="text-xs text-zinc-400 italic">暂无自动存档</div>
+                    <div className="text-xs text-dungeon-500 italic">暂无自动存档</div>
                   )}
                 </div>
               </div>
               <div>
-                <div className="text-xs font-bold uppercase text-zinc-500 border-b border-zinc-300 pb-2 mb-3">手动存档</div>
+                <div className="text-xs font-bold uppercase text-dungeon-300 border-b border-bronze-800/40 pb-2 mb-3">手动存档</div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   {[1, 2, 3].map(id => {
                     const slot = saveSlots.find(s => s.id === id);
@@ -188,13 +224,13 @@ export const Home: React.FC<HomeProps> = ({ onStart, onNewGame }) => {
                         key={id}
                         disabled={!slot}
                         onClick={() => slot && handleLoadGame(id)}
-                        className={`border-2 p-3 text-left ${slot ? 'bg-white border-zinc-300 hover:border-black' : 'bg-zinc-200 border-zinc-200 text-zinc-400 cursor-not-allowed'}`}
+                        className={`border p-3 text-left ${slot ? 'bg-iron-900/80 border-iron-800 hover:border-bronze-400/60' : 'bg-iron-900/40 border-iron-900 text-dungeon-500 cursor-not-allowed'}`}
                       >
-                        <div className="text-xs font-bold text-black">SLOT {id}</div>
+                        <div className="text-xs font-bold text-hestia-blue-100">SLOT {id}</div>
                         {slot ? (
                           <>
-                            <div className="text-[10px] text-zinc-500">{new Date(slot.timestamp).toLocaleString()}</div>
-                            <div className="text-[11px] text-zinc-700 mt-1 truncate">{slot.summary || '无摘要'}</div>
+                            <div className="text-[10px] text-dungeon-400">{new Date(slot.timestamp).toLocaleString()}</div>
+                            <div className="text-[11px] text-dungeon-200 mt-1 truncate">{slot.summary || '无摘要'}</div>
                           </>
                         ) : (
                           <div className="text-[10px] italic">空存档</div>

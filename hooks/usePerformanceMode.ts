@@ -1,0 +1,150 @@
+import { useState, useEffect } from 'react';
+
+export type PerformanceMode = 'full' | 'medium' | 'minimal';
+
+interface PerformanceDetection {
+  deviceMemory?: number;
+  hardwareConcurrency?: number;
+  connection?: {
+    effectiveType?: string;
+    downlink?: number;
+  };
+}
+
+/**
+ * 检测设备性能并返回推荐的性能模式
+ */
+const detectPerformanceMode = (): PerformanceMode => {
+  // 检测设备内存
+  const nav = navigator as any;
+  const deviceMemory = nav.deviceMemory || 4; // 默认4GB
+  const hardwareConcurrency = nav.hardwareConcurrency || 4; // 默认4核
+
+  // 检测网络连接
+  const connection = nav.connection || nav.mozConnection || nav.webkitConnection;
+  const effectiveType = connection?.effectiveType || '4g';
+
+  // 性能评分系统
+  let performanceScore = 0;
+
+  // 内存评分 (0-40分)
+  if (deviceMemory >= 8) performanceScore += 40;
+  else if (deviceMemory >= 4) performanceScore += 30;
+  else if (deviceMemory >= 2) performanceScore += 20;
+  else performanceScore += 10;
+
+  // CPU评分 (0-40分)
+  if (hardwareConcurrency >= 8) performanceScore += 40;
+  else if (hardwareConcurrency >= 4) performanceScore += 30;
+  else if (hardwareConcurrency >= 2) performanceScore += 20;
+  else performanceScore += 10;
+
+  // 网络评分 (0-20分)
+  if (effectiveType === '4g') performanceScore += 20;
+  else if (effectiveType === '3g') performanceScore += 15;
+  else if (effectiveType === '2g') performanceScore += 10;
+  else performanceScore += 5;
+
+  // 根据总分返回性能模式
+  if (performanceScore >= 70) return 'full';
+  if (performanceScore >= 40) return 'medium';
+  return 'minimal';
+};
+
+/**
+ * 性能模式 Hook
+ * 自动检测设备性能并提供性能模式控制
+ */
+export const usePerformanceMode = () => {
+  // 从 localStorage 读取用户设置的性能模式
+  const getStoredMode = (): PerformanceMode | null => {
+    if (typeof window === 'undefined') return null;
+    const stored = localStorage.getItem('dxc-performance-mode');
+    if (stored === 'full' || stored === 'medium' || stored === 'minimal') {
+      return stored;
+    }
+    return null;
+  };
+
+  const [performanceMode, setPerformanceMode] = useState<PerformanceMode>(() => {
+    // 优先使用用户设置，否则自动检测
+    return getStoredMode() || detectPerformanceMode();
+  });
+
+  const [isAutoDetected, setIsAutoDetected] = useState<boolean>(() => {
+    return getStoredMode() === null;
+  });
+
+  // 更新性能模式
+  const updatePerformanceMode = (mode: PerformanceMode, persist = true) => {
+    setPerformanceMode(mode);
+    setIsAutoDetected(!persist);
+
+    if (persist && typeof window !== 'undefined') {
+      localStorage.setItem('dxc-performance-mode', mode);
+    }
+  };
+
+  // 重置为自动检测
+  const resetToAutoDetect = () => {
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('dxc-performance-mode');
+    }
+    const detectedMode = detectPerformanceMode();
+    setPerformanceMode(detectedMode);
+    setIsAutoDetected(true);
+  };
+
+  // 监听窗口大小变化（移动端/桌面端切换）
+  useEffect(() => {
+    if (!isAutoDetected) return;
+
+    const handleResize = () => {
+      // 仅在自动检测模式下响应
+      const newMode = detectPerformanceMode();
+      if (newMode !== performanceMode) {
+        setPerformanceMode(newMode);
+      }
+    };
+
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [isAutoDetected, performanceMode]);
+
+  // 性能模式配置
+  const config = {
+    // 动画
+    enableAnimations: performanceMode !== 'minimal',
+    enableComplexAnimations: performanceMode === 'full',
+
+    // 粒子效果
+    enableParticles: performanceMode === 'full',
+    maxParticles: performanceMode === 'full' ? 20 : performanceMode === 'medium' ? 10 : 0,
+
+    // 光晕效果
+    enableGlow: performanceMode !== 'minimal',
+    glowIntensity: performanceMode === 'full' ? 1 : 0.6,
+
+    // 纹理
+    enableTextures: performanceMode !== 'minimal',
+    textureQuality: performanceMode === 'full' ? 'high' : 'low',
+
+    // 模糊效果
+    enableBlur: performanceMode !== 'minimal',
+    blurStrength: performanceMode === 'full' ? 'strong' : 'weak',
+
+    // 阴影
+    enableShadows: performanceMode !== 'minimal',
+
+    // 帧率
+    targetFPS: performanceMode === 'full' ? 60 : performanceMode === 'medium' ? 30 : 20,
+  };
+
+  return {
+    performanceMode,
+    isAutoDetected,
+    updatePerformanceMode,
+    resetToAutoDetect,
+    config,
+  };
+};

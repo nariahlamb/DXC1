@@ -1,7 +1,8 @@
 
 import React, { useState } from 'react';
-import { Clock, MapPin, Grid, CloudRain, Layers, Sun, Calendar, Maximize2, Minimize2 } from 'lucide-react';
+import { Clock, MapPin, Grid, CloudRain, Layers, Sun, Calendar, Maximize2, Minimize2, Swords } from 'lucide-react';
 import { GeoPoint } from '../../types';
+import { getCombatModeMeta } from '../../utils/combatUi';
 
 interface TopNavProps {
   time: string;
@@ -11,9 +12,18 @@ interface TopNavProps {
   weather: string;
   coords: GeoPoint;
   isHellMode?: boolean;
+  onOpenInventory?: () => void;
+  onOpenMap?: () => void;
+  onOpenTasks?: () => void;
+  onOpenPhone?: () => void;
+  hasPhone?: boolean;
+  unreadMessages?: number;
+  activeTasks?: number;
+  enableCombatUI?: boolean;
+  onToggleCombatUI?: () => void;
 }
 
-export const TopNav: React.FC<TopNavProps> = ({ time, location, locationHierarchy, floor, weather, coords, isHellMode }) => {
+export const TopNav: React.FC<TopNavProps> = ({ time, location, locationHierarchy, floor, weather, coords, isHellMode, enableCombatUI = true, onToggleCombatUI }) => {
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const toggleFullscreen = () => {
@@ -31,14 +41,14 @@ export const TopNav: React.FC<TopNavProps> = ({ time, location, locationHierarch
   };
 
   // Parse time string "第X日 HH:MM"
-  let dayStr = "DAY 1";
+  let dayStr = "第 1 日";
   let timeStr = "00:00";
   let fullDateStr = "1000-01-01"; // Fallback
   
   // Regex to extract Day number and Time
   const match = time.match(/第(\d+)日\s+(\d{2}:\d{2})/);
   if (match) {
-      dayStr = `DAY ${match[1]}`;
+      dayStr = `第 ${match[1]} 日`;
       timeStr = match[2];
       
       // Fake Date Calculation: Start 1000-01-01 + (Day-1)
@@ -59,77 +69,87 @@ export const TopNav: React.FC<TopNavProps> = ({ time, location, locationHierarch
   const mainLocation = locationHierarchy?.small || locationHierarchy?.mid || locationHierarchy?.macro || location;
 
   // Theme Constants
-  const borderColor = isHellMode ? 'border-red-600' : 'border-blue-600';
-  const textColor = isHellMode ? 'text-red-600' : 'text-blue-600';
-  const textStrokeClass = isHellMode ? 'text-stroke-red' : 'text-stroke-blue';
-  const iconColor = isHellMode ? 'text-red-600' : 'text-blue-600';
-  const accentBg = isHellMode ? 'bg-red-600' : 'bg-blue-600';
+  const accentBorder = isHellMode ? 'border-red-600/60' : 'border-bronze-400/60';
+  const accentText = isHellMode ? 'text-red-200' : 'text-hestia-blue-100';
+  const accentTextSoft = isHellMode ? 'text-red-300' : 'text-dungeon-200';
+  const accentIcon = isHellMode ? 'text-red-400' : 'text-bronze-300';
+  const accentChip = isHellMode ? 'bg-red-900/40' : 'bg-iron-900/70';
+  const accentDivider = isHellMode ? 'text-red-400' : 'text-bronze-400';
+  const quickHover = isHellMode ? 'hover:border-red-400/70 hover:text-red-100' : 'hover:border-bronze-300/70 hover:text-hestia-blue-100';
+  const combatMeta = getCombatModeMeta(enableCombatUI);
+  const combatGlowClass = enableCombatUI
+      ? 'text-red-300 shadow-[0_0_12px_rgba(239,68,68,0.45)]'
+      : 'text-white/60';
+  const combatHoverClass = enableCombatUI
+      ? 'hover:text-red-200 hover:shadow-[0_0_16px_rgba(239,68,68,0.7)]'
+      : 'hover:text-white/80';
 
   return (
-    <div className="w-full h-20 relative z-50 shrink-0 pointer-events-none">
-        
-        {/* Background slanted bar */}
-        <div className={`absolute top-0 left-0 w-[110%] h-full bg-black -skew-x-12 -translate-x-4 border-b-4 ${borderColor} shadow-lg overflow-hidden`}>
-             <div className="absolute inset-0 bg-stripes opacity-20" />
-        </div>
-
-        {/* Content Container - Unskew text */}
-        <div className="relative w-full h-full flex items-center justify-between px-8 text-white pointer-events-auto">
-            
-            {/* Left: Date/Time (Enhanced) */}
-            <div className={`flex items-center gap-4 transform -skew-x-12 bg-zinc-100 text-black px-6 py-2 border-l-8 ${borderColor} shadow-[4px_4px_0_rgba(0,0,0,0.5)]`}>
-                <div className="flex flex-col items-center leading-none transform skew-x-12">
-                    <span className="text-2xl font-display font-bold">{dayStr}</span>
-                    <span className="text-[10px] font-mono font-bold uppercase tracking-widest bg-black text-white px-2 py-0.5 mt-0.5 flex items-center gap-1">
-                        <Calendar size={8} /> {fullDateStr}
-                    </span>
+    <div className="w-full h-20 lg:h-24 relative z-50 shrink-0 px-4 lg:px-8 py-3">
+        <div className="location-header relative w-full h-full flex items-center gap-6 px-4 lg:px-8 text-dungeon-100 pointer-events-auto rounded-lg glass-elite metal-border-gold">
+            {/* Left: Date/Time - Enhanced with glow */}
+            <div className="flex items-center gap-4 min-w-[160px]">
+                <div className="flex flex-col">
+                    <div className="text-[9px] uppercase tracking-[0.2em] text-bronze-trim-300 font-bold mb-0.5">当前日期</div>
+                    <div className={`text-xl font-display font-bold ${accentText} leading-none value-glow`} style={{ color: '#fbbf24' }}>{dayStr}</div>
                 </div>
-                <div className="w-px h-8 bg-zinc-300 transform skew-x-12 mx-2" />
-                <div className="flex items-center gap-2 transform skew-x-12">
-                    <Clock size={20} className={iconColor} />
-                    <span className="text-xl font-display uppercase tracking-wide">{timeStr}</span>
+                <div className="h-8 w-px bg-gradient-to-b from-transparent via-bronze-400/50 to-transparent mx-2" />
+                <div className="flex flex-col justify-center">
+                    <div className={`text-sm font-display tracking-widest ${accentTextSoft} flex items-center gap-2`}>
+                        <div className="time-icon">
+                            <Clock size={14} className={accentIcon} />
+                        </div>
+                        {timeStr}
+                    </div>
+                    <div className="text-[9px] font-mono tracking-widest text-bronze-400/60 hidden lg:block mt-0.5">
+                        {fullDateStr}
+                    </div>
                 </div>
             </div>
 
-            {/* Center: Location */}
-            <div className="flex flex-col items-center justify-center drop-shadow-md">
-                 <div className={`flex items-center gap-2 ${textColor} mb-1`}>
-                     <MapPin size={24} className="animate-bounce" />
-                     <span className={`text-3xl font-display uppercase italic tracking-wider text-white ${textStrokeClass}`}>{mainLocation}</span>
+            {/* Center: Location - Enhanced with title breathe animation */}
+            <div className="flex-1 min-w-0 flex flex-col items-center justify-center group cursor-default">
+                 <div className="flex items-center gap-3 min-w-0 transition-all duration-300 hover:scale-105">
+                     <MapPin size={18} className={`${accentIcon} group-hover:text-guild-gold transition-colors`} />
+                     <span
+                        className="location-title truncate max-w-[40vw]"
+                        title={mainLocation}
+                     >
+                        {mainLocation}
+                     </span>
                  </div>
-                 <div className="flex items-center gap-4 text-xs font-mono text-zinc-400 bg-black/80 px-3 py-1 rounded-sm border border-zinc-700">
-                    <span className="flex items-center gap-1"><Grid size={12}/> {coordsString}</span>
-                    <span className={textColor}>|</span>
-                    <span className="flex items-center gap-1 text-white"><Layers size={12}/> {floor > 0 ? `B${floor}F` : 'SURFACE'}</span>
+                 <div className="flex items-center gap-4 text-[10px] font-mono text-bronze-300/70 mt-2 opacity-80 group-hover:opacity-100 transition-opacity">
+                    <span className="flex items-center gap-1.5 rune-text"><Grid size={12}/> {coordsString}</span>
+                    <span className="text-guild-gold/30">◆</span>
+                    <span className="flex items-center gap-1.5 text-hestia-blue-300 rune-text"><Layers size={12}/> {floor > 0 ? `地下 ${floor} 层` : '地表'}</span>
                  </div>
-                 {locationPath && (
-                     <div className="mt-1 text-[10px] font-mono text-zinc-500 bg-black/60 px-2 py-0.5 border border-zinc-800">
-                         {locationPath}
-                     </div>
-                 )}
             </div>
 
-            {/* Right: Weather & Fullscreen */}
-            <div className="flex items-center gap-4">
-                <div className={`flex items-center gap-3 transform -skew-x-12 bg-zinc-900 px-6 py-2 border-r-8 ${borderColor} shadow-[-4px_4px_0_rgba(255,255,255,0.2)]`}>
-                    <div className="transform skew-x-12 text-right">
-                        <div className="text-xs text-zinc-500 uppercase font-bold tracking-widest">Weather</div>
-                        <div className="text-xl font-display uppercase text-white">{weather}</div>
-                    </div>
-                    <div className={`${accentBg} p-2 rounded-full transform skew-x-12 rotate-12 shadow-lg`}>
-                        {weather.includes('雨') ? <CloudRain size={24} className="text-white" /> : <Sun size={24} className="text-white" />}
-                    </div>
-                </div>
-                
-                <button 
-                    onClick={toggleFullscreen}
-                    className="p-2 bg-zinc-900 border-2 border-zinc-700 text-zinc-400 hover:text-white hover:border-white transition-all rounded shadow-lg"
-                    title="Toggle Fullscreen"
+            {/* Right: Weather & Controls - Enhanced with stone button style */}
+            <div className="flex items-center gap-4 min-w-[200px] justify-end">
+                <button
+                    type="button"
+                    onClick={onToggleCombatUI}
+                    disabled={!onToggleCombatUI}
+                    className={`group stone-button px-3 py-2 rounded-md transition-all flex items-center justify-center ${combatGlowClass} ${!onToggleCombatUI ? 'opacity-60 cursor-default' : combatHoverClass}`}
+                    title={combatMeta.actionLabel}
                 >
-                    {isFullscreen ? <Minimize2 size={24} /> : <Maximize2 size={24} />}
+                    <Swords size={18} className="transition-transform group-hover:scale-110 group-hover:rotate-12" />
+                </button>
+
+                <div className="flex items-center gap-2 px-4 py-2 rounded-lg glass-button-gold hover-float transition-all">
+                    {weather.includes('雨') ? <CloudRain size={16} className="text-hestia-blue-400" /> : <Sun size={16} className="text-guild-gold" />}
+                    <span className="text-xs font-display font-bold tracking-wide text-parchment-100">{weather}</span>
+                </div>
+
+                <button
+                    onClick={toggleFullscreen}
+                    className={`stone-button p-2.5 rounded-md transition-all ${accentTextSoft} hover:text-guild-gold`}
+                    title="切换全屏"
+                >
+                    {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
                 </button>
             </div>
-
         </div>
     </div>
   );

@@ -203,13 +203,15 @@
   - \`PhoneThread\`: { "id", "类型":"private"|"group"|"public", "标题", "成员": String[], "消息": PhoneMessage[], "未读?", "置顶?", "备注?" }
   - \`PhoneMessage\`: { "id", "发送者", "内容", "时间戳", "timestampValue", "类型", "状态", "图片描述?", "引用?" }
 - \`gameState.手机.朋友圈\`: { "仅好友可见": Boolean, "帖子": PhonePost[] }
-- \`gameState.手机.公共帖子\`: { "板块?": String[], "帖子": PhonePost[] }
-  - \`PhonePost\`: { "id", "发布者", "头像?", "内容", "时间戳", "timestampValue", "点赞数", "评论": Array<{ "用户", "内容" }>, "图片描述?", "可见性":"friends"|"public", "话题?", "来源?" }
+- \`gameState.手机.公共帖子\`: { "板块": ForumBoard[], "帖子": ForumPost[] }
+  - \`ForumBoard\`: { "id", "名称", "图标?", "颜色?", "描述?" }
+  - \`ForumPost\`: { "id", "标题", "内容", "发布者", "头像?", "时间戳", "timestampValue", "板块", "话题标签?", "置顶?", "精华?", "浏览数?", "点赞数", "回复": ForumReply[], "图片描述?" }
+  - \`ForumReply\`: { "id", "楼层", "发布者", "头像?", "内容", "时间戳", "引用楼层?", "点赞数?" }
 
 ## 9. 世界动态 (gameState.世界)
 - \`gameState.世界.异常指数\`: Number (0-100)
-- \`gameState.世界.头条新闻\`: String[]
-- \`gameState.世界.街头传闻\`: Array<{ "主题": String, "传播度": Number }>
+- \`gameState.世界.头条新闻\`: Array<{ "id", "标题", "内容?", "时间戳", "来源", "重要度", "关联传闻?" }>
+- \`gameState.世界.街头传闻\`: Array<{ "id", "主题", "内容", "传播度", "可信度", "来源?", "话题标签?", "发现时间?", "评论数?", "已升级为新闻?" }>
 - \`gameState.世界.诸神神会\`: { "下次神会开启时间": String, "神会主题": String, "讨论内容": Array<{ "角色": String, "对话": String }>, "最终结果": String }
 - \`gameState.世界.NPC后台跟踪\`: Array<{ "NPC": String, "当前行动": String, "位置?": String, "进度?": String, "预计完成?": String }>
 - \`gameState.世界.派阀格局\`: { "S级": String[], "A级": String[], "B级至I级": String[], "备注": String }
