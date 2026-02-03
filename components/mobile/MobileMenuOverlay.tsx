@@ -1,6 +1,6 @@
 
 import React, { useState } from 'react';
-import { X, ClipboardList, Zap, Settings, Globe, Shield, BookOpen, Scroll, Flag, Gem, Brain, Radar, Swords, Archive, HardDrive, StickyNote, Database, Smartphone, ChevronRight, LayoutGrid, User, Briefcase, Navigation } from 'lucide-react';
+import { X, ClipboardList, Zap, Settings, Globe, Shield, BookOpen, Scroll, Flag, Gem, Brain, Radar, Swords, Archive, HardDrive, StickyNote, Database, Smartphone, ChevronRight, LayoutGrid, User, Briefcase, Navigation, Map as MapIcon } from 'lucide-react';
 
 interface MobileMenuOverlayProps {
     isOpen: boolean;
@@ -24,8 +24,8 @@ interface MobileMenuOverlayProps {
         onOpenMemory: () => void;
         onOpenNotes: () => void;
         onOpenLibrary: () => void;
-        onOpenPresent: () => void;
         onOpenParty: () => void;
+        onOpenMap?: () => void;
     };
 }
 
@@ -113,6 +113,7 @@ export const MobileMenuOverlay: React.FC<MobileMenuOverlayProps> = ({ isOpen, on
                 <div className="flex-1 overflow-y-auto custom-scrollbar bg-[#0a0c10]">
 
                     <Section id="ADVENTURE" label="冒险管理">
+                        <MenuRow label="地图" icon={<MapIcon />} onClick={actions.onOpenMap || (() => {})} />
                         <MenuRow label="装备" icon={<Shield />} onClick={actions.onOpenEquipment} />
                         <MenuRow label="技能 & 魔法" icon={<Zap />} onClick={actions.onOpenSkills} />
                         <MenuRow label="战利品仓库" icon={<Archive />} onClick={actions.onOpenLootVault} />

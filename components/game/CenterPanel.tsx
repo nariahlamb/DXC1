@@ -1,7 +1,7 @@
 
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { LogEntry, CombatState, CharacterStats, Skill, MagicSpell, InventoryItem, Confidant, ActionOption } from '../../types';
-import { MessageSquare, Sword, Eye, Loader2, ChevronRight, MousePointer2, Terminal, Layers, ChevronUp, Info, Search } from 'lucide-react';
+import { MessageSquare, Sword, Eye, Loader2, ChevronRight, MousePointer2, Terminal, Layers, ChevronUp, Info, Search, Grid } from 'lucide-react';
 import { CombatPanel } from './CombatPanel';
 import { LogEntryItem } from './center/LogEntry';
 import { GameInput } from './center/GameInput';
@@ -373,42 +373,60 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
           /* Desktop Styles */
           md:relative md:h-12 md:min-h-[48px] md:px-4 md:flex md:items-center md:justify-between md:bg-gradient-to-b md:from-[#151921] md:to-transparent md:border-b md:border-white/5
           /* Mobile Styles (Floating) */
-          absolute top-14 right-3 flex flex-col items-end gap-2 md:flex-row pointer-events-none md:pointer-events-auto
+          absolute top-[3.5rem] right-2 md:right-0 md:top-0 md:w-auto flex flex-col items-end pointer-events-none md:pointer-events-auto
       `}>
           
-          {/* Mobile Background Wrapper for interactivity */}
-          <div className="pointer-events-auto flex flex-col md:flex-row items-center md:justify-between gap-2 md:w-full md:bg-transparent p-1.5 md:p-0 rounded-lg bg-black/40 md:rounded-none backdrop-blur-md md:backdrop-blur-none border border-white/10 md:border-none shadow-xl md:shadow-none">
+          {/* Mobile Collapse Toggle */}
+          <div className="md:hidden pointer-events-auto mb-2">
+               <button
+                  onClick={() => setIsSearchOpen(prev => !prev)}
+                  className={`w-8 h-8 rounded-full flex items-center justify-center shadow-lg border border-white/10 backdrop-blur-md transition-all duration-300 ${isSearchOpen ? 'bg-guild-gold text-black rotate-90' : 'bg-black/60 text-parchment-100'}`}
+               >
+                   {isSearchOpen ? <ChevronRight size={16} /> : <Grid size={14} />}
+               </button>
+          </div>
+
+          {/* Wrapper */}
+          <div className={`
+                pointer-events-auto flex flex-col md:flex-row items-center md:justify-between gap-2 md:w-full 
+                md:bg-transparent md:p-0 md:rounded-none md:backdrop-blur-none md:border-none md:shadow-none
+                /* Mobile Expanded State Styles */
+                transition-all duration-300 origin-top-right
+                ${isSearchOpen 
+                    ? 'p-2 rounded-lg bg-black/60 backdrop-blur-md border border-white/10 shadow-xl opacity-100 scale-100 translate-y-0' 
+                    : 'md:opacity-100 md:scale-100 opacity-0 scale-90 -translate-y-4 h-0 overflow-hidden md:h-auto md:overflow-visible pointer-events-none md:pointer-events-auto'
+                }
+          `}>
 
             <div className="flex items-center gap-2">
-                {/* Search Toggle */}
-                <div className={`flex items-center gap-2 transition-all duration-300 rounded-lg ${isSearchOpen ? 'w-40 md:w-48 px-2 py-1 bg-white/10' : 'w-8 h-8 justify-center'}`}>
-                    <button
-                        onClick={() => {
-                            if (isSearchOpen && !filterQuery) {
-                                setIsSearchOpen(false);
-                            } else {
-                                setIsSearchOpen(true);
-                            }
-                        }}
-                        className={`text-bronze-400 hover:text-parchment-100 transition-colors ${isSearchOpen ? 'text-parchment-100' : ''}`}
-                        title="搜索剧情"
-                    >
-                        <Search size={16} />
-                    </button>
-                    <input
+                {/* Search Field */}
+                <div className={`flex items-center gap-2 transition-all duration-300 rounded-lg ${isSearchOpen ? 'w-40 md:w-48 px-2 py-1 bg-white/10' : 'w-8 h-8 justify-center md:bg-transparent'}`}>
+                    <div className="hidden md:block">
+                        <button
+                            onClick={() => {
+                                if (isSearchOpen && !filterQuery) {
+                                    /* Keep open on desktop if focused/typed, implementation details differ */
+                                } else {
+                                    /* Desktop toggle logic mainly handled by parent container visibility in mobile but here for uniformity */
+                                }
+                            }}
+                            className={`text-bronze-400 hover:text-parchment-100 transition-colors`}
+                        >
+                             <Search size={16} />
+                        </button>
+                    </div>
+                    {/* On mobile, the toggle button above handles expansion. Here we just show input if expanded. */}
+                     <input
                         ref={searchInputRef}
                         value={filterQuery}
                         onChange={(e) => setFilterQuery(e.target.value)}
-                        onBlur={() => {
-                            if (!filterQuery) setIsSearchOpen(false);
-                        }}
-                        placeholder="Search..."
-                        className={`bg-transparent text-parchment-100 text-xs outline-none w-full placeholder:text-bronze-500 transition-all ${isSearchOpen ? 'opacity-100' : 'opacity-0 w-0'}`}
+                        placeholder="搜索..."
+                        className={`bg-transparent text-parchment-100 text-xs outline-none w-full placeholder:text-bronze-500`}
                     />
                 </div>
             </div>
 
-            <div className={`flex ${isSearchOpen ? 'hidden md:flex' : 'flex'} flex-col md:flex-row items-center gap-2 md:gap-3`}>
+            <div className={`flex flex-col md:flex-row items-center gap-2 md:gap-3`}>
                 {/* Floor Jump */}
                 {totalTurns > 0 && (
                     <div className="relative group">
@@ -432,9 +450,8 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                                         onBlur={() => {
                                             if (!jumpTarget) setJumpExpanded(false);
                                         }}
-                                        className="w-8 md:w-12 bg-transparent border-b border-bronze-400 text-parchment-100 text-center text-xs outline-none focus:border-guild-gold font-mono"
+                                        className="w-10 bg-transparent border-b border-bronze-400 text-parchment-100 text-center text-xs outline-none focus:border-guild-gold font-mono"
                                         placeholder="#"
-                                        autoFocus
                                     />
                                     <button onClick={handleJump} className="text-bronze-400 hover:text-parchment-100">
                                         <ChevronRight size={14} />

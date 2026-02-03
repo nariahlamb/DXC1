@@ -89,7 +89,17 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
 
   // Modal States
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
-  const [mobileActiveTab, setMobileActiveTab] = useState<'CHAT' | 'CHAR' | 'INV' | 'MAP' | 'MENU'>('CHAT');
+  const [mobileActiveTab, setMobileActiveTab] = useState<'CHAT' | 'CHAR' | 'PHONE' | 'TASK' | 'MENU'>('CHAT');
+
+  const handleMobileTabChange = (tab: 'CHAT' | 'CHAR' | 'PHONE' | 'TASK' | 'MENU') => {
+      if (tab === 'PHONE') {
+          setPhoneInitialTab('COMM');
+          setActiveModal('PHONE');
+      } else if (tab === 'TASK') {
+          setActiveModal('TASKS');
+      }
+      setMobileActiveTab(tab);
+  };
   const [settingsView, setSettingsView] = useState<string>('MAIN');
   const [phoneInitialTab, setPhoneInitialTab] = useState<'COMM' | 'CHAT' | 'CONTACTS' | 'MOMENTS' | 'FORUM'>('CHAT');
 
@@ -407,35 +417,13 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
             />
 
             <div className="flex-1 relative overflow-hidden w-full">
-                 {mobileActiveTab === 'CHAT' && (
+                 {(mobileActiveTab === 'CHAT' || mobileActiveTab === 'PHONE' || mobileActiveTab === 'TASK') && (
                      <CenterPanel {...centerPanelProps} className="border-none w-full" />
-                 )}
-                 {mobileActiveTab === 'INV' && (
-                     <MobileInventoryView 
-                        items={previewState.背包}
-                        equipment={previewState.角色.装备}
-                        onEquipItem={queueEquipItem}
-                        onUnequipItem={queueUnequipItem}
-                        onUseItem={queueUseItem}
-                     />
                  )}
                  {mobileActiveTab === 'CHAR' && (
                      <div className="h-full w-full bg-iron-900/90">
                          <LeftPanel stats={previewState.角色} className="w-full h-full border-none shadow-none" isHellMode={isHellMode} difficulty={gameState.游戏难度} />
                      </div>
-                 )}
-                 {mobileActiveTab === 'MAP' && (
-                     <MobileMapView
-                        worldMap={gameState.地图}
-                        currentPos={gameState.世界坐标}
-                        playerName={gameState.角色.姓名}
-                        confidants={gameState.社交}
-                        floor={gameState.当前楼层}
-                        location={gameState.当前地点}
-                        tasks={gameState.任务}
-                        story={gameState.剧情}
-                        onDeleteTask={handleDeleteTask}
-                     />
                  )}
                  {mobileActiveTab === 'MENU' && (
                      <MobileMenuOverlay 
@@ -458,14 +446,14 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                             onOpenSaveManager: () => setActiveModal('SAVE_MANAGER'),
                             onOpenMemory: () => setActiveModal('MEMORY'),
                             onOpenLibrary: () => openSettings('LIBRARY'),
-                            onOpenPresent: () => setActiveModal('PRESENT'),
                             onOpenParty: () => setActiveModal('PARTY'),
                             onOpenNotes: () => setActiveModal('NOTES'),
+                            onOpenMap: () => setActiveModal('MAP'),
                         }}
                      />
                  )}
             </div>
-            <MobileBottomNav onTabSelect={setMobileActiveTab} activeTab={mobileActiveTab} isHellMode={isHellMode} />
+            <MobileBottomNav onTabSelect={handleMobileTabChange} activeTab={mobileActiveTab} isHellMode={isHellMode} />
         </div>
 
         {/* --- Modals --- */}
