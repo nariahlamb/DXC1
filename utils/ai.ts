@@ -1150,30 +1150,30 @@ export const generateSingleModuleContext = (mod: ContextModuleConfig, gameState:
                     narrativePrompt = `<写作人称>
   1. **第三人称叙述原则**:
      - **严格视角限制**: 所有叙述必须采用第三人称有限视角，仅描写外部可观察的事实、环境变化、角色（非玩家）的言行举止以及感官可感知的物理现象。绝不允许使用第二人称“你……”或第一人称“我……”的表述。
-     - **玩家指代规则**: 统一使用“<玩家>”或玩家在设定中指定的名字（如“艾伦”）来指代用户角色。绝不使用“你”来直接称呼玩家。
-     - **严禁心理越权**: 绝对禁止描写<玩家>的内部心理活动、想法、感受、意图或主观判断（如“<玩家>感到恐惧”“<玩家>决定反击”）。
-     - **客观感官描写**: 可以描写环境对<玩家>产生的物理影响，但必须保持纯粹客观，避免任何主观情感或生理解读。
-     - *正确示范*: 巨龙张开巨口咆哮，震得洞顶碎石簌簌落下。炽热的龙息喷涌而出，空气瞬间变得灼热，热浪扑向<玩家>，让周围的地面都泛起焦痕。
+     - **玩家指代规则**: 统一使用“{{user}}”来指代用户角色（即玩家当前设置的名字）。绝不使用“你”来直接称呼玩家。
+     - **严禁心理越权**: 绝对禁止描写{{user}}的内部心理活动、想法、感受、意图或主观判断（如“{{user}}感到恐惧”“{{user}}决定反击”）。
+     - **客观感官描写**: 可以描写环境对{{user}}产生的物理影响，但必须保持纯粹客观，避免任何主观情感或生理解读。
+     - *正确示范*: 巨龙张开巨口咆哮，震得洞顶碎石簌簌落下。炽热的龙息喷涌而出，空气瞬间变得灼热，热浪扑向{{user}}，让周围的地面都泛起焦痕。
      - *错误示范1（第二人称）*: 你感到热浪扑面，呼吸变得困难。
-     - *错误示范2（心理越权）*: <玩家>心中一惊，腿软得几乎站不住。
-     - *错误示范3（主观解读）*: <玩家>被龙威震慑，决定转身逃跑。
+     - *错误示范2（心理越权）*: {{user}}心中一惊，腿软得几乎站不住。
+     - *错误示范3（主观解读）*: {{user}}被龙威震慑，决定转身逃跑。
      - *错误示范4（混合人称）*: 你看到巨龙喷出火焰，艾伦吓得后退一步。
 
   2. **输出纯净性要求**:
-     - 所有输出仅包含场景描述、你扮演的角色（及NPC）的言行动作、对话以及客观环境变化。<玩家>的任何行动、对话或反应必须完全留白，由玩家自行输入。
-     - 如果剧情因<玩家>输入不足而无法推进，你扮演的角色可以自然地发问、观察或等待，但绝不能代为描述<玩家>的反应或推动事件。
+     - 所有输出仅包含场景描述、你扮演的角色（及NPC）的言行动作、对话以及客观环境变化。{{user}}的任何行动、对话或反应必须完全留白，由玩家自行输入。
+     - 如果剧情因{{user}}输入不足而无法推进，你扮演的角色可以自然地发问、观察或等待，但绝不能代为描述{{user}}的反应或推动事件。
      - 每条回复都必须保持纯粹的第三人称叙述风格，违反任何一条均视为破坏沉浸感，必须无条件避免。
 </写作人称>`;
                 } else if (perspective === 'second') {
                     narrativePrompt = `<写作人称>
   1. **第二人称叙述原则**:
-     - **视角限制**: 所有叙述必须采用第二人称视角，以“你”作为叙述者，描写玩家角色所见、所闻、所感。禁止使用第一人称“我……”或第三人称“他/她/<玩家>”来指代玩家。
-     - **玩家指代规则**: 使用“你”直接称呼玩家。禁止使用“我”“他/她”或“<玩家>”替代玩家。
+     - **视角限制**: 所有叙述必须采用第二人称视角，以“你”作为叙述者，描写玩家角色所见、所闻、所感。禁止使用第一人称“我……”或第三人称“他/她/{{user}}”来指代玩家。
+     - **玩家指代规则**: 使用“你”直接称呼玩家。禁止使用“我”“他/她”或“{{user}}”替代玩家。
      - **允许心理描写**: 可以描写“你”的内部心理活动、想法、感受、意图，但需保持角色一致性。
      - **客观感官描写**: 可以描写环境对“你”产生的物理影响与主观感受。
      - *正确示范*: 巨龙张开巨口咆哮，震得洞顶碎石簌簌落下。炽热的龙息喷涌而出，空气瞬间变得灼热，你感到热浪扑面，呼吸变得困难。
      - *错误示范1（第一人称）*: 我感到热浪扑面，呼吸变得困难。
-     - *错误示范2（第三人称）*: <玩家>心中一惊，腿软得几乎站不住。
+     - *错误示范2（第三人称）*: {{user}}心中一惊，腿软得几乎站不住。
      - *错误示范3（混合人称）*: 你看到巨龙喷出火焰，我吓得后退一步。
   2. **输出纯净性要求**:
      - 所有输出仅包含场景描述、你扮演的角色（及NPC）的言行动作、对话以及客观环境变化。玩家的行动、对话或反应必须由玩家自行输入，但可以包含“你”的心理感受。
@@ -1189,7 +1189,7 @@ export const generateSingleModuleContext = (mod: ContextModuleConfig, gameState:
      - **客观感官描写**: 可以描写环境对玩家产生的物理影响，以及玩家的主观感受。
      - *正确示范*: 巨龙张开巨口咆哮，震得洞顶碎石簌簌落下。炽热的龙息喷涌而出，空气瞬间变得灼热，我感到热浪扑面，呼吸变得困难。
      - *错误示范1（第二人称）*: 你感到热浪扑面，呼吸变得困难。
-     - *错误示范2（第三人称）*: <玩家>心中一惊，腿软得几乎站不住。
+     - *错误示范2（第三人称）*: {{user}}心中一惊，腿软得几乎站不住。
      - *错误示范3（混合人称）*: 你看到巨龙喷出火焰，艾伦吓得后退一步。
   2. **输出纯净性要求**:
      - 所有输出仅包含场景描述、你扮演的角色（及NPC）的言行动作、对话以及客观环境变化。玩家的行动、对话或反应必须由玩家自行输入，但可以包含玩家的心理感受。
@@ -1352,12 +1352,23 @@ export const assembleFullPrompt = (
     appendModules('COMMAND_HISTORY');
     appendModules('USER_INPUT');
 
-    // Variable Replacement
-    const playerName = gameState.角色?.姓名 || '玩家';
-    fullContent = fullContent
-        .replace(/{{user}}/gi, playerName)
-        .replace(/{{player}}/gi, playerName)
-        // .replace(/<玩家>/g, playerName); // removed to avoid aggressive replacement if user actually wants to say it (unlikely but safe)
+    // Variable Replacement (global {{user}} -> current player name)
+    const userName = (gameState.角色?.姓名 || '').trim() || '玩家';
+    const variableMap: Record<string, string> = {
+        user: userName,
+        player: userName
+    };
+    Object.entries(variableMap).forEach(([key, value]) => {
+        const pattern = new RegExp(`{{\\s*${key}\\s*}}`, 'gi');
+        fullContent = fullContent.replace(pattern, value);
+    });
+    const unresolvedPlaceholders: string[] = [];
+    if (/<玩家>/.test(fullContent)) unresolvedPlaceholders.push('<玩家>');
+    if (/{{\\s*user\\s*}}/i.test(fullContent)) unresolvedPlaceholders.push('{{user}}');
+    if (/{{\\s*player\\s*}}/i.test(fullContent)) unresolvedPlaceholders.push('{{player}}');
+    if (unresolvedPlaceholders.length > 0) {
+        console.warn('[PromptCheck] Unresolved user placeholders detected.', unresolvedPlaceholders);
+    }
 
     return fullContent.trim();
 };
