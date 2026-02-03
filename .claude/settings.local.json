@@ -1,6 +1,12 @@
 {
+  "permissions": {
+    "allow": [
+      "mcp__ace-tool__enhance_prompt",
+      "mcp__ace-tool__search_context"
+    ]
+  },
+  "enableAllProjectMcpServers": true,
   "enabledMcpjsonServers": [
     "task-master-ai"
-  ],
-  "enableAllProjectMcpServers": true
+  ]
 }

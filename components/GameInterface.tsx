@@ -89,9 +89,9 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
 
   // Modal States
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
-  const [mobileActiveTab, setMobileActiveTab] = useState<'CHAT' | 'CHAR' | 'PHONE' | 'TASK' | 'MENU'>('CHAT');
+  const [mobileActiveTab, setMobileActiveTab] = useState<'CHAT' | 'CHAR' | 'PHONE' | 'TASK' | 'MENU' | 'MAP' | 'INVENTORY'>('CHAT');
 
-  const handleMobileTabChange = (tab: 'CHAT' | 'CHAR' | 'PHONE' | 'TASK' | 'MENU') => {
+  const handleMobileTabChange = (tab: 'CHAT' | 'CHAR' | 'PHONE' | 'TASK' | 'MENU' | 'MAP' | 'INVENTORY') => {
       if (tab === 'PHONE') {
           setPhoneInitialTab('COMM');
           setActiveModal('PHONE');
@@ -296,7 +296,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                 ))}
             </div>
         )}
-        <div className="hidden md:flex flex-col h-full w-full max-w-[1920px] mx-auto relative shadow-2xl border-x border-white/5">
+        <div className="hidden lg:flex flex-col h-full w-full max-w-[1920px] mx-auto relative shadow-2xl border-x border-white/5">
             <TopNav 
                 time={gameState.游戏时间} 
                 location={gameState.当前地点}
@@ -403,7 +403,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
         </div>
 
         {/* Mobile View */}
-        <div className="md:hidden flex flex-col h-full w-full">
+        <div className="lg:hidden flex flex-col h-full w-full">
             <MobileTopNav 
                 time={gameState.游戏时间} 
                 location={gameState.当前地点}
@@ -425,10 +425,34 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                          <LeftPanel stats={previewState.角色} className="w-full h-full border-none shadow-none" isHellMode={isHellMode} difficulty={gameState.游戏难度} />
                      </div>
                  )}
+                 {mobileActiveTab === 'MAP' && (
+                     <MobileMapView
+                        worldMap={gameState.地图}
+                        currentPos={gameState.世界坐标}
+                        floor={gameState.当前楼层}
+                        location={gameState.当前地点}
+                        playerName={gameState.角色.姓名}
+                        confidants={gameState.社交}
+                        tasks={gameState.任务}
+                        story={gameState.剧情}
+                        onDeleteTask={handleDeleteTask}
+                     />
+                 )}
+                 {mobileActiveTab === 'INVENTORY' && (
+                     <MobileInventoryView
+                        items={previewState.背包}
+                        equipment={previewState.角色.装备}
+                        onEquipItem={handleEquipItem}
+                        onUnequipItem={queueUnequipItem}
+                        onUseItem={queueUseItem}
+                     />
+                 )}
                  {mobileActiveTab === 'MENU' && (
-                     <MobileMenuOverlay 
-                        isOpen={true} 
-                        onClose={() => setMobileActiveTab('CHAT')}
+                     <MobileMenuOverlay
+                        isOpen={true}
+                        onClose={() => {
+                            setMobileActiveTab(prev => (prev === 'MENU' ? 'CHAT' : prev));
+                        }}
                         hasPhone={hasMagicPhone}
                         actions={{
                             onOpenSettings: () => openSettings('MAIN'),
@@ -448,7 +472,8 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                             onOpenLibrary: () => openSettings('LIBRARY'),
                             onOpenParty: () => setActiveModal('PARTY'),
                             onOpenNotes: () => setActiveModal('NOTES'),
-                            onOpenMap: () => setActiveModal('MAP'),
+                            onOpenMap: () => setMobileActiveTab('MAP'),
+                            onOpenInventory: () => setMobileActiveTab('INVENTORY'),
                         }}
                      />
                  )}

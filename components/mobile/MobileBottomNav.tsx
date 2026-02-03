@@ -3,8 +3,8 @@ import React from 'react';
 import { MessageSquare, User, Briefcase, Map, Menu, Smartphone, ClipboardList } from 'lucide-react';
 
 interface MobileBottomNavProps {
-    onTabSelect: (tab: 'CHAT' | 'CHAR' | 'PHONE' | 'TASK' | 'MENU') => void;
-    activeTab: 'CHAT' | 'CHAR' | 'PHONE' | 'TASK' | 'MENU';
+    onTabSelect: (tab: 'CHAT' | 'CHAR' | 'PHONE' | 'TASK' | 'MENU' | 'MAP' | 'INVENTORY') => void;
+    activeTab: 'CHAT' | 'CHAR' | 'PHONE' | 'TASK' | 'MENU' | 'MAP' | 'INVENTORY';
     isHellMode?: boolean;
 }
 
@@ -13,7 +13,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ onTabSelect, a
     const activeColor = isHellMode ? 'text-red-300' : 'text-guild-gold';
     const activeGlow = isHellMode ? 'glow-red' : 'glow-gold-subtle';
 
-    const NavItem = ({ id, icon, label }: { id: 'CHAT' | 'CHAR' | 'PHONE' | 'TASK' | 'MENU', icon: React.ReactNode, label: string }) => {
+    const NavItem = ({ id, icon, label }: { id: 'CHAT' | 'CHAR' | 'PHONE' | 'TASK' | 'MENU' | 'MAP' | 'INVENTORY', icon: React.ReactNode, label: string }) => {
         const isActive = activeTab === id;
         return (
             <button
@@ -26,15 +26,17 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ onTabSelect, a
                 {isActive && (
                     <div className="absolute top-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent via-guild-gold to-transparent opacity-80" />
                 )}
-                <div className={`transition-transform duration-300 ${isActive ? 'scale-105 -translate-y-0.5' : ''}`}>
-                    {React.isValidElement(icon) ? React.cloneElement(icon as any, { size: 20 }) : icon}
+                <div className="h-8 w-8 flex items-center justify-center">
+                    <div className={`transition-transform duration-300 ${isActive ? 'scale-105 -translate-y-0.5' : ''}`}>
+                        {React.isValidElement(icon) ? React.cloneElement(icon as any, { size: 20 }) : icon}
+                    </div>
                 </div>
             </button>
         );
     };
 
     return (
-        <div className="h-12 panel-metal bg-hexagon shadow-[0_-2px_8px_rgba(0,0,0,0.3)] flex items-stretch shrink-0 z-50 pb-safe">
+        <div className="h-12 panel-metal bg-hexagon shadow-[0_-2px_8px_rgba(0,0,0,0.3)] flex items-stretch shrink-0 z-50 pb-[env(safe-area-inset-bottom)]">
             <NavItem id="CHAR" icon={<User />} label="状态" />
             <NavItem id="PHONE" icon={<Smartphone />} label="手机" />
             <NavItem id="CHAT" icon={<MessageSquare />} label="对话" />

@@ -465,7 +465,7 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
         className="!p-0"
         noBodyPadding={true}
     >
-        <div className="flex-1 bg-transparent relative overflow-hidden flex flex-col min-h-[600px]">
+        <div className="flex-1 bg-transparent relative overflow-hidden flex flex-col min-h-[min(600px,100dvh)]">
         {/* Navigation Bar */}
         {!activeThread && !viewingContact && !isCreatingGroup && !isStartingPrivate && (
           <div className="flex w-full bg-zinc-900/80 backdrop-blur-md border-b border-zinc-800/50 shrink-0 z-20">

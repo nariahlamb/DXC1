@@ -75,7 +75,7 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({ onComplete
   };
 
   return (
-    <div className="w-full h-screen bg-black flex items-center justify-center relative overflow-hidden">
+    <div className="w-full min-h-[100dvh] bg-black flex items-center justify-center relative overflow-hidden">
         {/* Background Styles */}
         <div className="absolute inset-0 bg-halftone-blue opacity-20 pointer-events-none" />
         <div className={`absolute top-0 right-0 w-2/3 h-full ${theme.bgLight} transform skew-x-[-20deg] pointer-events-none transition-colors duration-500`} />

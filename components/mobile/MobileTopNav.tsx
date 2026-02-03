@@ -61,7 +61,7 @@ export const MobileTopNav: React.FC<MobileTopNavProps> = ({ time, location, loca
         : 'hover:text-white/80';
 
     return (
-        <div className="h-12 panel-metal bg-noise shadow-[0_2px_8px_rgba(0,0,0,0.3)] flex items-center justify-between px-4 shrink-0 z-50 overflow-hidden relative border-b border-white/5">
+        <div className="h-[calc(3rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] panel-metal bg-noise shadow-[0_2px_8px_rgba(0,0,0,0.3)] flex items-center justify-between px-4 shrink-0 z-50 overflow-hidden relative border-b border-white/5">
             {/* Top gold line */}
             <div className="absolute top-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent via-guild-gold to-transparent opacity-40" />
 
@@ -95,7 +95,7 @@ export const MobileTopNav: React.FC<MobileTopNavProps> = ({ time, location, loca
                     type="button"
                     onClick={onToggleCombatUI}
                     disabled={!onToggleCombatUI}
-                    className={`bg-transparent transition-all flex items-center justify-center ${combatGlowClass} ${!onToggleCombatUI ? 'opacity-30' : combatHoverClass}`}
+                    className={`bg-transparent transition-all flex items-center justify-center h-8 w-8 ${combatGlowClass} ${!onToggleCombatUI ? 'opacity-30' : combatHoverClass}`}
                 >
                     <Swords size={14} />
                 </button>
@@ -108,7 +108,7 @@ export const MobileTopNav: React.FC<MobileTopNavProps> = ({ time, location, loca
                 {/* Fullscreen */}
                 <button
                     onClick={toggleFullscreen}
-                    className="text-dungeon-400 hover:text-white transition-colors"
+                    className="h-8 w-8 flex items-center justify-center text-dungeon-400 hover:text-white transition-colors"
                 >
                     {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
                 </button>

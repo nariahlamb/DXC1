@@ -135,7 +135,7 @@ export const Home: React.FC<HomeProps> = ({ onStart, onNewGame }) => {
     <div 
         ref={containerRef}
         onMouseMove={handleMouseMove}
-        className="relative w-full h-screen overflow-hidden bg-black text-white font-sans selection:bg-blue-600 selection:text-white"
+        className="relative w-full min-h-[100dvh] overflow-hidden bg-black text-white font-sans selection:bg-blue-600 selection:text-white"
     >
       
       {/* 1. Decoupled Background Component */}

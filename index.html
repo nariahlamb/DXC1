@@ -3,6 +3,20 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="192x192"
+      href="/icons/icon-192.png"
+    />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="512x512"
+      href="/icons/icon-512.png"
+    />
+    <meta name="theme-color" content="#050a14" />
     <title>DanMachi: Familia Myth</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link
@@ -14,59 +28,61 @@
         theme: {
           extend: {
             fontFamily: {
-              heading: ['"Cinzel"', '"Noto Serif SC"', 'serif'],
-              body: ['"Noto Serif SC"', '"Spectral"', 'serif'],
-              ui: ['"Inter"', '"Noto Sans SC"', 'sans-serif'],
-              mono: ['"JetBrains Mono"', 'monospace'],
+              heading: ['"Cinzel"', '"Noto Serif SC"', "serif"],
+              body: ['"Noto Serif SC"', '"Spectral"', "serif"],
+              ui: ['"Inter"', '"Noto Sans SC"', "sans-serif"],
+              mono: ['"JetBrains Mono"', "monospace"],
             },
             colors: {
-              'hestia-blue': {
-                100: '#e0e7ff',
-                300: '#a5b4fc',
-                500: '#6366f1',
-                700: '#4338ca',
-                900: '#312e81',
-                glow: '#4f8fea',
+              "hestia-blue": {
+                100: "#e0e7ff",
+                300: "#a5b4fc",
+                500: "#6366f1",
+                700: "#4338ca",
+                900: "#312e81",
+                glow: "#4f8fea",
               },
-              'bronze': {
-                200: '#e3c68a',
-                400: '#c89a4b',
-                600: '#8b6630',
-                800: '#5a4121',
+              bronze: {
+                200: "#e3c68a",
+                400: "#c89a4b",
+                600: "#8b6630",
+                800: "#5a4121",
               },
-              'verdigris': {
-                200: '#a3d6c9',
-                400: '#6cb3a6',
-                600: '#3f7f74',
-                800: '#2a5a52',
+              verdigris: {
+                200: "#a3d6c9",
+                400: "#6cb3a6",
+                600: "#3f7f74",
+                800: "#2a5a52",
               },
-              'iron': {
-                700: '#1f232b',
-                800: '#151821',
-                900: '#0e1016',
+              iron: {
+                700: "#1f232b",
+                800: "#151821",
+                900: "#0e1016",
               },
-              'dungeon': {
-                100: '#e5e7eb',
-                300: '#9ca3af',
-                500: '#6b7280',
-                700: '#374151',
-                800: '#1f2937',
-                900: '#111827',
-                black: '#0a0a0f',
+              dungeon: {
+                100: "#e5e7eb",
+                300: "#9ca3af",
+                500: "#6b7280",
+                700: "#374151",
+                800: "#1f2937",
+                900: "#111827",
+                black: "#0a0a0f",
               },
-              'mythic-gold': '#ffd700',
+              "mythic-gold": "#ffd700",
             },
             backgroundImage: {
-               'glass-gradient': 'linear-gradient(135deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.02) 100%)',
-               'dark-overlay': 'linear-gradient(to bottom, rgba(10, 10, 15, 0.8), rgba(10, 10, 15, 0.95))',
+              "glass-gradient":
+                "linear-gradient(135deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.02) 100%)",
+              "dark-overlay":
+                "linear-gradient(to bottom, rgba(10, 10, 15, 0.8), rgba(10, 10, 15, 0.95))",
             },
             boxShadow: {
-              'neon-blue': '0 0 5px #6366f1, 0 0 20px #4338ca',
-              'inner-glow': 'inset 0 0 10px rgba(79, 143, 234, 0.2)',
-            }
-          }
-        }
-      }
+              "neon-blue": "0 0 5px #6366f1, 0 0 20px #4338ca",
+              "inner-glow": "inset 0 0 10px rgba(79, 143, 234, 0.2)",
+            },
+          },
+        },
+      };
     </script>
     <script type="importmap">
       {

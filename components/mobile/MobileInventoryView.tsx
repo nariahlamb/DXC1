@@ -92,27 +92,38 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
 
   const getRarityConfig = (quality: string = 'Common') => {
       switch(normalizeQuality(quality)) {
-          case 'Legendary': return { border: 'border-yellow-400', text: 'text-yellow-400', bg: 'bg-yellow-900/20' };
-          case 'Epic': return { border: 'border-purple-400', text: 'text-purple-300', bg: 'bg-purple-900/20' };
-          case 'Rare': return { border: 'border-cyan-400', text: 'text-cyan-300', bg: 'bg-cyan-900/20' };
-          case 'Broken': return { border: 'border-red-500', text: 'text-red-400', bg: 'bg-red-950/20' };
-          default: return { border: 'border-blue-900', text: 'text-blue-200', bg: 'bg-black/40' };
+          case 'Legendary': return { border: 'border-yellow-400', text: 'text-yellow-400', bg: 'bg-yellow-900/40', shadow: 'shadow-yellow-500/50' };
+          case 'Epic': return { border: 'border-purple-400', text: 'text-purple-300', bg: 'bg-purple-900/40', shadow: 'shadow-purple-500/50' };
+          case 'Rare': return { border: 'border-cyan-400', text: 'text-cyan-300', bg: 'bg-cyan-900/40', shadow: 'shadow-cyan-500/50' };
+          case 'Broken': return { border: 'border-red-500', text: 'text-red-400', bg: 'bg-red-950/40', shadow: 'shadow-red-500/50' };
+          case 'Pristine': return { border: 'border-white', text: 'text-white', bg: 'bg-zinc-800', shadow: 'shadow-white/20' };
+          default: return { border: 'border-blue-900', text: 'text-blue-200', bg: 'bg-black', shadow: 'shadow-blue-900/30' };
       }
   };
 
   return (
-    <div className="w-full h-full flex overflow-hidden bg-[#050a14]">
+    <div className="w-full h-full relative flex overflow-hidden bg-black/80 animate-in fade-in duration-300">
+
+        {/* Background Decor */}
+        <div className="absolute inset-0 pointer-events-none z-0 opacity-50">
+            <div className="absolute top-0 right-0 w-[60%] h-full bg-blue-900/10 transform -skew-x-12 translate-x-32" />
+            <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/diagmonds-light.png')] opacity-10" />
+        </div>
 
         {/* Sidebar Categories (PC Style) */}
-        <div className="w-20 bg-[#0a0c10] border-r border-white/5 flex flex-col overflow-y-auto custom-scrollbar shrink-0">
+        <div className="w-20 bg-zinc-950/90 border-r border-blue-800/50 z-10 flex flex-col overflow-y-auto custom-scrollbar shrink-0">
+            <div className="p-2 bg-blue-900/20 text-cyan-100 border-b border-blue-800/50 flex flex-col items-center gap-1">
+                <Moon size={14} className="text-cyan-200 fill-current" />
+                <span className="text-[9px] font-display uppercase tracking-widest">背包</span>
+            </div>
             {categories.map(cat => (
                 <button
                     key={cat}
                     onClick={() => setActiveTab(cat)}
-                    className={`p-3 text-[10px] font-bold uppercase tracking-widest border-l-2 transition-all flex flex-col items-center gap-1
+                    className={`p-3 text-[10px] font-display uppercase tracking-widest border-l-2 transition-all flex flex-col items-center gap-1
                         ${activeTab === cat
-                            ? 'border-cyan-400 bg-blue-900/20 text-cyan-300'
-                            : 'border-transparent text-zinc-600 hover:text-zinc-300'
+                            ? 'border-cyan-400 bg-blue-900/30 text-cyan-300'
+                            : 'border-transparent text-zinc-500 hover:text-white hover:bg-zinc-900'
                         }
                     `}
                 >
@@ -123,11 +134,12 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
         </div>
 
         {/* Item Grid */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-2 bg-[url('https://www.transparenttextures.com/patterns/diagmonds-light.png')]">
-            <div className="grid grid-cols-2 gap-2 pb-24">
+        <div className="flex-1 relative z-10 overflow-y-auto custom-scrollbar p-3 bg-black/20">
+            <div className="grid grid-cols-2 gap-3 pb-24">
                 {filteredItems.map((item) => {
                     const quality = item.品质 || item.稀有度 || 'Common';
                     const style = getRarityConfig(quality);
+                    const qualityLabel = getQualityLabel(quality);
                     const durCurrent = item.耐久 ?? 0;
                     const durMax = item.最大耐久 ?? 100;
                     const durPercent = Math.min(100, (durCurrent / durMax) * 100);
@@ -136,33 +148,49 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
                         <div
                             key={item.id}
                             onClick={() => setSelectedItem(item)}
-                            className={`relative flex flex-col border bg-[#0e1217] transition-all active:scale-95 min-h-[100px]
-                                ${style.border} ${style.bg}
-                                ${item.已装备 ? 'ring-1 ring-cyan-500 shadow-[0_0_8px_rgba(6,182,212,0.3)]' : ''}
+                            className={`relative flex flex-col border transition-all duration-200 bg-black/60 min-h-[120px] active:scale-[0.98]
+                                ${style.border} ${style.bg} ${style.shadow}
+                                ${item.已装备 ? 'ring-1 ring-cyan-500/50' : ''}
                             `}
                         >
+                            <div className={`absolute top-0 right-0 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-widest border-l border-b
+                                ${item.已装备 ? 'bg-cyan-900/80 border-cyan-500 text-cyan-200' : `bg-black/80 ${style.border} ${style.text}`}
+                            `}>
+                                {item.已装备 ? '已装备' : qualityLabel}
+                            </div>
                             <div className="p-2 flex gap-2">
-                                <div className={`w-8 h-8 shrink-0 flex items-center justify-center border bg-black/60 rounded-sm ${style.border} ${style.text}`}>
+                                <div className={`w-8 h-8 shrink-0 flex items-center justify-center border bg-black/40 rounded-sm ${style.border} ${style.text}`}>
                                     {getItemIcon(item)}
                                 </div>
                                 <div className="flex-1 min-w-0 overflow-hidden">
                                     <h3 className={`font-display text-xs uppercase tracking-wide truncate ${style.text}`}>
                                         {item.名称}
                                     </h3>
-                                    <div className="text-[9px] text-zinc-500 mt-0.5 truncate">
-                                        {getTypeLabel(item.类型)} x{item.数量}
+                                    <div className="text-[9px] font-mono bg-zinc-900/50 px-1 border border-zinc-800 text-zinc-400 mt-0.5 inline-flex">
+                                        x{item.数量}
+                                    </div>
+                                    <div className="text-[9px] font-mono uppercase text-zinc-500 mt-0.5 truncate">
+                                        {getTypeLabel(item.类型)}
                                     </div>
                                 </div>
                             </div>
 
                             {/* Stats Preview */}
-                            <div className="mt-auto p-2 pt-0 grid grid-cols-1 gap-0.5 text-[9px] font-mono opacity-80">
-                                {item.攻击力 !== undefined && <span className="text-red-400">ATK {item.攻击力}</span>}
-                                {item.防御力 !== undefined && <span className="text-blue-400">DEF {item.防御力}</span>}
+                            <div className="mt-auto p-2 pt-0 grid grid-cols-2 gap-0.5 text-[9px] font-mono opacity-80">
+                                {item.攻击力 !== undefined && <span className="text-red-400">攻击 {item.攻击力}</span>}
+                                {item.防御力 !== undefined && <span className="text-blue-400">防御 {item.防御力}</span>}
+                                {item.恢复量 !== undefined && <span className="text-green-400">生命 {item.恢复量}</span>}
                             </div>
 
-                            {item.已装备 && (
-                                <div className="absolute top-0 right-0 bg-cyan-600 text-white text-[8px] px-1 font-bold">E</div>
+                            {item.耐久 !== undefined && (
+                                <div className="px-2 pb-2">
+                                    <div className="h-1 w-full bg-zinc-900 border border-zinc-800">
+                                        <div
+                                            className={`h-full ${durPercent < 25 ? 'bg-red-600' : 'bg-cyan-500'}`}
+                                            style={{ width: `${durPercent}%` }}
+                                        />
+                                    </div>
+                                </div>
                             )}
                         </div>
                     );
@@ -174,7 +202,7 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
         {selectedItem && (
             <div className="fixed inset-0 z-50 flex flex-col justify-end animate-in fade-in duration-200">
                 <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setSelectedItem(null)} />
-                <div className={`relative bg-[#0e1217] border-t-2 ${getRarityConfig(selectedItem.品质).border} p-5 pb-8 shadow-2xl animate-in slide-in-from-bottom-full`}>
+                <div className={`relative bg-zinc-950/95 border-t-2 ${getRarityConfig(selectedItem.品质).border} p-5 pb-8 shadow-2xl animate-in slide-in-from-bottom-full`}>
                     <div className="flex gap-4 mb-4">
                         <div className={`w-16 h-16 flex items-center justify-center border-2 bg-black/40 ${getRarityConfig(selectedItem.品质).border} ${getRarityConfig(selectedItem.品质).text}`}>
                             {React.cloneElement(getItemIcon(selectedItem) as React.ReactElement, { size: 32 })}
@@ -190,7 +218,7 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
                         </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 text-xs font-mono bg-black/20 p-3 rounded mb-4">
+                    <div className="grid grid-cols-2 gap-2 text-xs font-mono bg-black/40 border border-zinc-800 p-3 rounded mb-4">
                         {selectedItem.攻击力 !== undefined && <span className="text-red-400">攻击力: {selectedItem.攻击力}</span>}
                         {selectedItem.防御力 !== undefined && <span className="text-blue-400">防御力: {selectedItem.防御力}</span>}
                         {selectedItem.恢复量 !== undefined && <span className="text-green-400">恢复量: {selectedItem.恢复量}</span>}

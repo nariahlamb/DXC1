@@ -26,6 +26,7 @@ interface MobileMenuOverlayProps {
         onOpenLibrary: () => void;
         onOpenParty: () => void;
         onOpenMap?: () => void;
+        onOpenInventory?: () => void;
     };
 }
 
@@ -114,6 +115,7 @@ export const MobileMenuOverlay: React.FC<MobileMenuOverlayProps> = ({ isOpen, on
 
                     <Section id="ADVENTURE" label="冒险管理">
                         <MenuRow label="地图" icon={<MapIcon />} onClick={actions.onOpenMap || (() => {})} />
+                        <MenuRow label="背包" icon={<Briefcase />} onClick={actions.onOpenInventory || (() => {})} />
                         <MenuRow label="装备" icon={<Shield />} onClick={actions.onOpenEquipment} />
                         <MenuRow label="技能 & 魔法" icon={<Zap />} onClick={actions.onOpenSkills} />
                         <MenuRow label="战利品仓库" icon={<Archive />} onClick={actions.onOpenLootVault} />
