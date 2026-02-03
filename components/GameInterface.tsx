@@ -449,13 +449,16 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                      </div>
                  )}
                  {mobileActiveTab === 'MAP' && (
-                     <MobileMapView 
+                     <MobileMapView
                         worldMap={gameState.地图}
                         currentPos={gameState.世界坐标}
                         playerName={gameState.角色.姓名}
                         confidants={gameState.社交}
-                        floor={gameState.当前楼层} 
+                        floor={gameState.当前楼层}
                         location={gameState.当前地点}
+                        tasks={gameState.任务}
+                        story={gameState.剧情}
+                        onDeleteTask={handleDeleteTask}
                      />
                  )}
                  {mobileActiveTab === 'MENU' && (
