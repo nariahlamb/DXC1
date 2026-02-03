@@ -1352,6 +1352,13 @@ export const assembleFullPrompt = (
     appendModules('COMMAND_HISTORY');
     appendModules('USER_INPUT');
 
+    // Variable Replacement
+    const playerName = gameState.角色?.姓名 || '玩家';
+    fullContent = fullContent
+        .replace(/{{user}}/gi, playerName)
+        .replace(/{{player}}/gi, playerName)
+        // .replace(/<玩家>/g, playerName); // removed to avoid aggressive replacement if user actually wants to say it (unlikely but safe)
+
     return fullContent.trim();
 };
 
