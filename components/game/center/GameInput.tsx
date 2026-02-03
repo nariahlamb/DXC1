@@ -30,12 +30,21 @@ export const GameInput: React.FC<GameInputProps> = ({
     isHellMode
 }) => {
     const [input, setInput] = useState('');
+    const inputRef = React.useRef<HTMLInputElement>(null);
 
     useEffect(() => {
         if (draftInput !== undefined) {
             setInput(draftInput);
         }
     }, [draftInput]);
+
+    useEffect(() => {
+        // Auto-focus only on desktop (md breakpoint) to prevent keyboard popup on mobile
+        // when navigating menus or loading the page
+        if (window.innerWidth >= 768 && !isProcessing) {
+            inputRef.current?.focus();
+        }
+    }, []);
 
     const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         setInput(e.target.value);
@@ -51,6 +60,11 @@ export const GameInput: React.FC<GameInputProps> = ({
         onSendMessage(safeInput);
         setInput('');
         if (setDraftInput) setDraftInput('');
+        
+        // Keep focus on desktop after submit
+        if (window.innerWidth >= 768) {
+             inputRef.current?.focus();
+        }
     };
 
     const handleStop = (e: React.MouseEvent) => {
@@ -125,13 +139,13 @@ export const GameInput: React.FC<GameInputProps> = ({
 
                     <div className={`relative flex items-center bg-slate-900/80 rounded-sm px-5 py-3 transition-all duration-300 focus-within:bg-slate-800 focus-within:ring-1 focus-within:ring-cyan-500/50 border border-slate-700/50`}>
                         <input
+                            ref={inputRef}
                             type="text"
                             value={input}
                             onChange={handleInputChange}
                             placeholder={inputPlaceholder}
                             disabled={isProcessing}
                             className="flex-1 bg-transparent text-slate-100 text-sm outline-none placeholder:text-slate-500 disabled:cursor-not-allowed font-ui tracking-wide"
-                            autoFocus
                         />
                     </div>
                 </div>

@@ -32,36 +32,27 @@ export const MobileTopNav: React.FC<MobileTopNavProps> = ({ time, location, loca
         }
     };
 
-    // Parse time string "第X日 HH:MM"
-    let dayStr = "DAY 1";
-    let timeStr = "00:00";
-    let fullDateStr = "1000-01-01";
-    
+    // Compact Time parsing
+    // Format: "D1 07:20"
+    let timeDisplay = "D1 00:00";
     const match = time.match(/第(\d+)日\s+(\d{2}:\d{2})/);
     if (match) {
-        dayStr = `DAY ${match[1]}`;
-        timeStr = match[2];
-        const start = new Date("1000-01-01");
-        start.setDate(start.getDate() + (parseInt(match[1]) - 1));
-        fullDateStr = start.toISOString().split('T')[0];
+        timeDisplay = `D${match[1]} ${match[2]}`;
     } else {
+        // Fallback for non-standard time strings
         if(time.includes(' ')) {
-            const p = time.split(' ');
-            dayStr = p[0];
-            timeStr = p[1];
+             const parts = time.split(' ');
+             // Try to keep it short
+             timeDisplay = `${parts[0].replace('第','D').replace('日','')} ${parts[1]}`;
+        } else {
+            timeDisplay = time;
         }
     }
 
-    const coordsString = coords ? `X:${Math.round(coords.x)} Y:${Math.round(coords.y)}` : "X:0 Y:0";
-    const locationPath = [locationHierarchy?.macro, locationHierarchy?.mid, locationHierarchy?.small].filter(Boolean).join(' > ');
     const mainLocation = locationHierarchy?.small || locationHierarchy?.mid || locationHierarchy?.macro || location;
 
     // Theme Constants
-    const borderColor = isHellMode ? 'border-red-600/60' : 'border-bronze-400/60';
     const textColor = isHellMode ? 'text-red-300' : 'text-hestia-blue-200';
-    const iconColor = isHellMode ? 'text-red-400' : 'text-bronze-300';
-    const accentBg = isHellMode ? 'bg-red-600/60' : 'bg-hestia-blue-500/50';
-    const combatMeta = getCombatModeMeta(enableCombatUI);
     const combatGlowClass = enableCombatUI
         ? 'text-red-300 shadow-[0_0_12px_rgba(239,68,68,0.45)]'
         : 'text-white/60';
@@ -70,57 +61,56 @@ export const MobileTopNav: React.FC<MobileTopNavProps> = ({ time, location, loca
         : 'hover:text-white/80';
 
     return (
-        <div className="h-14 panel-metal bg-noise shadow-[0_4px_12px_rgba(0,0,0,0.3)] flex items-center justify-between px-3 shrink-0 z-50 overflow-hidden relative">
-            <div className="absolute top-0 left-0 w-full h-[2px] bg-gradient-to-r from-transparent via-guild-gold to-transparent animate-glow-gold opacity-60" />
+        <div className="h-12 panel-metal bg-noise shadow-[0_2px_8px_rgba(0,0,0,0.3)] flex items-center justify-between px-4 shrink-0 z-50 overflow-hidden relative border-b border-white/5">
+            {/* Top gold line */}
+            <div className="absolute top-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent via-guild-gold to-transparent opacity-40" />
 
-            <div className="flex flex-col gap-0.5">
-                <div className="flex items-center gap-2">
-                     <span className={`text-xs font-display font-bold ${textColor}`}>{dayStr}</span>
-                     <span className="text-[10px] font-mono text-dungeon-400">{fullDateStr}</span>
-                </div>
+            {/* Left: Time & Info */}
+            <div className="flex flex-col justify-center min-w-[60px]">
                 <div className="flex items-center gap-1.5">
-                    <Clock size={10} className="text-guild-gold" />
-                    <span className="text-sm font-display tracking-widest text-hestia-blue-100 leading-none text-glow-white">{timeStr}</span>
+                     <Clock size={12} className="text-guild-gold shrink-0" />
+                     <span className="text-xs font-display font-bold tracking-wider text-hestia-blue-100">{timeDisplay}</span>
                 </div>
             </div>
 
-            <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center">
-                <div className="flex items-center gap-1">
-                    <MapPin size={10} className="text-guild-gold" />
-                    <span className="text-sm font-display font-bold uppercase tracking-wide text-hestia-blue-100 truncate max-w-[120px] text-glow-white">
+            {/* Center: Location (Flexible) */}
+            <div className="flex-1 flex justify-center px-4 overflow-hidden">
+                <div className="flex items-center gap-1.5 max-w-full">
+                    <MapPin size={12} className="text-guild-gold shrink-0 opacity-80" />
+                    <span className="text-sm font-display font-bold text-slate-200 truncate leading-none pt-0.5">
                         {mainLocation}
                     </span>
+                    {floor > 0 && (
+                        <span className="text-[10px] font-mono text-dungeon-400 shrink-0 ml-1 pt-0.5 border-l border-white/10 pl-2">
+                           B{floor}F
+                        </span>
+                    )}
                 </div>
-                <div className="flex items-center gap-2 text-[9px] font-mono text-dungeon-400">
-                    <span>{coordsString}</span>
-                    <span className="text-bronze-400">|</span>
-                    <span className="text-dungeon-300">{floor > 0 ? `B${floor}F` : 'SURFACE'}</span>
-                </div>
-                {locationPath && (
-                    <div className="text-[8px] font-mono text-dungeon-500 max-w-[160px] truncate">
-                        {locationPath}
-                    </div>
-                )}
             </div>
 
-            <div className="flex items-center gap-2">
+            {/* Right: Controls */}
+            <div className="flex items-center gap-3 min-w-[60px] justify-end">
+                {/* Combat Toggle */}
                 <button
                     type="button"
                     onClick={onToggleCombatUI}
                     disabled={!onToggleCombatUI}
-                    className={`bg-transparent transition-all flex items-center justify-center ${combatGlowClass} ${!onToggleCombatUI ? 'opacity-60' : combatHoverClass}`}
-                    title={combatMeta.actionLabel}
+                    className={`bg-transparent transition-all flex items-center justify-center ${combatGlowClass} ${!onToggleCombatUI ? 'opacity-30' : combatHoverClass}`}
                 >
                     <Swords size={14} />
                 </button>
-                <div className="flex items-center justify-center w-8 h-8 rounded panel-metal glow-gold-subtle">
-                    {weather.includes('雨') ? <CloudRain size={16} className="text-verdigris-300" /> : <Sun size={16} className="text-guild-gold" />}
+
+                {/* Weather Icon Only */}
+                <div className="text-guild-gold opacity-80" title={weather}>
+                     {weather.includes('雨') ? <CloudRain size={14} className="text-verdigris-300" /> : <Sun size={14} />}
                 </div>
+
+                {/* Fullscreen */}
                 <button
                     onClick={toggleFullscreen}
-                    className="p-1.5 text-dungeon-300 hover:text-guild-gold transition-colors btn-press"
+                    className="text-dungeon-400 hover:text-white transition-colors"
                 >
-                    {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+                    {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
                 </button>
             </div>
         </div>

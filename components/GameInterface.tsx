@@ -405,31 +405,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                 enableCombatUI={combatUIEnabled}
                 onToggleCombatUI={handleToggleCombatUI}
             />
-            <div className="flex items-center gap-2 px-3 py-2 bg-iron-900/85 border-b border-bronze-800/30">
-                <MobileQuickButton
-                    label="背包"
-                    icon={<Briefcase size={14} />}
-                    onClick={() => setMobileActiveTab('INV')}
-                />
-                <MobileQuickButton
-                    label="地图"
-                    icon={<Navigation size={14} />}
-                    onClick={() => setMobileActiveTab('MAP')}
-                />
-                <MobileQuickButton
-                    label="任务"
-                    icon={<ClipboardList size={14} />}
-                    onClick={() => setActiveModal('TASKS')}
-                    badge={activeTaskCount}
-                />
-                <MobileQuickButton 
-                    label="手机" 
-                    icon={<Smartphone size={14} />} 
-                    onClick={() => openPhone('COMM')} 
-                    badge={unreadPhoneCount}
-                    disabled={!hasMagicPhone}
-                />
-            </div>
+
             <div className="flex-1 relative overflow-hidden w-full">
                  {mobileActiveTab === 'CHAT' && (
                      <CenterPanel {...centerPanelProps} className="border-none w-full" />

@@ -92,26 +92,26 @@ export const MobileMenuOverlay: React.FC<MobileMenuOverlayProps> = ({ isOpen, on
                 <div className="flex-1 overflow-y-auto custom-scrollbar bg-[#0a0c10]">
 
                     <SectionHeader label="冒险管理" />
-                    <MenuRow label="装备 / Equipment" icon={<Shield />} onClick={actions.onOpenEquipment} />
-                    <MenuRow label="技能 & 魔法 / Skills" icon={<Zap />} onClick={actions.onOpenSkills} />
-                    <MenuRow label="战利品仓库 / Vault" icon={<Archive />} onClick={actions.onOpenLootVault} />
+                    <MenuRow label="装备" icon={<Shield />} onClick={actions.onOpenEquipment} />
+                    <MenuRow label="技能 & 魔法" icon={<Zap />} onClick={actions.onOpenSkills} />
+                    <MenuRow label="战利品仓库" icon={<Archive />} onClick={actions.onOpenLootVault} />
 
                     <SectionHeader label="社交与任务" />
-                    <MenuRow label="队伍 / Party" icon={<Swords />} onClick={actions.onOpenParty} />
-                    <MenuRow label="眷族 / Familia" icon={<Flag />} onClick={actions.onOpenFamilia} />
-                    <MenuRow label="智能终端 / Phone" icon={<Smartphone />} onClick={() => actions.onOpenPhone('COMM')} disabled={!hasPhone} />
+                    <MenuRow label="队伍" icon={<Swords />} onClick={actions.onOpenParty} />
+                    <MenuRow label="眷族" icon={<Flag />} onClick={actions.onOpenFamilia} />
+                    <MenuRow label="智能终端" icon={<Smartphone />} onClick={() => actions.onOpenPhone('COMM')} disabled={!hasPhone} />
 
                     <SectionHeader label="资料档案" />
-                    <MenuRow label="公共战利品 / Loot" icon={<Gem />} onClick={actions.onOpenLoot} />
-                    <MenuRow label="契约书 / Contracts" icon={<Scroll />} onClick={actions.onOpenContract} />
-                    <MenuRow label="记忆日志 / Memory" icon={<Brain />} onClick={actions.onOpenMemory} />
-                    <MenuRow label="笔记 / Notes" icon={<StickyNote />} onClick={actions.onOpenNotes} />
-                    <MenuRow label="世界百科 / World" icon={<Globe />} onClick={actions.onOpenWorld} />
-                    <MenuRow label="AI 配置 / Library" icon={<Database />} onClick={actions.onOpenLibrary} />
+                    <MenuRow label="公共战利品" icon={<Gem />} onClick={actions.onOpenLoot} />
+                    <MenuRow label="契约书" icon={<Scroll />} onClick={actions.onOpenContract} />
+                    <MenuRow label="记忆日志" icon={<Brain />} onClick={actions.onOpenMemory} />
+                    <MenuRow label="笔记" icon={<StickyNote />} onClick={actions.onOpenNotes} />
+                    <MenuRow label="世界百科" icon={<Globe />} onClick={actions.onOpenWorld} />
+                    <MenuRow label="AI 配置" icon={<Database />} onClick={actions.onOpenLibrary} />
 
                     <SectionHeader label="系统" />
-                    <MenuRow label="存档 & 读取 / Save" icon={<HardDrive />} onClick={actions.onOpenSaveManager} />
-                    <MenuRow label="系统设置 / Settings" icon={<Settings />} onClick={actions.onOpenSettings} />
+                    <MenuRow label="存档 & 读取" icon={<HardDrive />} onClick={actions.onOpenSaveManager} />
+                    <MenuRow label="系统设置" icon={<Settings />} onClick={actions.onOpenSettings} />
                 </div>
             </div>
         </div>
