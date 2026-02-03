@@ -60,73 +60,68 @@ export const MobileMenuOverlay: React.FC<MobileMenuOverlayProps> = ({ isOpen, on
     const filteredItems = menuItems.filter(item => item.group === activeGroup);
 
     return (
-        <div className="absolute inset-0 z-50 flex flex-col justify-end animate-in fade-in duration-200">
-            {/* Backdrop with heavy blur */}
-            <div className="absolute inset-0 bg-iron-900/70 backdrop-blur-md transition-opacity" onClick={onClose} />
-            
+        <div className="fixed inset-0 z-[100] flex flex-col justify-end animate-in fade-in duration-200">
+            {/* Backdrop */}
+            <div className="absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity" onClick={onClose} />
+
             {/* Menu Sheet */}
-            <div className="relative bg-iron-900 rounded-t-[2rem] border-t border-bronze-800/40 shadow-2xl overflow-hidden flex flex-col max-h-[85vh] animate-in slide-in-from-bottom-24 duration-300 ease-out">
-                
+            <div className="relative bg-[#0e1217] rounded-t-3xl border-t border-white/10 shadow-2xl overflow-hidden flex flex-col max-h-[85vh] animate-in slide-in-from-bottom-24 duration-300 ease-out">
+
                 {/* Header */}
-                <div className="flex justify-between items-center p-5 bg-iron-900/80 backdrop-blur shadow-[0_2px_8px_rgba(0,0,0,0.3)]">
+                <div className="flex justify-between items-center px-6 py-4 border-b border-white/5 bg-[#0e1217]">
                     <div className="flex items-center gap-3">
-                        <div className="w-1.5 h-6 bg-gradient-to-b from-guild-gold to-bronze-600 skew-x-[-12deg] glow-gold-subtle" />
-                        <span className="text-lg font-display uppercase tracking-widest text-guild-gold text-glow-gold">终端界面</span>
+                        <div className="w-1 h-5 bg-guild-gold rounded-full" />
+                        <span className="text-base font-display font-bold tracking-widest text-slate-200">终端系统</span>
                     </div>
-                    <button onClick={onClose} className="p-2 panel-metal rounded-full text-dungeon-300 hover:text-guild-gold transition-all btn-press glow-gold-subtle">
-                        <X size={18} />
+                    <button onClick={onClose} className="p-2 -mr-2 text-slate-500 hover:text-slate-200 transition-colors">
+                        <X size={20} />
                     </button>
                 </div>
 
                 {/* Category Tabs */}
-                <div className="flex gap-2 px-5 py-3 bg-iron-900/70">
+                <div className="flex p-2 gap-2 bg-[#0a0c10]">
                     {[
                         { key: 'ADVENTURE', label: '冒险' },
                         { key: 'SOCIAL', label: '社交' },
-                        { key: 'SYSTEM', label: '资料' }
+                        { key: 'SYSTEM', label: '系统' }
                     ].map(tab => (
                         <button
                             key={tab.key}
                             onClick={() => setActiveGroup(tab.key as 'ADVENTURE' | 'SOCIAL' | 'SYSTEM')}
-                            className={`flex-1 py-2 text-[10px] font-bold uppercase tracking-widest transition-all transform -skew-x-6 btn-press ${
+                            className={`flex-1 py-2.5 rounded-lg text-xs font-bold tracking-wider transition-all ${
                                 activeGroup === tab.key
-                                    ? 'panel-metal border-2 border-guild-gold/60 text-guild-gold glow-gold-subtle'
-                                    : 'bg-iron-900/60 text-dungeon-400 hover:text-hestia-blue-100 hover:border-bronze-400/40'
+                                    ? 'bg-slate-800 text-guild-gold shadow-sm'
+                                    : 'text-slate-500 hover:text-slate-300 hover:bg-white/5'
                             }`}
                         >
-                            <span className="transform skew-x-6 inline-block">{tab.label}</span>
+                            {tab.label}
                         </button>
                     ))}
                 </div>
 
-                {/* Pinned Tasks / Story */}
-                <div className="px-5 py-4 bg-iron-900/75">
-                    <div className="flex items-center gap-2 mb-3">
-                        <div className="h-px flex-1 bg-gradient-to-r from-transparent via-guild-gold/40 to-transparent" />
-                        <span className="text-[10px] uppercase tracking-widest text-guild-gold">任务 / 剧情</span>
-                        <div className="h-px flex-1 bg-gradient-to-r from-transparent via-guild-gold/40 to-transparent" />
-                    </div>
+                {/* Quick Actions (Pinned) */}
+                <div className="px-4 pt-4 pb-2">
                     <div className="grid grid-cols-2 gap-3">
                         <button
                             onClick={() => { actions.onOpenTasks(); onClose(); }}
-                            className="h-12 panel-metal border-2 border-amber-600/40 hover:border-amber-600/80 flex items-center justify-center gap-2 text-amber-100 text-[10px] uppercase tracking-widest btn-press transition-all hover:glow-gold-subtle"
+                            className="flex items-center justify-center gap-2 h-10 rounded bg-amber-900/20 border border-amber-900/50 text-amber-200 text-xs font-bold tracking-wide active:scale-95 transition-transform"
                         >
-                            <ClipboardList size={16} />
-                            任务
+                            <ClipboardList size={14} />
+                            <span>当前任务</span>
                         </button>
                         <button
                             onClick={() => { actions.onOpenStory(); onClose(); }}
-                            className="h-12 panel-metal border-2 border-emerald-600/40 hover:border-emerald-600/80 flex items-center justify-center gap-2 text-emerald-100 text-[10px] uppercase tracking-widest btn-press transition-all hover:glow-gold-subtle"
+                            className="flex items-center justify-center gap-2 h-10 rounded bg-emerald-900/20 border border-emerald-900/50 text-emerald-200 text-xs font-bold tracking-wide active:scale-95 transition-transform"
                         >
-                            <BookOpen size={16} />
-                            剧情
+                            <BookOpen size={14} />
+                            <span>剧情回顾</span>
                         </button>
                     </div>
                 </div>
 
-                {/* Grid Content */}
-                <div className="flex-1 overflow-y-auto p-6 pb-24 bg-iron-900 bg-noise">
-                    <div className="grid grid-cols-3 gap-4 md:gap-6">
+                {/* Main Grid Content */}
+                <div className="flex-1 overflow-y-auto p-4 custom-scrollbar">
+                    <div className="grid grid-cols-2 gap-3">
                         {filteredItems.map((item, idx) => (
                             <button
                                 key={idx}
@@ -136,17 +131,19 @@ export const MobileMenuOverlay: React.FC<MobileMenuOverlayProps> = ({ isOpen, on
                                     item.action();
                                     onClose();
                                 }}
-                                className={`aspect-square panel-metal border-2 border-bronze-400/40 hover:border-guild-gold/60 flex flex-col items-center justify-center gap-2 rounded-2xl shadow-lg btn-press transition-all group hover:glow-gold-subtle ${item.disabled ? 'opacity-40 cursor-not-allowed' : ''}`}
+                                className={`flex items-center gap-3 p-3 rounded-lg border border-white/5 bg-white/[0.02] hover:bg-white/[0.05] active:bg-white/[0.08] transition-all group text-left ${item.disabled ? 'opacity-40 cursor-not-allowed' : ''}`}
                             >
-                                <div className="text-guild-gold opacity-80 group-hover:scale-110 group-hover:rotate-12 transition-all group-hover:opacity-100">{item.icon}</div>
-                                <span className="text-[10px] font-bold uppercase text-hestia-blue-100 tracking-wide">{item.label}</span>
+                                <div className={`p-2 rounded-md bg-[#0a0c10] text-guild-gold ring-1 ring-white/5 group-hover:text-hestia-blue-300 transition-colors`}>
+                                    {React.cloneElement(item.icon as React.ReactElement, { size: 16 })}
+                                </div>
+                                <span className="text-xs font-bold text-slate-300 group-hover:text-white tracking-wide">{item.label}</span>
                             </button>
                         ))}
                     </div>
                 </div>
-                
-                {/* Drag Handle Decor */}
-                <div className="absolute top-2 left-1/2 -translate-x-1/2 w-12 h-1 bg-bronze-800 rounded-full opacity-30" />
+
+                {/* Drag Handle */}
+                <div className="absolute top-2 left-1/2 -translate-x-1/2 w-10 h-1 bg-white/10 rounded-full" />
             </div>
         </div>
     );

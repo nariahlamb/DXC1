@@ -264,9 +264,9 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
   };
 
   return (
-    <div 
+    <div
         data-theme={isHellMode ? 'hell' : 'default'}
-        className="w-full fixed inset-0 flex flex-col bg-dungeon-black font-body text-hestia-blue-100 overflow-hidden"
+        className="w-full fixed inset-0 flex flex-col bg-dungeon-black font-body text-hestia-blue-100 overflow-hidden h-[100dvh]"
         style={settings.backgroundImage ? { backgroundImage: `url(${settings.backgroundImage})`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}}
     >
         {!settings.backgroundImage && (
@@ -444,8 +444,8 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                      />
                  )}
                  {mobileActiveTab === 'CHAR' && (
-                     <div className="h-full overflow-y-auto bg-iron-900/90 p-4">
-                         <LeftPanel stats={previewState.角色} className="w-full border-none shadow-none" isHellMode={isHellMode} difficulty={gameState.游戏难度} />
+                     <div className="h-full w-full bg-iron-900/90">
+                         <LeftPanel stats={previewState.角色} className="w-full h-full border-none shadow-none" isHellMode={isHellMode} difficulty={gameState.游戏难度} />
                      </div>
                  )}
                  {mobileActiveTab === 'MAP' && (
