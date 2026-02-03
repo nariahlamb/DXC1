@@ -368,81 +368,92 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
       )}
 
       {/* Center Panel Toolbar */}
-      <div className="z-20 h-12 min-h-[48px] px-4 flex items-center justify-between bg-gradient-to-b from-[#151921] to-transparent border-b border-white/5">
-          <div className="flex items-center gap-2">
-              {/* Search Toggle */}
-              <div className={`flex items-center gap-2 transition-all duration-300 rounded-lg ${isSearchOpen ? 'w-48 px-2 py-1 bg-white/5' : 'w-8'}`}>
-                  <button
-                      onClick={() => {
-                          if (isSearchOpen && !filterQuery) {
-                              setIsSearchOpen(false);
-                          } else {
-                              setIsSearchOpen(true);
-                          }
-                      }}
-                      className={`text-bronze-400 hover:text-parchment-100 transition-colors ${isSearchOpen ? 'text-parchment-100' : ''}`}
-                      title="搜索剧情"
-                  >
-                      <Search size={16} />
-                  </button>
-                  <input
-                      ref={searchInputRef}
-                      value={filterQuery}
-                      onChange={(e) => setFilterQuery(e.target.value)}
-                      onBlur={() => {
-                          if (!filterQuery) setIsSearchOpen(false);
-                      }}
-                      placeholder="搜索..."
-                      className={`bg-transparent text-parchment-100 text-xs outline-none w-full placeholder:text-bronze-500 transition-all ${isSearchOpen ? 'opacity-100' : 'opacity-0 w-0'}`}
-                  />
-              </div>
-          </div>
+      <div className={`
+          z-20 transition-all duration-300
+          /* Desktop Styles */
+          md:relative md:h-12 md:min-h-[48px] md:px-4 md:flex md:items-center md:justify-between md:bg-gradient-to-b md:from-[#151921] md:to-transparent md:border-b md:border-white/5
+          /* Mobile Styles (Floating) */
+          absolute top-14 right-3 flex flex-col items-end gap-2 md:flex-row pointer-events-none md:pointer-events-auto
+      `}>
+          
+          {/* Mobile Background Wrapper for interactivity */}
+          <div className="pointer-events-auto flex flex-col md:flex-row items-center md:justify-between gap-2 md:w-full md:bg-transparent p-1.5 md:p-0 rounded-lg bg-black/40 md:rounded-none backdrop-blur-md md:backdrop-blur-none border border-white/10 md:border-none shadow-xl md:shadow-none">
 
-          <div className="flex items-center gap-3">
-              {/* Floor Jump */}
-              {totalTurns > 0 && (
-                  <div className="relative group">
-                      <div className={`flex items-center gap-2 transition-all duration-300 ${jumpExpanded ? 'w-auto bg-white/5 px-2 py-1 rounded border-2 border-bronze-400/30' : ''}`}>
-                          <button
-                              onClick={() => setJumpExpanded(!jumpExpanded)}
-                              className={`text-bronze-400 hover:text-parchment-100 transition-colors flex items-center gap-1 ${jumpExpanded ? 'text-parchment-100' : ''}`}
-                              title="楼层跳转"
-                          >
-                              <Layers size={16} />
-                              {jumpExpanded && <span className="text-[10px] font-mono text-bronze-400 whitespace-nowrap">{visibleTurns[0]}-{visibleTurns[visibleTurns.length - 1]}/{totalTurns}</span>}
-                          </button>
+            <div className="flex items-center gap-2">
+                {/* Search Toggle */}
+                <div className={`flex items-center gap-2 transition-all duration-300 rounded-lg ${isSearchOpen ? 'w-40 md:w-48 px-2 py-1 bg-white/10' : 'w-8 h-8 justify-center'}`}>
+                    <button
+                        onClick={() => {
+                            if (isSearchOpen && !filterQuery) {
+                                setIsSearchOpen(false);
+                            } else {
+                                setIsSearchOpen(true);
+                            }
+                        }}
+                        className={`text-bronze-400 hover:text-parchment-100 transition-colors ${isSearchOpen ? 'text-parchment-100' : ''}`}
+                        title="搜索剧情"
+                    >
+                        <Search size={16} />
+                    </button>
+                    <input
+                        ref={searchInputRef}
+                        value={filterQuery}
+                        onChange={(e) => setFilterQuery(e.target.value)}
+                        onBlur={() => {
+                            if (!filterQuery) setIsSearchOpen(false);
+                        }}
+                        placeholder="Search..."
+                        className={`bg-transparent text-parchment-100 text-xs outline-none w-full placeholder:text-bronze-500 transition-all ${isSearchOpen ? 'opacity-100' : 'opacity-0 w-0'}`}
+                    />
+                </div>
+            </div>
 
-                          {jumpExpanded && (
-                              <div className="flex items-center gap-1">
-                                  <input
-                                      type="number"
-                                      value={jumpTarget}
-                                      onChange={(e) => setJumpTarget(e.target.value)}
-                                      onKeyDown={(e) => e.key === 'Enter' && handleJump()}
-                                      onBlur={() => {
-                                          if (!jumpTarget) setJumpExpanded(false);
-                                      }}
-                                      className="w-12 bg-transparent border-b-2 border-bronze-400 text-parchment-100 text-center text-xs outline-none focus:border-guild-gold font-mono"
-                                      placeholder="#"
-                                      autoFocus
-                                  />
-                                  <button onClick={handleJump} className="text-bronze-400 hover:text-parchment-100">
-                                      <ChevronRight size={14} />
-                                  </button>
-                              </div>
-                          )}
-                      </div>
-                  </div>
-              )}
+            <div className={`flex ${isSearchOpen ? 'hidden md:flex' : 'flex'} flex-col md:flex-row items-center gap-2 md:gap-3`}>
+                {/* Floor Jump */}
+                {totalTurns > 0 && (
+                    <div className="relative group">
+                        <div className={`flex items-center gap-2 transition-all duration-300 rounded ${jumpExpanded ? 'w-auto bg-white/10 px-2 py-1 border border-bronze-400/30' : 'h-8 w-8 justify-center'}`}>
+                            <button
+                                onClick={() => setJumpExpanded(!jumpExpanded)}
+                                className={`text-bronze-400 hover:text-parchment-100 transition-colors flex items-center gap-1 ${jumpExpanded ? 'text-parchment-100' : ''}`}
+                                title="楼层跳转"
+                            >
+                                <Layers size={16} />
+                                {jumpExpanded && <span className="text-[10px] font-mono text-bronze-400 whitespace-nowrap">{visibleTurns[0]}-{visibleTurns[visibleTurns.length - 1]}/{totalTurns}</span>}
+                            </button>
 
-              {/* Scroll to Latest */}
-              <button
-                  onClick={scrollToLatest}
-                  className="text-bronze-400 hover:text-parchment-100 transition-colors flex items-center gap-1"
-                  title="回到最新"
-              >
-                  <ChevronUp size={16} className="rotate-180" />
-              </button>
+                            {jumpExpanded && (
+                                <div className="flex items-center gap-1">
+                                    <input
+                                        type="number"
+                                        value={jumpTarget}
+                                        onChange={(e) => setJumpTarget(e.target.value)}
+                                        onKeyDown={(e) => e.key === 'Enter' && handleJump()}
+                                        onBlur={() => {
+                                            if (!jumpTarget) setJumpExpanded(false);
+                                        }}
+                                        className="w-8 md:w-12 bg-transparent border-b border-bronze-400 text-parchment-100 text-center text-xs outline-none focus:border-guild-gold font-mono"
+                                        placeholder="#"
+                                        autoFocus
+                                    />
+                                    <button onClick={handleJump} className="text-bronze-400 hover:text-parchment-100">
+                                        <ChevronRight size={14} />
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                )}
+
+                {/* Scroll to Latest */}
+                <button
+                    onClick={scrollToLatest}
+                    className="w-8 h-8 flex items-center justify-center text-bronze-400 hover:text-parchment-100 transition-colors"
+                    title="回到最新"
+                >
+                    <ChevronUp size={16} className="rotate-180" />
+                </button>
+            </div>
           </div>
       </div>
 
