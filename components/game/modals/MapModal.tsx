@@ -29,7 +29,7 @@ export const MapModal: React.FC<MapModalProps> = ({
   confidants = []
 }) => {
   // Enhanced Scale: Limit minimum scale to 0.1 to prevent crash
-  const [scale, setScale] = useState(0.5); 
+  const [scale, setScale] = useState(0.35); 
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [viewMode, setViewMode] = useState<'macro' | 'mid' | 'small'>('macro');
   const [activeMid, setActiveMid] = useState<MapMidLocation | null>(null);
@@ -258,8 +258,8 @@ export const MapModal: React.FC<MapModalProps> = ({
       }
       if (containerRef.current) {
           const { clientWidth, clientHeight } = containerRef.current;
-          // User requested "Smallest" view (Zoomed Out). 0.2 provides a broad overview.
-          const targetScale = 0.2; 
+          // User requested "Smallest" view (Zoomed Out). 0.35 provides a broad overview without being too tiny.
+          const targetScale = 0.35; 
           setOffset({
               x: -currentPos.x * targetScale + clientWidth / 2,
               y: -currentPos.y * targetScale + clientHeight / 2

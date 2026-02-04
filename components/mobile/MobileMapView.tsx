@@ -133,7 +133,7 @@ const StoryComponent: React.FC<{ story: StoryState }> = ({ story }) => {
                         <Target size={12} /> 当前目标
                     </div>
                     <div className="text-sm text-white font-bold leading-relaxed">{safeStory.引导?.当前目标}</div>
-                    {safeStory.引导?.行动提示 && <div className="text-xs text-zinc-500 mt-2">{safeStory.引导.行动提示}</div>}
+                    {(safeStory.引导 as any)?.行动提示 && <div className="text-xs text-zinc-500 mt-2">{(safeStory.引导 as any).行动提示}</div>}
                 </div>
 
                 <div className="bg-[#151921] border border-white/5 p-4 rounded">
@@ -158,7 +158,7 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
   const [activeTab, setActiveTab] = useState<'MAP' | 'QUESTS' | 'STORY'>('MAP');
 
   // Zoom & Pan State (Keep existing Map Logic)
-  const [scale, setScale] = useState(0.5);
+  const [scale, setScale] = useState(0.35);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
@@ -199,7 +199,7 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
       setTimeout(() => {
           if (containerRef.current) {
               const { clientWidth, clientHeight } = containerRef.current;
-              setOffset({ x: -props.currentPos.x * 0.5 + clientWidth / 2, y: -props.currentPos.y * 0.5 + clientHeight / 2 });
+              setOffset({ x: -props.currentPos.x * 0.35 + clientWidth / 2, y: -props.currentPos.y * 0.35 + clientHeight / 2 });
           }
       }, 100);
   }, [props.floor, props.location]);

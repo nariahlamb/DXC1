@@ -112,9 +112,9 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
   const showQuickActions = !isProcessing && !combatState.是否战斗中 && actionOptions.length > 0;
   const hasCommandQueue = commandQueue.length > 0;
   const logPaddingClass = (showQuickActions || showCombatShortcut)
-      ? (hasCommandQueue ? 'pb-28 md:pb-60' : 'pb-20 md:pb-48')
+      ? (hasCommandQueue ? 'pb-24 md:pb-52' : 'pb-16 md:pb-40')
       : (hasCommandQueue ? 'pb-20 md:pb-32' : 'pb-6 md:pb-16');
-  const actionDockOffset = hasCommandQueue ? 'bottom-[9.5rem] md:bottom-[150px]' : 'bottom-[5.5rem] md:bottom-[95px]';
+  const actionDockOffset = hasCommandQueue ? 'bottom-[8rem] md:bottom-[130px]' : 'bottom-[4.5rem] md:bottom-[80px]';
 
   const turnIndices = logs
       .map(l => (typeof l.turnIndex === 'number' ? l.turnIndex : null))
@@ -356,12 +356,12 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
 
       {/* Background Ambience - Minimal */}
       <div className="absolute inset-0 z-0 pointer-events-none bg-[#0e1217]" />
-      {/* Magic Circle Overlay - Static */}
-      <div className="absolute inset-0 z-0 pointer-events-none opacity-[0.03] flex items-center justify-center overflow-hidden">
-        <div className="w-[600px] h-[600px] rounded-full border-[1px] border-white flex items-center justify-center" style={{ boxShadow: '0 0 100px rgba(255,255,255,0.1)' }}>
-            <div className="w-[500px] h-[500px] border border-white/30 rotate-45" />
-            <div className="absolute w-[450px] h-[450px] border border-white/20 rounded-full" />
-            <div className="absolute w-[300px] h-[300px] border-2 border-white/10 rotate-12" />
+      {/* Magic Circle Overlay - Static (Subtler) */}
+      <div className="absolute inset-0 z-0 pointer-events-none opacity-[0.02] flex items-center justify-center overflow-hidden mix-blend-screen">
+        <div className="w-[600px] h-[600px] rounded-full border-[1px] border-slate-500/30 flex items-center justify-center" style={{ boxShadow: '0 0 100px rgba(100,116,139,0.05)' }}>
+            <div className="w-[500px] h-[500px] border border-slate-500/20 rotate-45" />
+            <div className="absolute w-[450px] h-[450px] border border-slate-500/10 rounded-full" />
+            <div className="absolute w-[300px] h-[300px] border-2 border-slate-500/5 rotate-12" />
         </div>
       </div>
 
