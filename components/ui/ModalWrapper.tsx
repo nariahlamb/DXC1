@@ -61,38 +61,38 @@ export const ModalWrapper: React.FC<ModalWrapperProps> = ({
     // Theme Configurations
     const themeStyles = {
         default: {
-            border: 'border-2 border-zinc-700/50',
+            border: 'border border-white/10',
             headerBorder: 'border-white/5',
-            glow: 'shadow-[inset_0_2px_8px_rgba(0,0,0,0.8),0_0_0_1px_rgba(255,255,255,0.05)]',
+            glow: 'shadow-[0_0_40px_-10px_rgba(0,0,0,0.5)]',
             title: 'text-zinc-100',
             accent: 'bg-zinc-700'
         },
         guild: {
-            border: 'border-2 border-amber-900',
+            border: 'border border-amber-500/20',
             headerBorder: 'border-amber-500/10',
-            glow: 'shadow-[inset_0_2px_12px_rgba(0,0,0,0.6),0_0_0_1px_rgba(245,158,11,0.2),0_4px_12px_rgba(0,0,0,0.5)]',
+            glow: 'shadow-[0_0_40px_-10px_rgba(245,158,11,0.15)]',
             title: 'text-amber-400',
             accent: 'bg-amber-600'
         },
         social: {
-            border: 'border-2 border-pink-900',
+            border: 'border border-pink-500/20',
             headerBorder: 'border-pink-500/10',
-            glow: 'shadow-[inset_0_2px_12px_rgba(0,0,0,0.6),0_0_0_1px_rgba(236,72,153,0.2),0_4px_12px_rgba(0,0,0,0.5)]',
+            glow: 'shadow-[0_0_40px_-10px_rgba(236,72,153,0.15)]',
             title: 'text-pink-400',
             accent: 'bg-pink-600'
         },
         monitor: {
-            border: 'border-2 border-blue-900',
+            border: 'border border-blue-500/20',
             headerBorder: 'border-blue-500/10',
-            glow: 'shadow-[inset_0_2px_12px_rgba(0,0,0,0.6),0_0_0_1px_rgba(59,130,246,0.2),0_4px_12px_rgba(0,0,0,0.5)]',
+            glow: 'shadow-[0_0_40px_-10px_rgba(59,130,246,0.15)]',
             title: 'text-blue-400',
             accent: 'bg-blue-600'
         },
         contract: {
-            border: 'border-2 border-[#2a0a0a]',
+            border: 'border border-red-500/20',
             headerBorder: 'border-red-900/20',
-            glow: 'shadow-[inset_0_2px_20px_rgba(0,0,0,0.8),0_0_0_1px_rgba(185,28,28,0.3),0_4px_20px_rgba(0,0,0,0.8)]',
-            title: 'text-red-700 font-serif tracking-wider',
+            glow: 'shadow-[0_0_40px_-10px_rgba(185,28,28,0.2)]',
+            title: 'text-red-400 font-serif tracking-wider',
             accent: 'bg-red-900'
         }
     };
@@ -104,37 +104,38 @@ export const ModalWrapper: React.FC<ModalWrapperProps> = ({
         s: 'w-[420px] h-[750px] max-h-[90vh]',
         m: 'w-[800px] min-h-[500px] max-h-[85vh]',
         l: 'w-[90vw] h-[85vh]',
+        xl: 'w-[95vw] h-[90vh] max-w-[1600px]', // Added XL size
         full: 'w-full h-full'
     };
 
     return (
-        <div 
-            className="fixed inset-0 z-50 flex items-center justify-center"
+        <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4"
             aria-modal="true"
             role="dialog"
         >
             {/* Backdrop */}
-            <div 
+            <div
                 ref={backdropRef}
-                className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+                className="absolute inset-0 bg-[#050508]/80 backdrop-blur-sm"
                 onClick={onClose}
             />
 
             {/* Modal Container */}
-            <div 
+            <div
                 ref={modalRef}
                 className={clsx(
                     'relative flex flex-col overflow-hidden',
-                    'bg-[#0f0f14]/95 backdrop-blur-xl',
-                    'border rounded-lg',
+                    'bg-[#0a0a0f]/90 backdrop-blur-xl', // More translucent
+                    'rounded-2xl', // Softer corners
                     currentTheme.border,
                     currentTheme.glow,
-                    sizeClasses[size],
+                    sizeClasses[size as keyof typeof sizeClasses] || sizeClasses.m,
                     className
                 )}
             >
                 {/* Texture Overlay (Hexagon Mesh or Noise) */}
-                <div className="absolute inset-0 pointer-events-none opacity-[0.03]" 
+                <div className="absolute inset-0 pointer-events-none opacity-[0.03]"
                     style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg width='24' height='40' viewBox='0 0 24 40' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M0 40c5.523 0 10-4.477 10-10V10c0-5.523 4.477-10 10-10H0v40z' fill='%23ffffff' fill-rule='evenodd'/%3E%3C/svg%3E")` }}
                 />
 

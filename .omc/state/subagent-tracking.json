@@ -1,0 +1,33 @@
+{
+  "agents": [
+    {
+      "agent_id": "a549a88",
+      "agent_type": "oh-my-claudecode:explore",
+      "started_at": "2026-02-04T18:32:06.387Z",
+      "parent_mode": "none",
+      "status": "completed",
+      "completed_at": "2026-02-04T18:33:35.518Z",
+      "duration_ms": 89131
+    },
+    {
+      "agent_id": "a6a6c00",
+      "agent_type": "Explore",
+      "started_at": "2026-02-04T18:35:48.651Z",
+      "parent_mode": "none",
+      "status": "completed",
+      "completed_at": "2026-02-04T18:37:43.122Z",
+      "duration_ms": 114471
+    },
+    {
+      "agent_id": "a016c1c",
+      "agent_type": "oh-my-claudecode:designer",
+      "started_at": "2026-02-04T18:53:26.091Z",
+      "parent_mode": "none",
+      "status": "running"
+    }
+  ],
+  "total_spawned": 3,
+  "total_completed": 2,
+  "total_failed": 0,
+  "last_updated": "2026-02-04T18:53:26.198Z"
+}

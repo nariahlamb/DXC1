@@ -4,7 +4,8 @@
       "mcp__ace-tool__enhance_prompt",
       "mcp__ace-tool__search_context",
       "Bash(git add:*)",
-      "Bash(git commit:*)"
+      "Bash(git commit:*)",
+      "mcp__serena__list_dir"
     ]
   },
   "enableAllProjectMcpServers": true,

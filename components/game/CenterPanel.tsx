@@ -97,17 +97,17 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
   const prevLogsLength = useRef(logs.length);
 
   // Theme constants
-  const halftoneColor = isHellMode ? 'bg-red-900/10' : 'bg-transparent';
-  const textColor = isHellMode ? 'text-red-500' : 'text-slate-300';
-  const processingText = isHellMode ? 'text-red-600' : 'text-cyan-400';
-  const turnDividerColor = isHellMode ? 'border-red-900 text-red-600' : 'border-slate-700 text-slate-500';
-  const turnDividerGradient = isHellMode ? 'from-transparent to-red-900' : 'from-transparent to-slate-800';
-  const actionBorder = isHellMode ? 'border-red-500/50' : 'border-slate-600/50';
-  const actionIcon = isHellMode ? 'text-red-500' : 'text-cyan-500';
-  const actionChevron = isHellMode ? 'text-red-600' : 'text-slate-600';
-  const actionBgHighlight = isHellMode ? 'bg-red-500/10' : 'bg-cyan-500/10';
-  const marqueeTextClass = isHellMode ? 'text-red-200' : 'text-slate-200';
-  const marqueeDuplicateClass = isHellMode ? 'text-red-300/70' : 'text-slate-200/50';
+  const halftoneColor = 'bg-transparent';
+  const textColor = 'text-slate-300';
+  const processingText = 'text-cyan-400';
+  const turnDividerColor = 'border-slate-700 text-slate-500';
+  const turnDividerGradient = 'from-transparent to-slate-800';
+  const actionBorder = 'border-slate-600/50';
+  const actionIcon = 'text-cyan-500';
+  const actionChevron = 'text-slate-600';
+  const actionBgHighlight = 'bg-cyan-500/10';
+  const marqueeTextClass = 'text-slate-200';
+  const marqueeDuplicateClass = 'text-slate-200/50';
   const showCombatShortcut = combatState.是否战斗中 && enableCombatUI && !isProcessing;
   const showQuickActions = !isProcessing && !combatState.是否战斗中 && actionOptions.length > 0;
   const hasCommandQueue = commandQueue.length > 0;
@@ -240,6 +240,22 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
       }
   }, [enableCombatUI, showCombatUI]);
 
+  // Fix: Scroll to bottom when visual viewport resizes (e.g. mobile keyboard opens)
+  useEffect(() => {
+      const viewport = window.visualViewport;
+      if (!viewport) return;
+
+      const handleResize = () => {
+          // Scroll to bottom when viewport changes (keyboard toggle)
+          setTimeout(() => {
+              endRef.current?.scrollIntoView({ behavior: 'smooth' });
+          }, 100);
+      };
+
+      viewport.addEventListener('resize', handleResize);
+      return () => viewport.removeEventListener('resize', handleResize);
+  }, []);
+
   const handleEditAIClick = (log: LogEntry) => {
       if (log.rawResponse) {
           setEditingLogId(log.id);
@@ -327,10 +343,10 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
       return (
           <div className={`w-full lg:w-[60%] h-full relative flex flex-col bg-iron-900/90 md:border-r md:border-bronze-800/40 ${className}`}>
               <div className="absolute top-4 right-4 z-50">
-                  <button 
+                  <button
                     type="button"
                     onClick={() => setShowCombatUI(false)}
-                    className="bg-iron-900/80 text-hestia-blue-100 border border-bronze-300/50 px-3 py-1 text-xs uppercase hover:bg-hestia-blue-900/20 hover:text-hestia-blue-100 flex items-center gap-2"
+                    className="bg-dungeon-black/80 text-hestia-blue-100 border border-hestia-blue-500/30 px-3 py-1 text-xs uppercase hover:bg-hestia-blue-900/20 hover:text-hestia-blue-100 flex items-center gap-2 backdrop-blur-sm shadow-lg"
                   >
                       <MessageSquare size={14} /> <span className="hidden md:inline">返回剧情</span> <span className="md:hidden">返回</span>
                   </button>
@@ -354,14 +370,16 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
   return (
     <div className={`w-full lg:flex-1 lg:min-w-[520px] h-full relative flex flex-col overflow-hidden ${className}`}>
 
-      {/* Background Ambience - Minimal */}
-      <div className="absolute inset-0 z-0 pointer-events-none bg-[#0e1217]" />
+      {/* Background Ambience - Hestia Blue Theme */}
+      <div className="absolute inset-0 z-0 pointer-events-none bg-dungeon-black" />
+      <div className="absolute inset-0 z-0 pointer-events-none bg-gradient-to-b from-hestia-blue-900/10 via-transparent to-dungeon-black/90" />
+
       {/* Magic Circle Overlay - Static (Subtler) */}
-      <div className="absolute inset-0 z-0 pointer-events-none opacity-[0.02] flex items-center justify-center overflow-hidden mix-blend-screen">
-        <div className="w-[600px] h-[600px] rounded-full border-[1px] border-slate-500/30 flex items-center justify-center" style={{ boxShadow: '0 0 100px rgba(100,116,139,0.05)' }}>
-            <div className="w-[500px] h-[500px] border border-slate-500/20 rotate-45" />
-            <div className="absolute w-[450px] h-[450px] border border-slate-500/10 rounded-full" />
-            <div className="absolute w-[300px] h-[300px] border-2 border-slate-500/5 rotate-12" />
+      <div className="absolute inset-0 z-0 pointer-events-none opacity-[0.03] flex items-center justify-center overflow-hidden mix-blend-screen">
+        <div className="w-[800px] h-[800px] rounded-full border-[1px] border-hestia-blue-500/20 flex items-center justify-center animate-spin-slow" style={{ boxShadow: '0 0 150px rgba(56,189,248,0.05)' }}>
+            <div className="w-[600px] h-[600px] border border-hestia-blue-500/10 rotate-45" />
+            <div className="absolute w-[500px] h-[500px] border border-hestia-blue-500/10 rounded-full" />
+            <div className="absolute w-[300px] h-[300px] border-2 border-hestia-blue-500/5 rotate-12" />
         </div>
       </div>
 
@@ -387,56 +405,56 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
           <button
             onClick={() => setIsToolsOpen(!isToolsOpen)}
             className={`
-                w-10 h-10 rounded-full flex items-center justify-center shadow-lg transition-all duration-300
-                border border-white/10 backdrop-blur-md
-                ${isToolsOpen ? 'bg-guild-gold text-black rotate-90' : 'bg-black/40 hover:bg-black/60 text-parchment-100'}
+                w-12 h-12 rounded-full flex items-center justify-center shadow-[0_0_15px_rgba(56,189,248,0.2)] transition-all duration-300
+                border border-hestia-blue-400/30 backdrop-blur-md
+                ${isToolsOpen ? 'bg-hestia-blue-500 text-white rotate-90 shadow-[0_0_25px_rgba(56,189,248,0.5)]' : 'bg-black/40 hover:bg-hestia-blue-900/30 text-hestia-blue-100'}
             `}
             title="更多操作"
           >
-              {isToolsOpen ? <ChevronRight size={20} /> : <Grid size={18} />}
+              {isToolsOpen ? <ChevronRight size={22} /> : <Grid size={20} />}
           </button>
 
           {/* Expanded Menu */}
           <div className={`
-                mt-3 bg-[#0a0a0f]/95 backdrop-blur-xl border border-white/10 rounded-xl shadow-2xl overflow-hidden
-                flex flex-col gap-0 min-w-[240px] origin-top-right transition-all duration-200
-                ${isToolsOpen 
-                    ? 'opacity-100 scale-100 translate-y-0' 
+                mt-4 bg-dungeon-black/95 backdrop-blur-xl border border-hestia-blue-500/20 rounded-xl shadow-[0_10px_40px_-10px_rgba(0,0,0,0.8)] overflow-hidden
+                flex flex-col gap-0 min-w-[260px] origin-top-right transition-all duration-300
+                ${isToolsOpen
+                    ? 'opacity-100 scale-100 translate-y-0'
                     : 'opacity-0 scale-95 -translate-y-4 pointer-events-none h-0'}
           `}>
                 {/* Search Row */}
-                <div className="p-3 border-b border-white/5 flex items-center gap-3">
-                    <Search size={14} className="text-bronze-400 shrink-0" />
+                <div className="p-3 border-b border-white/5 flex items-center gap-3 bg-white/5">
+                    <Search size={16} className="text-hestia-blue-400 shrink-0" />
                     <input
                         ref={searchInputRef}
                         value={filterQuery}
                         onChange={(e) => setFilterQuery(e.target.value)}
                         placeholder="搜索记录..."
-                        className="bg-transparent text-parchment-100 text-xs outline-none w-full placeholder:text-bronze-600/50 font-sans"
+                        className="bg-transparent text-hestia-blue-50 text-xs outline-none w-full placeholder:text-slate-500 font-ui tracking-wide"
                     />
                 </div>
 
                 {/* Jump Row */}
                 {totalTurns > 0 && (
                     <div className="p-3 border-b border-white/5 flex items-center justify-between gap-2">
-                         <div className="flex items-center gap-2 text-bronze-400 text-xs">
-                            <Layers size={14} />
+                         <div className="flex items-center gap-2 text-slate-400 text-xs">
+                            <Layers size={14} className="text-hestia-blue-500" />
                             <span className="font-mono text-[10px] opacity-70">
                                 {visibleTurns[0]}-{visibleTurns[visibleTurns.length - 1]}/{totalTurns}
                             </span>
                          </div>
-                         <div className="flex items-center gap-1 bg-black/20 rounded px-1 border border-white/5">
+                         <div className="flex items-center gap-1 bg-black/40 rounded px-1 border border-white/5 focus-within:border-hestia-blue-500/50 transition-colors">
                             <input
                                 type="number"
                                 value={jumpTarget}
                                 onChange={(e) => setJumpTarget(e.target.value)}
                                 onKeyDown={(e) => e.key === 'Enter' && handleJump()}
-                                className="w-12 bg-transparent text-parchment-100 text-center text-xs outline-none focus:text-guild-gold font-mono py-1"
+                                className="w-12 bg-transparent text-hestia-blue-100 text-center text-xs outline-none focus:text-hestia-blue-400 font-mono py-1"
                                 placeholder="#"
                             />
-                            <button 
-                                onClick={handleJump} 
-                                className="text-bronze-400 hover:text-guild-gold p-1"
+                            <button
+                                onClick={handleJump}
+                                className="text-slate-500 hover:text-hestia-blue-400 p-1 transition-colors"
                             >
                                 <ChevronRight size={12} />
                             </button>
@@ -450,12 +468,12 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                         scrollToLatest();
                         setIsToolsOpen(false);
                     }}
-                    className="p-3 flex items-center gap-3 text-xs text-bronze-300 hover:text-parchment-100 hover:bg-white/5 transition-colors text-left"
+                    className="p-3 flex items-center gap-3 text-xs text-slate-300 hover:text-white hover:bg-hestia-blue-900/20 transition-colors text-left w-full"
                 >
-                    <div className="w-5 h-5 rounded-full bg-white/5 flex items-center justify-center shrink-0">
-                        <ChevronUp size={12} className="rotate-180" />
+                    <div className="w-6 h-6 rounded-full bg-white/5 flex items-center justify-center shrink-0 text-hestia-blue-400">
+                        <ChevronUp size={14} className="rotate-180" />
                     </div>
-                    <span>回到最新消息</span>
+                    <span className="font-display tracking-wide">回到最新消息</span>
                 </button>
           </div>
       </div>
@@ -463,14 +481,14 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
       {/* Logs Scroll Area */}
       <div
         ref={containerRef}
-        className={`flex-1 overflow-y-auto p-4 md:p-10 z-10 custom-scrollbar scroll-smooth ${logPaddingClass}`}
+        className={`flex-1 overflow-y-auto p-4 md:p-12 z-10 custom-scrollbar scroll-smooth ${logPaddingClass}`}
         style={{
-            maskImage: 'linear-gradient(to bottom, transparent, black 10%, black 90%, transparent)',
-            WebkitMaskImage: 'linear-gradient(to bottom, transparent, black 10%, black 90%, transparent)'
+            maskImage: 'linear-gradient(to bottom, transparent, black 20px, black 95%, transparent)',
+            WebkitMaskImage: 'linear-gradient(to bottom, transparent, black 20px, black 95%, transparent)'
         }}
       >
         {filterQuery && (
-            <div className="mb-4 text-center text-[10px] text-bronze-500 font-display">
+            <div className="mb-6 text-center text-[10px] text-hestia-blue-400/70 font-display tracking-widest border-b border-hestia-blue-900/30 pb-2 mx-auto max-w-xs">
                 — 搜索结果: {filteredLogs.length} 条 —
             </div>
         )}
@@ -507,34 +525,36 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
         })}
 
         {filteredLogs.length === 0 && (
-            <div className="py-10 text-center text-bronze-400 text-xs font-display italic">
+            <div className="py-20 text-center text-slate-500 text-xs font-display italic tracking-wider opacity-60">
                 没有匹配的记录
             </div>
         )}
-        
+
         {/* Streaming Raw Data Display */}
         {isStreaming && lastRawResponse ? (
-            <div className={`p-4 my-4 border-l-2 bg-slate-900/50 backdrop-blur-sm shadow-lg text-[10px] md:text-xs whitespace-pre-wrap font-mono leading-relaxed break-all rounded-r-lg ${isHellMode ? 'border-red-500 text-red-200' : 'border-cyan-500 text-slate-300'}`}>
-                <div className="flex items-center gap-2 mb-2 text-hestia-blue-400 font-display font-bold uppercase tracking-widest border-b-2 border-hestia-blue-500/30 pb-1">
+            <div className={`p-5 my-6 border-l-2 bg-slate-900/30 backdrop-blur-sm shadow-xl text-[10px] md:text-xs whitespace-pre-wrap font-mono leading-relaxed break-all rounded-r-lg border-hestia-blue-500 text-slate-300`}>
+                <div className="flex items-center gap-2 mb-3 text-hestia-blue-400 font-display font-bold uppercase tracking-widest border-b border-hestia-blue-500/20 pb-2">
                     <Terminal size={12} className="animate-pulse" /> 数据流接入中...
                 </div>
                 {lastThinking && (
-                    <details className="mb-3 bg-emerald-950/40 border border-emerald-700/60 px-3 py-2 rounded">
-                        <summary className="cursor-pointer text-[10px] uppercase tracking-widest text-emerald-300">
+                    <details className="mb-4 bg-black/20 border border-emerald-900/40 px-4 py-3 rounded-lg open:bg-black/40 transition-all">
+                        <summary className="cursor-pointer text-[10px] uppercase tracking-widest text-emerald-400/80 hover:text-emerald-300 transition-colors">
                             AI 思考 (实时)
                         </summary>
-                        <div className="mt-2 text-[10px] text-emerald-100 whitespace-pre-wrap leading-relaxed">
+                        <div className="mt-3 text-[10px] text-emerald-100/70 whitespace-pre-wrap leading-loose font-mono">
                             {lastThinking}
                         </div>
                     </details>
                 )}
-                {lastRawResponse}
-                <span className="animate-pulse ml-1 text-hestia-blue-400">_</span>
+                <div className="pl-1 border-l border-white/5 opacity-90">
+                    {lastRawResponse}
+                    <span className="animate-pulse ml-1 text-hestia-blue-400">_</span>
+                </div>
             </div>
         ) : isStreaming && isProcessing ? (
-            <div className={`flex gap-2 items-center p-4 opacity-50 animate-pulse ${textColor}`}>
-                <Loader2 size={16} className="animate-spin" />
-                <span className="text-xs font-mono">初始化数据流...</span>
+            <div className={`flex gap-3 items-center justify-center p-8 opacity-60 animate-pulse ${textColor}`}>
+                <Loader2 size={20} className="animate-spin text-hestia-blue-400" />
+                <span className="text-xs font-mono tracking-widest text-hestia-blue-200">初始化数据流...</span>
             </div>
         ) : null}
 
@@ -546,12 +566,12 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
               <div className="w-full flex flex-col justify-end gap-3 pointer-events-auto">
                   {showCombatShortcut && (
                       <div className="flex justify-center px-4 md:px-10">
-                          <button 
+                          <button
                             type="button"
                             onClick={() => setShowCombatUI(true)}
-                            className="bg-red-600 text-hestia-blue-100 border-2 border-red-300/60 px-6 py-2 font-display text-base md:text-xl uppercase tracking-widest hover:scale-105 transition-transform flex items-center gap-2 shadow-[0_0_25px_red] animate-pulse"
+                            className="bg-red-600 text-white border-2 border-red-500/60 px-8 py-3 font-display text-base md:text-xl uppercase tracking-[0.2em] hover:scale-105 transition-transform flex items-center gap-3 shadow-[0_0_35px_rgba(220,38,38,0.6)] animate-pulse rounded-sm"
                           >
-                              <Sword size={20} /> 进入战斗面板
+                              <Sword size={24} /> 进入战斗面板
                           </button>
                       </div>
                   )}
@@ -570,25 +590,25 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                                       onClick={() => {
                                           if (setDraftInput) setDraftInput(opt);
                                       }}
-                                      className={`flex-shrink-0 snap-start text-left min-w-[140px] max-w-[220px] group transition-all transform active:scale-95 option-card`}
+                                      className={`flex-shrink-0 snap-start text-left min-w-[140px] max-w-[220px] group transition-all transform active:scale-95 bg-black/60 border border-slate-700/50 hover:border-hestia-blue-400 backdrop-blur-md rounded-lg p-3 relative overflow-hidden shadow-lg`}
                                   >
-                                      <div className={`absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity ${actionBgHighlight}`} />
+                                      <div className={`absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity bg-hestia-blue-600/20`} />
                                       <div className="flex items-center gap-2 mb-1 relative z-10">
-                                          <MousePointer2 size={14} className={`${actionIcon} shrink-0 text-guild-gold`} />
+                                          <MousePointer2 size={14} className={`shrink-0 text-hestia-blue-400 group-hover:text-white transition-colors`} />
                                           <div className="relative overflow-hidden w-full">
                                               <div className={`flex w-max items-center gap-6 ${shouldMarquee ? 'action-option-marquee' : ''}`}>
-                                                  <span className={`font-bold text-xs md:text-sm whitespace-nowrap leading-tight text-parchment-100 font-display`}>
+                                                  <span className={`font-bold text-xs md:text-sm whitespace-nowrap leading-tight text-slate-200 group-hover:text-white font-ui`}>
                                                       {opt}
                                                   </span>
                                                   {shouldMarquee && (
-                                                      <span className={`font-bold text-xs md:text-sm whitespace-nowrap leading-tight text-parchment-100/70 font-display`}>
+                                                      <span className={`font-bold text-xs md:text-sm whitespace-nowrap leading-tight text-slate-200/50 group-hover:text-white/70 font-ui`}>
                                                           {opt}
                                                       </span>
                                                   )}
                                               </div>
                                           </div>
                                       </div>
-                                      <ChevronRight size={14} className={`absolute bottom-1 right-1 opacity-50 group-hover:opacity-100 transition-all text-guild-gold`} />
+                                      <ChevronRight size={14} className={`absolute bottom-1 right-1 opacity-0 group-hover:opacity-100 transition-all text-hestia-blue-400`} />
                                   </button>
                               )})}
                               <div className="w-4 flex-shrink-0" />

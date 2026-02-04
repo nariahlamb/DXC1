@@ -155,7 +155,7 @@ export const GameInput: React.FC<GameInputProps> = ({
 
                         {/* Glow Indicator when typing */}
                         {input && !isProcessing && (
-                            <div className="absolute right-4 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-hestia-blue-400 shadow-[0_0_10px_#60a5fa] animate-pulse" />
+                            <div className="absolute right-4 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-hestia-blue-400 shadow-[0_0_12px_rgba(56,189,248,0.8)] animate-pulse" />
                         )}
                     </div>
                 </div>
@@ -166,8 +166,8 @@ export const GameInput: React.FC<GameInputProps> = ({
                     disabled={!input.trim() && !isProcessing && commandQueue.length === 0}
                     className={`w-14 h-14 flex items-center justify-center rounded-full transition-all duration-300 shadow-lg backdrop-blur-md
                         ${isProcessing
-                            ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 border border-red-500/30'
-                            : 'bg-hestia-blue-600/20 text-hestia-blue-400 hover:bg-hestia-blue-500/30 border border-hestia-blue-500/30 hover:shadow-[0_0_20px_rgba(96,165,250,0.3)] disabled:opacity-30 disabled:cursor-not-allowed'
+                            ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 border border-red-500/30 animate-pulse'
+                            : 'bg-hestia-blue-600 hover:bg-hestia-blue-500 text-white border border-hestia-blue-400/50 hover:shadow-[0_0_25px_rgba(56,189,248,0.4)] disabled:opacity-30 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:border-slate-700'
                         }
                     `}
                 >
