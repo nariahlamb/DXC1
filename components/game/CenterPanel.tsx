@@ -461,12 +461,12 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
       </div>
 
       {/* Logs Scroll Area */}
-      <div 
+      <div
         ref={containerRef}
         className={`flex-1 overflow-y-auto p-4 md:p-10 z-10 custom-scrollbar scroll-smooth ${logPaddingClass}`}
         style={{
-            maskImage: 'linear-gradient(to bottom, transparent, black 20px, black 95%, transparent)',
-            WebkitMaskImage: 'linear-gradient(to bottom, transparent, black 20px, black 95%, transparent)'
+            maskImage: 'linear-gradient(to bottom, transparent, black 10%, black 90%, transparent)',
+            WebkitMaskImage: 'linear-gradient(to bottom, transparent, black 10%, black 90%, transparent)'
         }}
       >
         {filterQuery && (

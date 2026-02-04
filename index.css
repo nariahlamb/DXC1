@@ -992,30 +992,59 @@ h1,h2,h3,h4,h5,h6 {
   }
 }
 
-/* 魔法符文装饰 */
-.magic-rune {
+
+/* Modern Narrative Styles */
+.narrative-container {
+  mask-image: linear-gradient(to bottom, transparent, black 15px, black 95%, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, black 15px, black 95%, transparent);
+}
+
+.prose-cinematic {
+  font-family: "Noto Serif SC", serif;
+  line-height: 1.8;
+  letter-spacing: 0.02em;
+}
+
+/* Floating HUD Inputs */
+.input-hud-glass {
+  background: rgba(5, 5, 8, 0.7);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 8px 32px -4px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.input-hud-glass:focus-within {
+  border-color: rgba(96, 165, 250, 0.3);
+  box-shadow:
+    0 8px 32px -4px rgba(0, 0, 0, 0.7),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 0 0 1px rgba(96, 165, 250, 0.1);
+}
+
+/* Character Dialogue Bubbles */
+.bubble-narrative {
+  background: transparent;
+  border-left: 2px solid rgba(255, 255, 255, 0.1);
+  padding-left: 1rem;
+}
+
+.bubble-dialogue {
+  background: linear-gradient(90deg, rgba(16, 42, 67, 0.4), transparent);
+  border-left: 2px solid var(--color-hestia-blue-glow);
+  border-radius: 0 8px 8px 0;
+  padding: 0.75rem 1.25rem;
   position: relative;
 }
 
-.magic-rune::before {
-  content: '◇';
-  position: absolute;
-  left: -20px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--color-hestia-blue-glow);
-  font-size: 12px;
-  opacity: 0.6;
-  animation: rune-float 3s ease-in-out infinite;
+.bubble-system {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.85em;
+  color: #94a3b8;
+  background: rgba(15, 23, 42, 0.4);
+  border: 1px dashed rgba(148, 163, 184, 0.2);
+  padding: 0.5rem 1rem;
+  border-radius: 4px;
 }
 
-@keyframes rune-float {
-  0%, 100% {
-    transform: translateY(-50%) translateX(0);
-    opacity: 0.6;
-  }
-  50% {
-    transform: translateY(-50%) translateX(4px);
-    opacity: 0.9;
-  }
-}

@@ -83,7 +83,7 @@ export const GameInput: React.FC<GameInputProps> = ({
         <div className="p-4 md:p-6 z-20 pt-8" style={{
             background: 'linear-gradient(to top, #0e1217, rgba(14,18,23,0.8) 50%, transparent)'
         }}>
-            
+
             {commandQueue.length > 0 && (
                 <div className="mb-3 animate-in slide-in-from-bottom-2 max-w-4xl mx-auto">
                     <div className="flex items-center gap-2 text-[10px] text-zinc-400 uppercase tracking-widest mb-2">
@@ -94,7 +94,7 @@ export const GameInput: React.FC<GameInputProps> = ({
                         {commandQueue.map(cmd => (
                             <div key={cmd.id} className="bg-white/5 border border-white/10 text-amber-200 text-xs px-2 py-1 flex items-center gap-2 rounded-full">
                                 <span>{cmd.text}</span>
-                                <button 
+                                <button
                                     type="button"
                                     onClick={(e) => {
                                         e.stopPropagation();
@@ -110,17 +110,17 @@ export const GameInput: React.FC<GameInputProps> = ({
                 </div>
             )}
 
-            <form onSubmit={handleSubmit} className="relative group max-w-4xl mx-auto flex items-center gap-3">
+            <form onSubmit={handleSubmit} className="relative group max-w-4xl mx-auto flex items-center gap-4">
                 {onReroll && (
                     <button
                         type="button"
                         onClick={!isProcessing ? onReroll : undefined}
                         disabled={isProcessing}
                         title="重掷"
-                        className={`w-10 h-10 flex items-center justify-center rounded-full transition-all duration-300
-                            ${isProcessing 
-                                ? 'text-zinc-600 cursor-not-allowed' 
-                                : 'text-zinc-400 hover:text-white hover:bg-white/10 active:scale-95'
+                        className={`w-12 h-12 flex items-center justify-center rounded-full transition-all duration-300 backdrop-blur-md
+                            ${isProcessing
+                                ? 'text-zinc-600 cursor-not-allowed bg-white/5'
+                                : 'text-zinc-400 hover:text-white bg-white/5 hover:bg-white/10 hover:shadow-[0_0_15px_rgba(255,255,255,0.1)] active:scale-95 border border-white/10'
                             }
                         `}
                     >
@@ -137,7 +137,12 @@ export const GameInput: React.FC<GameInputProps> = ({
                         )}
                     </div>
 
-                    <div className={`relative flex items-center bg-slate-900/80 rounded-sm px-5 py-3 transition-all duration-300 focus-within:bg-slate-800 focus-within:ring-1 focus-within:ring-cyan-500/50 border border-slate-700/50`}>
+                    <div className={`
+                        relative flex items-center
+                        input-hud-glass rounded-full px-6 py-4
+                        transition-all duration-300
+                        group-focus-within:ring-2 group-focus-within:ring-hestia-blue-500/30
+                    `}>
                         <input
                             ref={inputRef}
                             type="text"
@@ -145,26 +150,31 @@ export const GameInput: React.FC<GameInputProps> = ({
                             onChange={handleInputChange}
                             placeholder={inputPlaceholder}
                             disabled={isProcessing}
-                            className="flex-1 bg-transparent text-slate-100 text-sm outline-none placeholder:text-slate-500 disabled:cursor-not-allowed font-ui tracking-wide"
+                            className="flex-1 bg-transparent text-slate-100 text-base outline-none placeholder:text-slate-500 disabled:cursor-not-allowed font-ui tracking-wide"
                         />
+
+                        {/* Glow Indicator when typing */}
+                        {input && !isProcessing && (
+                            <div className="absolute right-4 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-hestia-blue-400 shadow-[0_0_10px_#60a5fa] animate-pulse" />
+                        )}
                     </div>
                 </div>
 
-                <button 
+                <button
                     type={isProcessing ? "button" : "submit"}
                     onClick={isProcessing ? handleStop : undefined}
                     disabled={!input.trim() && !isProcessing && commandQueue.length === 0}
-                    className={`w-10 h-10 flex items-center justify-center rounded-sm transition-all duration-300 shadow-lg
-                        ${isProcessing 
-                            ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 border border-red-500/30' 
-                            : 'bg-cyan-600/20 text-cyan-400 hover:bg-cyan-500/30 border border-cyan-500/30 disabled:opacity-30 disabled:cursor-not-allowed'
+                    className={`w-14 h-14 flex items-center justify-center rounded-full transition-all duration-300 shadow-lg backdrop-blur-md
+                        ${isProcessing
+                            ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 border border-red-500/30'
+                            : 'bg-hestia-blue-600/20 text-hestia-blue-400 hover:bg-hestia-blue-500/30 border border-hestia-blue-500/30 hover:shadow-[0_0_20px_rgba(96,165,250,0.3)] disabled:opacity-30 disabled:cursor-not-allowed'
                         }
                     `}
                 >
                     {isProcessing ? (
-                        <Square size={16} fill="currentColor" />
+                        <Square size={20} fill="currentColor" />
                     ) : (
-                        <ArrowUp size={20} />
+                        <ArrowUp size={24} strokeWidth={2.5} />
                     )}
                 </button>
             </form>

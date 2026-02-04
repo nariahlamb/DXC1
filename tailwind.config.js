@@ -84,11 +84,15 @@ export default {
           300: '#9fb3c8',
           400: '#829ab1',
           500: '#627d98', /* Base UI Grey-Blue */
-          600: '#486581', 
+          600: '#486581',
           700: '#334e68', /* Deep Panel Bg */
-          800: '#243b53', 
+          800: '#243b53',
           900: '#102a43', /* Darkest Depth */
           950: '#0a0e14'  /* Void */
+        },
+        'cinematic': {
+          mask: 'rgba(0,0,0,0.8)',
+          overlay: 'rgba(5, 5, 8, 0.6)'
         },
         'yorha': {
           100: '#e0e0d0', /* Off-white text */

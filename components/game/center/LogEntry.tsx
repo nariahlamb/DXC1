@@ -220,27 +220,24 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
     // --- 1. SYSTEM MESSAGE (系统通知) ---
     if (isSystem) {
         return (
-            <div className="group relative flex w-full justify-center my-4 animate-in fade-in duration-300">
+            <div className="group relative flex w-full justify-center my-6 animate-in fade-in duration-300">
                 <ActionMenu />
-                <div className="flex flex-col items-center">
+                <div className="flex flex-col items-center max-w-[85%]">
                     <AiActionHeader align="center" />
-                    <AiActionHeader align="center" />
-                    <div className="relative max-w-[90%] bg-zinc-900/90 border border-zinc-800 px-6 py-2 shadow-sm">
-                        <div className="absolute inset-0 bg-stripes opacity-5 pointer-events-none" />
-                        <div className="flex items-center gap-3 text-center">
-                            {content.includes('好感度') || content.includes('up') ? (
-                                <Sparkles size={14} className="text-yellow-500 shrink-0" />
-                            ) : (
-                                <Terminal size={14} className="text-green-500 shrink-0" />
-                            )}
-                            <span className={`font-mono text-xs md:text-sm text-zinc-300 ${content.includes('好感度') ? 'text-yellow-100' : ''}`}>
-                                {content}
-                            </span>
-                        </div>
+
+                    <div className="bubble-system flex items-center gap-3 shadow-lg">
+                        {content.includes('好感度') || content.includes('up') ? (
+                            <Sparkles size={14} className="text-guild-gold shrink-0 animate-pulse" />
+                        ) : (
+                            <Terminal size={14} className="text-green-500 shrink-0" />
+                        )}
+                        <span className={`font-mono text-xs md:text-sm tracking-wide ${content.includes('好感度') ? 'text-guild-gold-100' : 'text-slate-300'}`}>
+                            {content}
+                        </span>
                     </div>
+
                     <MobileActions align="center" />
                     <RepairHint align="center" />
-
                 </div>
             </div>
         );
@@ -249,7 +246,7 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
     // --- 2. NARRATOR (旁白/环境描写) ---
     if (isNarrator) {
         return (
-            <div className="group relative w-full my-4 animate-in fade-in duration-1000">
+            <div className="group relative w-full my-8 animate-in fade-in duration-1000">
                 {/* Action Menu - Hover to reveal on Desktop */}
                 <div className="absolute top-0 right-4 z-30 opacity-0 group-hover:opacity-100 transition-opacity">
                     <ActionMenu />
@@ -257,13 +254,14 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
 
                 <div className="flex flex-col items-center">
                     <AiActionHeader align="center" />
-                    
-                    <div className="relative w-full md:w-[96%] px-6 py-4 rounded-sm overflow-hidden">
-                         {/* Clean Background for Narrator */}
-                        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-blue-900/5 to-transparent pointer-events-none" />
-                        
-                        <div className="relative z-10 text-center">
-                            {renderDecoratedText(content, `font-serif text-slate-300 text-justify tracking-wide text-sm md:text-base leading-loose drop-shadow-sm`)}
+
+                    {/* Cinematic Narrative Container - No Box, Just Text */}
+                    <div className="relative w-full max-w-4xl px-4 md:px-12 py-2">
+                         {/* Subtle left accent for focus */}
+                        <div className="absolute left-0 top-0 bottom-0 w-1 bg-gradient-to-b from-transparent via-hestia-blue-900/30 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+
+                        <div className="narrative-container">
+                            {renderDecoratedText(content, `prose-cinematic text-slate-200 text-justify text-base md:text-lg drop-shadow-md`)}
                         </div>
                     </div>
 
@@ -277,22 +275,21 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
     // --- 3. PLAYER MESSAGE (玩家) ---
     if (isPlayer) {
         return (
-            <div className="group relative flex w-full justify-end my-4 pl-10 animate-in slide-in-from-right-4 fade-in duration-300">
+            <div className="group relative flex w-full justify-end my-6 pl-10 animate-in slide-in-from-right-4 fade-in duration-300">
                 <ActionMenu />
 
                 <div className="flex items-end gap-4 max-w-full">
                     <div className="flex flex-col items-end">
-                    <div className="bg-slate-800 text-slate-100 px-5 py-3 rounded-2xl rounded-tr-none shadow-lg min-w-[60px] group-hover:bg-slate-700 transition-colors relative overflow-hidden tech-clip-r">
-                        <div className="absolute inset-0 bg-white/5 opacity-0 group-hover:opacity-100 transition-opacity" />
-                        {renderDecoratedText(content, `font-ui tracking-wide ${textSizeClass} relative z-10`)}
+                        <div className="bubble-dialogue bg-gradient-to-l from-hestia-blue-900/40 to-transparent border-r-2 border-l-0 border-hestia-blue-500 rounded-l-lg rounded-r-none text-right">
+                            <div className="text-[10px] text-hestia-blue-300 font-bold uppercase tracking-widest mb-1 opacity-70">YOU</div>
+                            {renderDecoratedText(content, `font-ui tracking-wide text-slate-100 ${textSizeClass}`)}
+                        </div>
+                        <MobileActions align="right" />
+                        <RepairHint align="right" />
                     </div>
-                    <MobileActions align="right" />
-                    <RepairHint align="right" />
-                </div>
-                    
-                    <div className="w-12 h-12 md:w-14 md:h-14 shrink-0 rounded-full border-2 border-bronze-400/30 overflow-hidden bg-iron-900 shadow-xl relative group-hover:scale-105 transition-transform duration-300">
-                         <div className="absolute inset-0 border border-white/10 rounded-full z-10" />
-                        <img src={playerStats.头像 || "https://picsum.photos/200"} alt="You" className="w-full h-full object-cover" />
+
+                    <div className="w-10 h-10 md:w-12 md:h-12 shrink-0 rounded-full border border-hestia-blue-500/30 overflow-hidden shadow-[0_0_15px_rgba(59,130,246,0.2)]">
+                        <img src={playerStats.头像 || "https://picsum.photos/200"} alt="You" className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity" />
                     </div>
                 </div>
             </div>
@@ -310,39 +307,38 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
             <div className="absolute right-0 top-0">
                  <ActionMenu />
             </div>
-            
-            <div className="flex items-start gap-4 max-w-full">
-                {/* NPC Avatar with "Broken Frame" look */}
+
+            <div className="flex items-start gap-5 max-w-full">
+                {/* Cinematic Avatar - Larger, Floating */}
                 <div className="flex flex-col items-center gap-1 mt-1">
-                    <div className={`w-12 h-12 md:w-14 md:h-14 shrink-0 border border-bronze-500/40 overflow-hidden shadow-[0_5px_15px_rgba(0,0,0,0.5)] bg-iron-900 relative z-10 rounded-sm transform -rotate-2 group-hover:rotate-0 transition-transform duration-300 ease-out
+                    <div className={`w-14 h-14 md:w-16 md:h-16 shrink-0 rounded-lg overflow-hidden shadow-2xl relative z-10 transform transition-transform duration-500 group-hover:scale-105 group-hover:-rotate-1 border border-white/10
                         ${!avatarUrl ? bgColor : ''}
                     `}>
                         {avatarUrl ? (
                             <img src={avatarUrl} alt={senderName} className="w-full h-full object-cover" />
                         ) : (
-                            <div className="w-full h-full flex items-center justify-center text-hestia-blue-100 font-display font-bold text-xl">
+                            <div className="w-full h-full flex items-center justify-center text-hestia-blue-100 font-display font-bold text-xl bg-slate-800">
                                 {initial}
                             </div>
                         )}
                          {/* Gloss Overlay */}
-                         <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/5 to-white/20 pointer-events-none" />
+                         <div className="absolute inset-0 bg-gradient-to-br from-white/10 to-transparent pointer-events-none" />
                     </div>
                 </div>
 
                 <div className="flex flex-col items-start relative max-w-[85%]">
                     <AiActionHeader align="left" />
-                    
-                    {/* Name Tag */}
-                    <div className="bg-slate-900 border-l-2 border-cyan-500 text-slate-400 px-3 py-0.5 text-[10px] md:text-xs font-bold uppercase tracking-widest mb-1 shadow-sm font-mono self-start">
-                        {senderName}
+
+                    <div className="bubble-dialogue shadow-[0_4px_20px_-4px_rgba(0,0,0,0.5)] backdrop-blur-sm">
+                         {/* Name Tag - Integrated */}
+                        <div className="text-[10px] text-hestia-blue-300 font-bold uppercase tracking-widest mb-1 flex items-center gap-2">
+                             {senderName}
+                             <div className="h-px w-8 bg-hestia-blue-500/30"></div>
+                        </div>
+
+                        {renderDecoratedText(content, `font-ui text-slate-100 ${textSizeClass}`)}
                     </div>
 
-                    {/* Dialog Box */}
-                    <div className="astral-glass text-slate-200 px-5 py-4 shadow-lg relative min-w-[120px] tech-clip-l backdrop-blur-sm">
-                         <div className="absolute top-0 left-0 w-0.5 h-full bg-cyan-500/30" />
-                        {renderDecoratedText(content, `font-ui ${textSizeClass}`)}
-                    </div>
-                    
                     <MobileActions align="left" />
                     <RepairHint align="left" />
                 </div>
