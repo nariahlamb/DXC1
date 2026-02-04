@@ -119,19 +119,24 @@ export const Home: React.FC<HomeProps> = ({ onStart, onNewGame }) => {
       {/* 1. Background Layer */}
       <MagicCircleBackground />
 
-      {/* 2. Main Content Layer - Centered Single Column */}
-      <div className={`relative z-10 w-full h-full min-h-[100dvh] flex flex-col items-center justify-center p-6 transition-all duration-1000 ${loaded ? 'scale-100 opacity-100' : 'scale-95 opacity-0'}`}>
+      {/* 2. Main Content Layer */}
+      <div className={`relative z-10 w-full h-full min-h-[100dvh] flex flex-col items-center p-6 transition-all duration-1000 ${loaded ? 'scale-100 opacity-100' : 'scale-95 opacity-0'}`}>
         
-        {/* Title Section */}
-        <GameTitle />
+        {/* Title Section - Elevated */}
+        <div className="flex-1 flex flex-col justify-center items-center -mt-20">
+             <GameTitle />
+        </div>
 
-        {/* Menu Section */}
-        <div className="w-full max-w-sm">
-            <MainMenu 
-                onNewGame={onNewGame}
-                onLoadGame={handleQuickContinue}
-                onOpenSettings={() => setIsSettingsOpen(true)}
-            />
+        {/* Menu Section - Bottom Anchored */}
+        <div className="w-full max-w-sm mb-12 md:mb-20">
+            <div className="backdrop-blur-sm bg-black/40 border-t border-b border-white/10 py-6 px-8 rounded-2xl relative overflow-hidden group">
+                <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/5 to-transparent translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-1000 pointer-events-none"/>
+                <MainMenu 
+                    onNewGame={onNewGame}
+                    onLoadGame={handleQuickContinue}
+                    onOpenSettings={() => setIsSettingsOpen(true)}
+                />
+            </div>
         </div>
       </div>
       
