@@ -1,13 +1,11 @@
-﻿
 import React, { useEffect, useState, useRef } from 'react';
-import { Sword, Zap } from 'lucide-react';
 import { GameState, SaveSlot } from '../types';
 import { SettingsModal } from './game/modals/SettingsModal';
 import { createNewGameState } from '../utils/dataMapper';
 import { useAppSettings } from '../hooks/useAppSettings';
 
 // Decoupled Components
-import { HeroBackground } from './home/HeroBackground';
+import { MagicCircleBackground } from './home/MagicCircleBackground';
 import { GameTitle } from './home/GameTitle';
 import { MainMenu } from './home/MainMenu';
 
@@ -18,8 +16,6 @@ interface HomeProps {
 
 export const Home: React.FC<HomeProps> = ({ onStart, onNewGame }) => {
   const [loaded, setLoaded] = useState(false);
-  const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
-  const containerRef = useRef<HTMLDivElement>(null);
   
   // Decoupled Settings Logic
   const { settings, saveSettings } = useAppSettings();
@@ -32,15 +28,6 @@ export const Home: React.FC<HomeProps> = ({ onStart, onNewGame }) => {
       const timer = setTimeout(() => setLoaded(true), 100);
       return () => clearTimeout(timer);
   }, []);
-
-  const handleMouseMove = (e: React.MouseEvent) => {
-      if (containerRef.current) {
-          const { clientWidth, clientHeight } = containerRef.current;
-          const x = (e.clientX / clientWidth) - 0.5;
-          const y = (e.clientY / clientHeight) - 0.5;
-          setMousePos({ x, y });
-      }
-  };
 
   const loadSaveSlots = () => {
     const manual: SaveSlot[] = [];
@@ -126,50 +113,25 @@ export const Home: React.FC<HomeProps> = ({ onStart, onNewGame }) => {
     onStart(latest.data as GameState);
   };
 
-  // Foreground transform for the content layer
-  const fgStyle = {
-      transform: `translate(${mousePos.x * 15}px, ${mousePos.y * 15}px)`
-  };
-
   return (
-    <div 
-        ref={containerRef}
-        onMouseMove={handleMouseMove}
-        className="relative w-full min-h-[100dvh] overflow-hidden bg-black text-white font-sans selection:bg-blue-600 selection:text-white"
-    >
+    <div className="relative w-full min-h-[100dvh] overflow-hidden bg-dungeon-black text-white font-sans selection:bg-hestia-blue-600 selection:text-white">
       
-      {/* 1. Decoupled Background Component */}
-      <HeroBackground 
-          backgroundImage={settings.backgroundImage}
-          mousePos={mousePos}
-      />
+      {/* 1. Background Layer */}
+      <MagicCircleBackground />
 
-      {/* 2. Main Content Layer */}
-      <div 
-        className={`relative z-10 w-full h-full flex flex-col md:flex-row items-center md:items-end justify-center md:justify-start p-8 md:p-20 transition-all duration-1000 ${loaded ? 'scale-100 opacity-100' : 'scale-95 opacity-0'}`}
-        style={fgStyle}
-      >
+      {/* 2. Main Content Layer - Centered Single Column */}
+      <div className={`relative z-10 w-full h-full min-h-[100dvh] flex flex-col items-center justify-center p-6 transition-all duration-1000 ${loaded ? 'scale-100 opacity-100' : 'scale-95 opacity-0'}`}>
+        
         {/* Title Section */}
         <GameTitle />
 
         {/* Menu Section */}
-        <MainMenu 
-            onNewGame={onNewGame}
-            onLoadGame={handleQuickContinue}
-            onOpenSettings={() => setIsSettingsOpen(true)}
-        />
-
-        {/* Decorative Floating Elements (Specific to Home layout) */}
-        <div className="absolute top-10 right-10 z-10 hidden md:block opacity-30 animate-pulse delay-1000 pointer-events-none">
-            <Sword size={150} className="text-white transform rotate-45" strokeWidth={1} />
-        </div>
-        
-        <div className="absolute bottom-4 left-8 text-left z-20 animate-in fade-in duration-1000 delay-1000 pointer-events-none">
-             <div className="flex items-center gap-2 text-blue-500 font-display text-xl animate-pulse">
-                <Zap size={20} className="fill-current"/>
-                <span>STATUS: NORMAL</span>
-             </div>
-             <p className="text-zinc-600 text-xs font-mono mt-1">ACCESSING PANTHEON ARCHIVES...</p>
+        <div className="w-full max-w-sm">
+            <MainMenu 
+                onNewGame={onNewGame}
+                onLoadGame={handleQuickContinue}
+                onOpenSettings={() => setIsSettingsOpen(true)}
+            />
         </div>
       </div>
       
@@ -184,39 +146,54 @@ export const Home: React.FC<HomeProps> = ({ onStart, onNewGame }) => {
           onLoadGame={handleLoadGame}
           onUpdateAvatar={() => {}}
           onExitGame={() => setIsSettingsOpen(false)}
-          gameState={createNewGameState("Preview", "Male", "Human")} // Mock state for preview
+          gameState={createNewGameState("Preview", "Male", "Human")}
           onUpdateGameState={(newState) => onStart(newState)}
       />
 
+      {/* Load Game Modal (Inline) - Refined Style */}
       {isLoadModalOpen && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-6">
-          <div className="w-full max-w-2xl panel-metal border border-bronze-500/60 shadow-2xl">
-            <div className="flex items-center justify-between bg-iron-900/80 text-hestia-blue-100 px-6 py-4 border-b border-bronze-800/40">
-              <div className="text-lg font-display uppercase tracking-widest">选择存档</div>
-              <button onClick={() => setIsLoadModalOpen(false)} className="text-dungeon-300 hover:text-hestia-blue-100">关闭</button>
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-6 animate-in fade-in duration-300">
+          <div className="w-full max-w-3xl glass-elite border border-white/10 shadow-2xl rounded-lg overflow-hidden flex flex-col max-h-[90vh]">
+            
+            {/* Header */}
+            <div className="flex items-center justify-between bg-white/5 px-6 py-4 border-b border-white/10">
+              <div className="text-xl font-display uppercase tracking-widest text-guild-gold drop-shadow-md">Select Save File</div>
+              <button onClick={() => setIsLoadModalOpen(false)} className="text-zinc-400 hover:text-white transition-colors">Close</button>
             </div>
-            <div className="p-6 space-y-6 text-hestia-blue-100">
+            
+            {/* Content */}
+            <div className="p-6 overflow-y-auto custom-scrollbar space-y-8">
+              {/* Auto Saves */}
               <div>
-                <div className="text-xs font-bold uppercase text-dungeon-300 border-b border-bronze-800/40 pb-2 mb-3">自动存档</div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="text-xs font-bold uppercase text-hestia-blue-400 border-b border-white/10 pb-2 mb-4 tracking-wider flex items-center gap-2">
+                    <div className="w-1 h-1 rounded-full bg-hestia-blue-400 animate-pulse" />
+                    Auto Records
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   {autoSlots.length > 0 ? autoSlots.map(slot => (
                     <button
                       key={slot.id}
                       onClick={() => handleLoadGame(slot.id)}
-                      className="bg-iron-900/80 border border-iron-800 hover:border-bronze-400/60 p-3 text-left"
+                      className="group relative bg-white/5 border border-white/10 p-4 text-left hover:bg-white/10 hover:border-hestia-blue-400/50 transition-all duration-300 rounded-sm"
                     >
-                      <div className="text-xs font-bold text-hestia-blue-100">AUTO #{String(slot.id).replace('auto_', '')}</div>
-                      <div className="text-[10px] text-dungeon-400">{new Date(slot.timestamp).toLocaleString()}</div>
-                      <div className="text-[11px] text-dungeon-200 mt-1 truncate">{slot.summary || '无摘要'}</div>
+                      <div className="absolute top-0 left-0 w-[2px] h-full bg-hestia-blue-400/0 group-hover:bg-hestia-blue-400 transition-colors" />
+                      <div className="text-xs font-bold text-hestia-blue-100 mb-1 group-hover:text-white transition-colors">AUTO #{String(slot.id).replace('auto_', '')}</div>
+                      <div className="text-[10px] text-zinc-500 mb-2 font-mono">{new Date(slot.timestamp).toLocaleString()}</div>
+                      <div className="text-xs text-zinc-300 truncate font-serif italic">{slot.summary || '无摘要'}</div>
                     </button>
                   )) : (
-                    <div className="text-xs text-dungeon-500 italic">暂无自动存档</div>
+                    <div className="text-xs text-zinc-600 italic py-4">No Auto Records Found</div>
                   )}
                 </div>
               </div>
+
+              {/* Manual Saves */}
               <div>
-                <div className="text-xs font-bold uppercase text-dungeon-300 border-b border-bronze-800/40 pb-2 mb-3">手动存档</div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="text-xs font-bold uppercase text-guild-gold border-b border-white/10 pb-2 mb-4 tracking-wider flex items-center gap-2">
+                    <div className="w-1 h-1 rounded-full bg-guild-gold animate-pulse" />
+                    Manual Records
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   {[1, 2, 3].map(id => {
                     const slot = saveSlots.find(s => s.id === id);
                     return (
@@ -224,16 +201,21 @@ export const Home: React.FC<HomeProps> = ({ onStart, onNewGame }) => {
                         key={id}
                         disabled={!slot}
                         onClick={() => slot && handleLoadGame(id)}
-                        className={`border p-3 text-left ${slot ? 'bg-iron-900/80 border-iron-800 hover:border-bronze-400/60' : 'bg-iron-900/40 border-iron-900 text-dungeon-500 cursor-not-allowed'}`}
+                        className={`group relative border p-4 text-left transition-all duration-300 rounded-sm
+                            ${slot 
+                                ? 'bg-white/5 border-white/10 hover:bg-white/10 hover:border-guild-gold/50 cursor-pointer' 
+                                : 'bg-transparent border-white/5 text-zinc-700 cursor-not-allowed opacity-50'
+                            }`}
                       >
-                        <div className="text-xs font-bold text-hestia-blue-100">SLOT {id}</div>
+                        {slot && <div className="absolute top-0 left-0 w-[2px] h-full bg-guild-gold/0 group-hover:bg-guild-gold transition-colors" />}
+                        <div className={`text-xs font-bold mb-1 transition-colors ${slot ? 'text-guild-gold/80 group-hover:text-guild-gold' : 'text-zinc-600'}`}>SLOT {id}</div>
                         {slot ? (
                           <>
-                            <div className="text-[10px] text-dungeon-400">{new Date(slot.timestamp).toLocaleString()}</div>
-                            <div className="text-[11px] text-dungeon-200 mt-1 truncate">{slot.summary || '无摘要'}</div>
+                            <div className="text-[10px] text-zinc-500 mb-2 font-mono">{new Date(slot.timestamp).toLocaleString()}</div>
+                            <div className="text-xs text-zinc-300 truncate font-serif italic">{slot.summary || '无摘要'}</div>
                           </>
                         ) : (
-                          <div className="text-[10px] italic">空存档</div>
+                          <div className="text-[10px] italic">Empty Slot</div>
                         )}
                       </button>
                     );
@@ -247,4 +229,3 @@ export const Home: React.FC<HomeProps> = ({ onStart, onNewGame }) => {
     </div>
   );
 };
-

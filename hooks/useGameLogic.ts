@@ -291,7 +291,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             }
             return ensureDerivedStats(migrateNpcActionsToTracking(initialState));
         }
-        return ensureDerivedStats(migrateNpcActionsToTracking(createNewGameState("Adventurer", "Male", "Human")));
+        return ensureDerivedStats(migrateNpcActionsToTracking(createNewGameState("Adventurer", "男", "Human")));
     });
 
     const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);

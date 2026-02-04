@@ -5,10 +5,10 @@ import { computeMaxCarry } from './characterMath';
 import { normalizePhoneState, normalizeWorldState } from './normalizers';
 
 export const createNewGameState = (
-    name: string, 
-    gender: string, 
-    race: string, 
-    age: number = 14, 
+    name: string,
+    gender: string,
+    race: string,
+    age: number = 14,
     birthday: string = "01-01",
     appearance: string = "",
     background: string = "",
@@ -455,7 +455,7 @@ export const createNewGameState = (
         角色: {
             姓名: name,
             种族: displayRace,
-            性别: gender === 'Male' ? '男性' : '女性',
+            性别: gender === '男' ? '男性' : '女性',
             年龄: age,
             生日: birthday,
             称号: "新人",

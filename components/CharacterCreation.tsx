@@ -13,7 +13,7 @@ interface CharacterCreationProps {
 
 export const CharacterCreation: React.FC<CharacterCreationProps> = ({ onComplete, onBack }) => {
   const [name, setName] = useState('');
-  const [gender, setGender] = useState<'Male' | 'Female'>('Male');
+  const [gender, setGender] = useState<'男' | '女'>('男');
   const [race, setRace] = useState('Human');
   const [age, setAge] = useState(14);
   const [birthMonth, setBirthMonth] = useState('01');
@@ -145,7 +145,7 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({ onComplete
                                 <Dna size={14} /> 性别
                             </label>
                             <div className="flex gap-2">
-                                {['Male', 'Female'].map(g => (
+                            {['男', '女'].map(g => (
                                     <button
                                         key={g}
                                         type="button"
@@ -154,7 +154,7 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({ onComplete
                                             ${gender === g ? theme.btnActive : 'bg-transparent border-zinc-600 text-zinc-500 hover:border-white hover:text-white'}
                                         `}
                                     >
-                                        <span className="block transform skew-x-[10deg]">{g === 'Male' ? '男性' : '女性'}</span>
+                                        <span className="block transform skew-x-[10deg]">{g === '男' ? '男性' : '女性'}</span>
                                     </button>
                                 ))}
                             </div>

@@ -14,10 +14,10 @@ export const HeroBackground: React.FC<HeroBackgroundProps> = ({ backgroundImage,
     return () => clearTimeout(timer);
   }, []);
 
-  // Parallax calculations
-  const bgTransform = `translate(${mousePos.x * -20}px, ${mousePos.y * -20}px) scale(1.1)`;
-  const shapeTransform1 = `translateX(${mousePos.x * 10}px) skewX(-25deg)`;
-  const shapeTransform2 = `translate(${mousePos.x * -10}px, ${mousePos.y * -10}px) skewY(15deg)`;
+  // Parallax calculations (low motion)
+  const bgTransform = `translate(${mousePos.x * -8}px, ${mousePos.y * -8}px) scale(1.04)`;
+  const shapeTransform1 = `translateX(${mousePos.x * 6}px) skewX(-18deg)`;
+  const shapeTransform2 = `translate(${mousePos.x * -6}px, ${mousePos.y * -6}px) skewY(10deg)`;
 
   return (
     <div className={`absolute inset-0 transition-opacity duration-1000 ${loaded ? 'opacity-100' : 'opacity-0'} overflow-hidden`}>

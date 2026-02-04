@@ -7,26 +7,28 @@ export default {
   theme: {
     extend: {
       colors: {
-        'dungeon-black': '#0a0a0f',
+        'dungeon-black': '#050508', // Darker, deeper black
         'hestia-blue': {
-          50: '#e0f2fe',
-          100: '#bae6fd',
+          50: '#f0f9ff',
+          100: '#e0f2fe',
           400: '#38bdf8',
-          500: '#00BFFF', // Pale Blue / Deep Sky Blue
+          500: '#0ea5e9',
           600: '#0284c7',
           900: '#0c4a6e',
-          glow: '#00BFFF',
+          glow: '#38bdf8', // Lighter glow for moonlight effect
         },
         'guild-gold': {
-          50: '#fbf8f0',
-          100: '#f5eeda',
-          300: '#dcc9a8',
-          400: '#c5a059',
-          500: '#C5A059', // Dark Gold
-          600: '#a37f36',
-          DEFAULT: '#C5A059',
+          50: '#fffbeb',
+          100: '#fef3c7',
+          300: '#fcd34d',
+          400: '#fbbf24',
+          500: '#f59e0b',
+          600: '#d97706',
+          DEFAULT: '#fbbf24',
         },
-        'hud-black': 'rgba(0, 0, 0, 0.6)',
+        'runic-gold': '#ffd700', // Bright gold for runes
+        'moonlight': '#e0f2fe', // Pale blue for moonlight
+        'hud-black': 'rgba(5, 5, 8, 0.85)',
         'dungeon-grey': {
           300: '#71717a',
           500: '#52525b',
@@ -116,6 +118,22 @@ export default {
         'halftone-blue': "radial-gradient(rgba(37, 99, 235, 0.3) 1px, transparent 1px)",
         'noise': "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.05'/%3E%3C/svg%3E\")",
         'location-banner': "linear-gradient(to right, transparent, rgba(0,0,0,0.8) 20%, rgba(0,0,0,0.8) 80%, transparent)",
+      },
+      animation: {
+        'spin-slow': 'spin 20s linear infinite',
+        'spin-reverse-slow': 'spin-reverse 25s linear infinite',
+        'pulse-slow': 'pulse 4s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+        'float': 'float 6s ease-in-out infinite',
+      },
+      keyframes: {
+        'spin-reverse': {
+          '0%': { transform: 'rotate(0deg)' },
+          '100%': { transform: 'rotate(-360deg)' },
+        },
+        float: {
+          '0%, 100%': { transform: 'translateY(0)' },
+          '50%': { transform: 'translateY(-20px)' },
+        }
       }
     },
   },

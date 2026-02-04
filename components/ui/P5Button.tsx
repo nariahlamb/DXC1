@@ -15,20 +15,24 @@ export const P5Button: React.FC<P5ButtonProps> = ({
   animate = false,
   ...props
 }) => {
-  // 基础样式 - 增强毛玻璃效果
-  const baseStyles = "group relative px-10 py-4 font-display uppercase tracking-[0.15em] text-2xl transform transition-all duration-300 ease-out clip-trapezoid hover:-translate-y-2 hover:scale-105 active:scale-95 overflow-hidden backdrop-blur-md";
+  // Crystal/Runic Style Base - Rectangular, Glassy, Refined
+  const baseStyles = "group relative w-full px-8 py-4 font-display uppercase tracking-[0.15em] text-lg md:text-xl transition-all duration-300 ease-out overflow-hidden border backdrop-blur-md flex items-center justify-center gap-3 shadow-lg";
 
   const variants = {
-    // 金色变体 - 主要行动按钮
-    gold: "glass-button-gold text-white font-bold",
-    // 蓝色变体 - 保留但改为毛玻璃
-    blue: "glass-button text-white",
-    // 黑色变体 - 次要按钮
-    black: "glass-panel text-white border-2 border-zinc-700 hover:border-zinc-500",
-    // 白色变体 - 特殊按钮
-    white: "bg-slate-100/90 text-black hover:bg-white border-2 border-zinc-800 backdrop-blur-sm",
-    // 红色变体 - 保留兼容性
-    red: "bg-red-600/80 text-white hover:bg-red-500 backdrop-blur-sm border-2 border-red-400"
+    // Gold - Primary Action (Start Game)
+    gold: "bg-guild-gold/10 border-guild-gold/40 text-guild-gold hover:bg-guild-gold/20 hover:border-guild-gold/80 hover:text-white hover:shadow-[0_0_20px_rgba(251,191,36,0.3)]",
+    
+    // Blue - Secondary (Settings)
+    blue: "bg-hestia-blue-900/20 border-hestia-blue-500/30 text-hestia-blue-100 hover:bg-hestia-blue-600/30 hover:border-hestia-blue-400 hover:text-white hover:shadow-[0_0_20px_rgba(56,189,248,0.3)]",
+    
+    // Black - Continue
+    black: "bg-black/40 border-zinc-700/50 text-zinc-300 hover:bg-zinc-800/60 hover:border-zinc-500 hover:text-white hover:shadow-[0_0_15px_rgba(255,255,255,0.1)]",
+    
+    // White - Special
+    white: "bg-white/5 border-white/20 text-zinc-200 hover:bg-white/10 hover:border-white/50 hover:text-white",
+    
+    // Red - Danger/Back
+    red: "bg-red-950/30 border-red-800/50 text-red-200 hover:bg-red-900/50 hover:border-red-500 hover:text-white hover:shadow-[0_0_20px_rgba(239,68,68,0.3)]"
   };
 
   return (
@@ -36,17 +40,23 @@ export const P5Button: React.FC<P5ButtonProps> = ({
       className={`${baseStyles} ${variants[variant]} ${className}`}
       {...props}
     >
-      {/* 背景装饰纹理 */}
-      <div className="absolute inset-0 bg-halftone-blue opacity-5 group-hover:opacity-10 transition-opacity" />
+      {/* 1. Subtle Background Noise/Texture */}
+      <div className="absolute inset-0 bg-noise opacity-10 pointer-events-none" />
 
-      {/* 斜切高光扫描效果 */}
-      <div className="absolute top-0 -left-full w-full h-full bg-gradient-to-r from-transparent via-white/20 to-transparent transform -skew-x-12 group-hover:left-full transition-all duration-700 ease-in-out" />
+      {/* 2. Hover Scanline Effect */}
+      <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent -translate-x-full group-hover:animate-[shimmer_1.5s_infinite] pointer-events-none" />
 
-      {/* 按钮内容 */}
-      <div className="relative z-10 flex items-center justify-center gap-3 transform -skew-x-6 group-hover:skew-x-0 transition-transform">
-        {icon && <span className="text-2xl group-hover:rotate-12 transition-transform duration-300">{icon}</span>}
-        <span className="drop-shadow-md">{label}</span>
-      </div>
+      {/* 3. Corner Accents (Runic Markers) */}
+      <div className="absolute top-0 left-0 w-2 h-2 border-t border-l border-current opacity-50 group-hover:opacity-100 transition-opacity" />
+      <div className="absolute top-0 right-0 w-2 h-2 border-t border-r border-current opacity-50 group-hover:opacity-100 transition-opacity" />
+      <div className="absolute bottom-0 left-0 w-2 h-2 border-b border-l border-current opacity-50 group-hover:opacity-100 transition-opacity" />
+      <div className="absolute bottom-0 right-0 w-2 h-2 border-b border-r border-current opacity-50 group-hover:opacity-100 transition-opacity" />
+
+      {/* 4. Content */}
+      <span className="relative z-10 group-hover:scale-110 transition-transform duration-300 ease-out opacity-80 group-hover:opacity-100">
+        {icon}
+      </span>
+      <span className="relative z-10 text-shadow-sm font-bold">{label}</span>
     </button>
   );
 };
