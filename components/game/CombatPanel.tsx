@@ -71,6 +71,8 @@ export const CombatPanel: React.FC<CombatPanelProps> = ({
         enemies={enemies}
         selectedId={selectedEnemyId}
         onSelectEnemy={setSelectedEnemyId}
+        mapVisuals={combatState.视觉}
+        battleMap={combatState.地图}
       />
 
       {/* Bottom: Controls & Player Status */}

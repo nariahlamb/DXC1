@@ -16,10 +16,52 @@ export interface Enemy {
   最大精神力?: number; // 旧字段兼容
 }
 
+// BattleMap entity (战斗地图单元)
+export interface BattleMapRow {
+  UNIT_ID: string; // Unique identifier
+  名称: string;
+  类型: '玩家' | '敌人' | '友方' | '障碍物' | '地形' | '其他';
+  位置: {
+    x: number; // Grid coordinate (1格 = 5尺)
+    y: number;
+  };
+  状态?: '正常' | '倒地' | '死亡' | '隐身' | '其他';
+  生命值?: {
+    当前: number;
+    最大: number;
+  };
+  图标?: string;
+  描述?: string;
+}
+
+// Map visuals (战斗视觉信息)
+export interface MapVisuals {
+  地图尺寸: {
+    宽度: number; // in grid units
+    高度: number;
+  };
+  地形描述?: string;
+  特殊区域?: Array<{
+    名称: string;
+    位置: {
+      x: number;
+      y: number;
+    };
+    范围?: number;
+    效果?: string;
+  }>;
+  光照?: '明亮' | '昏暗' | '黑暗' | '其他';
+  天气?: string;
+}
+
 export interface CombatState {
   是否战斗中: boolean;
   // 当前回合 removed
   敌方: Enemy[] | null;
   战斗记录: string[];
   上一次行动?: string;
+
+  // TavernDB extensions
+  地图?: BattleMapRow[]; // Battle map entities
+  视觉?: MapVisuals; // Map visual information
 }

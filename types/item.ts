@@ -90,3 +90,14 @@ export interface InventoryItem {
     备注?: string;
   };
 }
+
+// === TavernDB-Aligned Extensions ===
+// Additional fields to align with TavernDB ITEM_Inventory structure
+
+export interface InventoryItemTavernDB extends InventoryItem {
+  // TavernDB specific fields (all optional for backward compatibility)
+  所属人?: string; // Owner name (empty = public/player)
+  伤害?: string; // Weapon damage (e.g., "1d8+3")
+  特性?: string; // Item properties (e.g., "轻型, 灵巧")
+  价值单位?: string; // Value unit (e.g., "gp", "sp", "cp")
+}

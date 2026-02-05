@@ -80,9 +80,7 @@ export const GameInput: React.FC<GameInputProps> = ({
             : "你打算做什么？";
 
     return (
-        <div className="p-4 md:p-6 z-20 pt-8" style={{
-            background: 'linear-gradient(to top, #0e1217, rgba(14,18,23,0.8) 50%, transparent)'
-        }}>
+        <div className="p-4 md:p-6 z-20 pt-8 backdrop-blur-md bg-black/30">
 
             {commandQueue.length > 0 && (
                 <div className="mb-3 animate-in slide-in-from-bottom-2 max-w-4xl mx-auto">
@@ -155,7 +153,7 @@ export const GameInput: React.FC<GameInputProps> = ({
 
                         {/* Glow Indicator when typing */}
                         {input && !isProcessing && (
-                            <div className="absolute right-4 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-hestia-blue-400 shadow-[0_0_12px_rgba(56,189,248,0.8)] animate-pulse" />
+                            <div className="absolute right-4 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-cyan-400/70 shadow-[0_0_8px_rgba(56,189,248,0.4)] animate-pulse" />
                         )}
                     </div>
                 </div>
@@ -167,7 +165,7 @@ export const GameInput: React.FC<GameInputProps> = ({
                     className={`w-14 h-14 flex items-center justify-center rounded-full transition-all duration-300 shadow-lg backdrop-blur-md
                         ${isProcessing
                             ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 border border-red-500/30 animate-pulse'
-                            : 'bg-hestia-blue-600 hover:bg-hestia-blue-500 text-white border border-hestia-blue-400/50 hover:shadow-[0_0_25px_rgba(56,189,248,0.4)] disabled:opacity-30 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:border-slate-700'
+                            : 'bg-gradient-to-br from-cyan-500 to-blue-600 hover:brightness-110 text-white border border-white/10 hover:shadow-[0_0_15px_rgba(56,189,248,0.2)] disabled:opacity-30 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:border-slate-700'
                         }
                     `}
                 >

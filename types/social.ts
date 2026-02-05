@@ -78,6 +78,19 @@ export interface Confidant {
   背包?: InventoryItem[]; 
 }
 
+// === TavernDB-Aligned Extensions ===
+// Additional fields to align with TavernDB NPC_Registry structure
+
+export interface NPCTavernDB extends Confidant {
+  // TavernDB specific fields (all optional for backward compatibility)
+  当前状态?: '在场' | '离场' | '死亡' | '失踪'; // NPC current status
+  所在位置?: string; // Current location (scene name)
+  与主角关系?: string; // Relationship with player
+  职业身份?: string; // Occupation/identity
+  种族性别年龄?: string; // Combined basic info
+  关键经历?: string; // Key experiences
+}
+
 export interface PhoneMessage {
   id: string;
   发送者: string;

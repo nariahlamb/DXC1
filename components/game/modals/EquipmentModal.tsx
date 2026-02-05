@@ -80,14 +80,14 @@ export const EquipmentModal: React.FC<EquipmentModalProps> = ({
                             onClick={() => setActiveSlot(slot.key)}
                             className={clsx(
                                 "w-full flex items-center gap-3 p-3 text-left transition-all border",
-                                isActive 
-                                    ? "border-blue-500/50 bg-blue-900/20 text-blue-100" 
+                                isActive
+                                    ? "border-hestia-blue-500/50 bg-hestia-blue-900/20 text-hestia-blue-100"
                                     : "border-transparent hover:bg-white/5 text-zinc-400"
                             )}
                         >
                             <div className={clsx(
                                 "w-8 h-8 flex items-center justify-center rounded-sm border",
-                                isActive ? "border-blue-500 text-blue-400" : "border-zinc-700 text-zinc-600"
+                                isActive ? "border-hestia-blue-500 text-hestia-blue-400" : "border-zinc-700 text-zinc-600"
                             )}>
                                 {slot.icon}
                             </div>
@@ -97,7 +97,7 @@ export const EquipmentModal: React.FC<EquipmentModalProps> = ({
                                     {itemName || 'Empty'}
                                 </div>
                             </div>
-                            {isActive && <ChevronRight size={14} className="text-blue-400" />}
+                            {isActive && <ChevronRight size={14} className="text-hestia-blue-400" />}
                         </button>
                     );
                 })}
@@ -131,25 +131,25 @@ export const EquipmentModal: React.FC<EquipmentModalProps> = ({
 
                 {/* Main Item Card */}
                 <div className="bg-[#0f0f14] border border-white/10 p-6 shadow-xl relative overflow-hidden group">
-                    <div className="absolute top-0 right-0 w-32 h-32 bg-blue-500/5 rounded-full blur-3xl" />
-                    
+                    <div className="absolute top-0 right-0 w-32 h-32 bg-hestia-blue-500/5 rounded-full blur-3xl" />
+
                     <div className="flex items-start gap-5 relative z-10">
                         <div className="w-20 h-20 bg-black/50 border border-white/10 flex items-center justify-center text-zinc-500 shadow-inner shrink-0">
                             {slotItem.item && isWeaponItem(slotItem.item)
-                                ? <Sword size={32} className="text-blue-400" />
+                                ? <Sword size={32} className="text-hestia-blue-400" />
                                 : slotItem.item && isArmorItem(slotItem.item)
-                                    ? <Shield size={32} className="text-blue-400" />
-                                    : <Gem size={32} className="text-blue-400" />}
+                                    ? <Shield size={32} className="text-hestia-blue-400" />
+                                    : <Gem size={32} className="text-hestia-blue-400" />}
                         </div>
                         <div className="flex-1 min-w-0">
-                            <div className="text-[10px] uppercase text-blue-500 tracking-widest font-bold mb-1">Current Equipment</div>
+                            <div className="text-[10px] uppercase text-hestia-blue-500 tracking-widest font-bold mb-1">Current Equipment</div>
                             <div className={clsx("text-xl md:text-2xl font-bold truncate font-display", slotItem.label ? "text-white" : "text-zinc-600 italic")}>
                                 {slotItem.label || 'No Equipment'}
                             </div>
                             {slotItem.item && (
                                 <div className="flex flex-wrap gap-2 text-[10px] text-zinc-400 mt-3">
                                     <span className="bg-white/5 border border-white/10 px-2 py-0.5 rounded-sm">TYPE: {getTypeLabelSafe(slotItem.item.类型)}</span>
-                                    <span className="bg-white/5 border border-white/10 px-2 py-0.5 rounded-sm text-blue-300">RANK: {getQualityLabelSafe(slotItem.item.品质 || slotItem.item.稀有度)}</span>
+                                    <span className="bg-white/5 border border-white/10 px-2 py-0.5 rounded-sm text-hestia-blue-300">RANK: {getQualityLabelSafe(slotItem.item.品质 || slotItem.item.稀有度)}</span>
                                 </div>
                             )}
                         </div>
@@ -165,7 +165,7 @@ export const EquipmentModal: React.FC<EquipmentModalProps> = ({
                                     </div>
                                 )}
                                 {slotItem.item.防御力 !== undefined && (
-                                    <div className="bg-black/40 border border-white/5 p-2 px-3 text-blue-400 flex justify-between">
+                                    <div className="bg-black/40 border border-white/5 p-2 px-3 text-hestia-blue-400 flex justify-between">
                                         <span>DEF</span> <span>{slotItem.item.防御力}</span>
                                     </div>
                                 )}
@@ -199,8 +199,8 @@ export const EquipmentModal: React.FC<EquipmentModalProps> = ({
                                 {(slotItem.item.效果 || slotItem.item.攻击特效) && (
                                     <div className="space-y-2">
                                         {slotItem.item.效果 && (
-                                            <div className="text-xs text-blue-300 flex items-start gap-2">
-                                                <AlertCircle size={14} className="mt-0.5 shrink-0"/> 
+                                            <div className="text-xs text-hestia-blue-300 flex items-start gap-2">
+                                                <AlertCircle size={14} className="mt-0.5 shrink-0"/>
                                                 <span>Effect: {slotItem.item.效果}</span>
                                             </div>
                                         )}
@@ -223,7 +223,7 @@ export const EquipmentModal: React.FC<EquipmentModalProps> = ({
                                     </div>
                                     <div className="h-1 bg-white/10 w-full overflow-hidden">
                                         <div
-                                            className={clsx("h-full transition-all", slotItem.item.耐久 < 20 ? "bg-red-500" : "bg-blue-500")}
+                                            className={clsx("h-full transition-all", slotItem.item.耐久 < 20 ? "bg-red-500" : "bg-hestia-blue-500")}
                                             style={{ width: `${Math.min(100, (slotItem.item.耐久 / (slotItem.item.最大耐久 || 100)) * 100)}%` }}
                                         />
                                     </div>

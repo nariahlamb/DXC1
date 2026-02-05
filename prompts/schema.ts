@@ -261,6 +261,102 @@
   - \`时间戳\`: String (创建时间)
   - \`更新时间\`: String (可选)
   - \`重要\`: Boolean (可选)
+
+## 15. 扩展集合 (TavernDB风格 - 可选字段)
+
+### 15.1 遭遇 (gameState.遭遇)
+- \`gameState.遭遇\`: Array<EncounterRow>
+  - \`id\`: String (唯一ID "Enc_...")
+  - \`名称\`: String
+  - \`类型\`: "战斗" | "事件" | "对话" | "陷阱" | "宝箱" | "其他"
+  - \`状态\`: "未触发" | "进行中" | "已完成" (默认"未触发")
+  - \`描述\`: String (可选)
+  - \`参与者\`: String[] (可选，NPC或玩家名字)
+  - \`位置\`: { \`x\`: Number, \`y\`: Number } (可选)
+  - \`触发条件\`: String (可选)
+
+### 15.2 战斗地图 (gameState.战斗.地图)
+- \`gameState.战斗.地图\`: Array<BattleMapRow>
+  - \`UNIT_ID\`: String (唯一单位ID，用于合并更新)
+  - \`名称\`: String
+  - \`类型\`: "玩家" | "敌人" | "友方" | "障碍物" | "地形" | "其他"
+  - \`位置\`: { \`x\`: Number, \`y\`: Number } (网格坐标，1格=5尺)
+  - \`状态\`: "正常" | "倒地" | "死亡" | "隐身" | "其他" (默认"正常")
+  - \`生命值\`: { \`当前\`: Number, \`最大\`: Number } (可选)
+  - \`图标\`: String (可选，显示符号如"🗡️"或"🛡️")
+  - \`描述\`: String (可选)
+
+### 15.3 地图视觉 (gameState.战斗.视觉)
+- \`gameState.战斗.视觉\`: MapVisuals
+  - \`地图尺寸\`: { \`宽度\`: Number, \`高度\`: Number } (网格单位)
+  - \`地形描述\`: String (可选，如"石质走廊，墙壁潮湿")
+  - \`特殊区域\`: Array<{ \`名称\`: String, \`位置\`: {x,y}, \`范围\`: Number, \`效果\`: String }> (可选)
+  - \`光照\`: "明亮" | "昏暗" | "黑暗" | "其他" (可选)
+  - \`天气\`: String (可选)
+
+### 15.4 骰池 (gameState.骰池)
+- \`gameState.骰池\`: Array<DiceRow>
+  - \`id\`: String (唯一ID "Die_...")
+  - \`类型\`: "d4" | "d6" | "d8" | "d10" | "d12" | "d20" | "d100" | "其他"
+  - \`数值\`: Number (骰子点数)
+  - \`用途\`: String (可选，说明此骰子的用途)
+  - \`时间戳\`: String (可选)
+  - \`已使用\`: Boolean (默认false)
+
+### 15.5 可选行动列表 (gameState.可选行动列表)
+- \`gameState.可选行动列表\`: Array<ActionOption>
+  - \`id\`: String (唯一ID "Act_...")
+  - \`名称\`: String
+  - \`描述\`: String
+  - \`类型\`: "攻击" | "移动" | "技能" | "魔法" | "物品" | "互动" | "其他"
+  - \`消耗\`: { \`体力\`: Number, \`精神\`: Number, \`法利\`: Number, \`物品\`: String } (可选)
+  - \`效果\`: String (可选)
+  - \`条件\`: String (可选，使用此行动的前置条件)
+  - \`优先级\`: Number (可选，用于排序/高亮)
+
+### 15.6 日志摘要 (gameState.日志摘要)
+- \`gameState.日志摘要\`: Array<LogSummary>
+  - \`回合\`: Number
+  - \`时间\`: String (游戏时间)
+  - \`摘要\`: String
+  - \`关键事件\`: String[] (可选)
+
+### 15.7 日志大纲 (gameState.日志大纲)
+- \`gameState.日志大纲\`: Array<LogOutline>
+  - \`章节\`: String (如"第一卷")
+  - \`标题\`: String
+  - \`开始回合\`: Number
+  - \`结束回合\`: Number (可选)
+  - \`事件列表\`: String[]
+
+### 15.8 全局状态扩展 (TavernDB SYS_GlobalState alignment)
+- \`gameState.场景描述\`: String (可选) - 当前场景的环境描述（光线、氛围、危险度）
+- \`gameState.上轮时间\`: String (可选, YYYY-MM-DD HH:MM) - 上一轮交互结束时的精确时间
+- \`gameState.流逝时长\`: String (可选) - 本轮与上轮的时间差（如：2小时30分钟）
+- \`gameState.战斗模式\`: Enum (可选) - 值域：["非战斗", "战斗中", "战斗结束"]，决定战斗表是否激活
+- \`gameState.系统通知\`: String (可选) - 系统通知信息，由系统自动更新
+
+### 15.9 NPC扩展字段 (gameState.社交[i])
+- \`gameState.社交[i].当前状态\`: Enum (可选) - ["在场", "离场", "死亡", "失踪"]
+- \`gameState.社交[i].所在位置\`: String (可选) - 当前所在的场景名
+- \`gameState.社交[i].与主角关系\`: String (可选) - 关系描述（如：盟友、敌人、雇主）
+- \`gameState.社交[i].职业身份\`: String (可选) - 社会角色或职业
+- \`gameState.社交[i].种族性别年龄\`: String (可选) - 综合基础信息
+- \`gameState.社交[i].关键经历\`: String (可选) - 重要经历记录
+
+### 15.10 物品扩展字段 (gameState.背包[i])
+- \`gameState.背包[i].所属人\`: String (可选) - 物品的持有者姓名，空则默认为公共/主角
+- \`gameState.背包[i].伤害\`: String (可选) - 武器伤害骰，如 1d8+3
+- \`gameState.背包[i].特性\`: String (可选) - 物品特性，如 轻型, 灵巧
+- \`gameState.背包[i].价值单位\`: String (可选) - 价值单位（如 "gp", "sp", "cp"）
+
+**扩展字段注意事项:**
+- 所有扩展字段都是可选的 (optional)
+- \`战斗.地图\` 和 \`战斗.视觉\` 仅在战斗场景使用
+- \`遭遇\` 用于管理多个事件/战斗的触发状态
+- \`骰池\` 用于存储和消耗随机骰子结果
+- \`可选行动列表\` 需要在系统设置中启用 \`enableActionOptions\`
+- \`日志摘要\` 和 \`日志大纲\` 用于回合后总结和章节记录
 </数据结构定义>`;
 
 

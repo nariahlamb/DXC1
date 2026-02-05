@@ -44,12 +44,13 @@ const LOOT_TYPES = new Set([
   '掉落'
 ]);
 
-const QUALITY_MAP: Record<string, 'Broken' | 'Common' | 'Rare' | 'Epic' | 'Legendary'> = {
+const QUALITY_MAP: Record<string, 'Broken' | 'Common' | 'Rare' | 'Epic' | 'Legendary' | 'Pristine'> = {
   Broken: 'Broken',
   Common: 'Common',
   Rare: 'Rare',
   Epic: 'Epic',
   Legendary: 'Legendary',
+  Pristine: 'Pristine',
   破损: 'Broken',
   损坏: 'Broken',
   普通: 'Common',
@@ -58,10 +59,11 @@ const QUALITY_MAP: Record<string, 'Broken' | 'Common' | 'Rare' | 'Epic' | 'Legen
   稀有: 'Rare',
   史诗: 'Epic',
   传说: 'Legendary',
-  神话: 'Legendary'
+  神话: 'Legendary',
+  完美: 'Pristine'
 };
 
-export const normalizeQuality = (quality?: string): 'Broken' | 'Common' | 'Rare' | 'Epic' | 'Legendary' => {
+export const normalizeQuality = (quality?: string): 'Broken' | 'Common' | 'Rare' | 'Epic' | 'Legendary' | 'Pristine' => {
   if (!quality) return 'Common';
   return QUALITY_MAP[quality] || 'Common';
 };
@@ -73,6 +75,7 @@ export const getQualityLabel = (quality?: string): string => {
     case 'Epic': return '史诗';
     case 'Rare': return '稀有';
     case 'Broken': return '破损';
+    case 'Pristine': return '完美';
     case 'Common':
     default:
       return '普通';

@@ -28,8 +28,8 @@ export const MapModal: React.FC<MapModalProps> = ({
   playerName = "YOU",
   confidants = []
 }) => {
-  // Enhanced Scale: Limit minimum scale to 0.1 to prevent crash
-  const [scale, setScale] = useState(0.35); 
+  // Enhanced Scale: Limit minimum scale to 0.05 to allow full map view
+  const [scale, setScale] = useState(0.08); 
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [viewMode, setViewMode] = useState<'macro' | 'mid' | 'small'>('macro');
   const [activeMid, setActiveMid] = useState<MapMidLocation | null>(null);
@@ -158,8 +158,8 @@ export const MapModal: React.FC<MapModalProps> = ({
       if (!containerRef.current) return;
       const { clientWidth, clientHeight } = containerRef.current;
       const diameter = area?.radius ? area.radius * 2 : (area?.width && area?.height ? Math.max(area.width, area.height) : 1200);
-      const desiredScale = Math.min(clientWidth / diameter, clientHeight / diameter) * 0.4;
-      const targetScale = Math.max(0.3, Math.min(desiredScale, 0.65));
+      const desiredScale = Math.min(clientWidth / diameter, clientHeight / diameter) * 0.8;
+      const targetScale = Math.max(0.05, Math.min(desiredScale, 2.0));
       setOffset({
           x: -center.x * targetScale + clientWidth / 2,
           y: -center.y * targetScale + clientHeight / 2
@@ -258,8 +258,9 @@ export const MapModal: React.FC<MapModalProps> = ({
       }
       if (containerRef.current) {
           const { clientWidth, clientHeight } = containerRef.current;
-          // User requested "Smallest" view (Zoomed Out). 0.35 provides a broad overview without being too tiny.
-          const targetScale = 0.35; 
+          // Auto-fit logic for macro view
+          const fitScale = Math.min(clientWidth / mapData.config.width, clientHeight / mapData.config.height) * 0.9;
+          const targetScale = Math.max(0.05, fitScale);
           setOffset({
               x: -currentPos.x * targetScale + clientWidth / 2,
               y: -currentPos.y * targetScale + clientHeight / 2
@@ -557,8 +558,25 @@ export const MapModal: React.FC<MapModalProps> = ({
                     onClick={() => setIsLayerMenuOpen(false)}
                 />
             )}
-            <div className="absolute top-4 left-1/2 -translate-x-1/2 z-40 w-max max-w-[95%]">
-                <div className="flex items-center gap-2 p-1.5 bg-black/80 backdrop-blur-xl border border-white/10 rounded-full shadow-2xl">
+            {/* Unified Map Header - Absolute Layout for Stability */}
+            <div className="absolute top-2 md:top-4 left-2 md:left-4 right-2 md:right-4 z-40 h-14 pointer-events-none select-none">
+                
+                {/* Left: Title & Coordinates (Desktop Only) */}
+                <div className="absolute left-0 top-0 hidden md:flex flex-col gap-1 pointer-events-auto bg-black/60 backdrop-blur-md border border-white/10 px-4 py-2 rounded-xl shadow-lg max-w-[250px] transition-all hover:bg-black/80">
+                     <div className="flex items-center gap-2 text-blue-400 font-display font-bold text-lg tracking-wide">
+                        <MapIcon className="w-5 h-5" />
+                        <span>世界战术地图</span>
+                     </div>
+                     <div className="flex items-center gap-3 text-[10px] font-mono text-zinc-400 truncate">
+                        <span>LOC: <span className="text-zinc-200">{Math.round(currentPos.x)}, {Math.round(currentPos.y)}</span></span>
+                        <div className="w-px h-3 bg-white/10" />
+                        <span className="text-blue-300 truncate">{location || '未知区域'}</span>
+                     </div>
+                </div>
+
+                {/* Center: Controls (Floating Capsule) - Always Centered */}
+                <div className="absolute left-1/2 -translate-x-1/2 top-0 pointer-events-auto w-max max-w-[calc(100%-80px)] md:max-w-[60%] flex justify-center">
+                    <div className="flex items-center gap-1 md:gap-2 p-1 md:p-1.5 bg-black/80 backdrop-blur-xl border border-white/10 rounded-full shadow-2xl overflow-x-auto hide-scrollbar">
                     
                     {/* 1. Floor Selector */}
                     <div className="relative group px-1 shrink-0">
@@ -569,7 +587,7 @@ export const MapModal: React.FC<MapModalProps> = ({
                             <ChevronDown size={12} className="opacity-50" />
                          </button>
                          {/* Dropdown */}
-                         <div className="absolute top-full left-0 mt-2 w-48 bg-[#0a0a0c] border border-white/10 rounded-xl overflow-hidden shadow-2xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 max-h-[40vh] overflow-y-auto custom-scrollbar">
+                         <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 w-48 bg-[#0a0a0c] border border-white/10 rounded-xl overflow-hidden shadow-2xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 max-h-[40vh] overflow-y-auto custom-scrollbar z-50">
                               <button onClick={() => { handleSelectFloor(0); }} className="w-full text-left px-4 py-2 text-xs text-white hover:bg-blue-900/30 border-b border-white/5 transition-colors">
                                   欧拉丽地表
                               </button>
@@ -648,11 +666,10 @@ export const MapModal: React.FC<MapModalProps> = ({
                         </button>
                     </div>
     
-                    <div className="w-px h-6 bg-white/10 mx-1 shrink-0" />
-    
-                    {/* 4. Layer Controls */}
-                    {!isLayoutView && (
+                    {/* 4. Extra Tools Group */}
+                     {!isLayoutView && (
                         <>
+                        <div className="w-px h-6 bg-white/10 mx-1 shrink-0" />
                         <div className="relative shrink-0">
                             <button 
                                 onClick={() => setIsLayerMenuOpen(!isLayerMenuOpen)}
@@ -664,7 +681,7 @@ export const MapModal: React.FC<MapModalProps> = ({
                             
                             {/* Dropdown Menu */}
                             {isLayerMenuOpen && (
-                                <div className="absolute top-full left-1/2 -translate-x-1/2 mt-4 w-32 bg-black/90 border border-zinc-800 rounded-lg p-2 shadow-2xl backdrop-blur-xl flex flex-col gap-1 z-50">
+                                <div className="absolute top-full right-0 mt-4 w-32 bg-black/90 border border-zinc-800 rounded-lg p-2 shadow-2xl backdrop-blur-xl flex flex-col gap-1 z-50">
                                     <button
                                         onClick={() => setShowTerritories(!showTerritories)}
                                         className={`flex items-center justify-between text-xs px-2 py-1.5 rounded transition-colors ${showTerritories ? 'text-blue-200 bg-blue-900/30' : 'text-zinc-500 hover:text-zinc-300'}`}
@@ -682,29 +699,19 @@ export const MapModal: React.FC<MapModalProps> = ({
                                 </div>
                             )}
                         </div>
-                        <div className="w-px h-6 bg-white/10 mx-1 shrink-0" />
                         </>
                     )}
-    
-                    {/* 5. Jump Inputs */}
-                    <div className="flex items-center gap-1 pl-1 shrink-0">
-                       <input 
-                          placeholder="X"
-                          value={jumpCoord.x}
-                          onChange={e => setJumpCoord({...jumpCoord, x: e.target.value})}
-                          className="w-10 bg-transparent text-center text-[10px] text-zinc-300 focus:text-white border-b border-white/20 focus:border-blue-500 outline-none font-mono"
-                       />
-                       <input 
-                          placeholder="Y"
-                          value={jumpCoord.y}
-                          onChange={e => setJumpCoord({...jumpCoord, y: e.target.value})}
-                          className="w-10 bg-transparent text-center text-[10px] text-zinc-300 focus:text-white border-b border-white/20 focus:border-blue-500 outline-none font-mono"
-                       />
-                       <button onClick={handleJumpToCoord} className="p-1.5 hover:bg-blue-500/20 rounded-full text-blue-400 transition-colors">
-                          <Locate size={12} />
-                       </button>
-                    </div>
                 </div>
+                </div>
+
+                {/* Right: Close Button */}
+                <button 
+                    onClick={onClose}
+                    className="pointer-events-auto flex items-center justify-center w-10 h-10 rounded-full bg-black/60 backdrop-blur-md border border-white/10 text-zinc-400 hover:text-white hover:bg-red-900/30 hover:border-red-500/50 transition-all shadow-lg"
+                    title="关闭地图"
+                >
+                    <X size={20} />
+                </button>
             </div>
         </>
     );
@@ -735,13 +742,13 @@ export const MapModal: React.FC<MapModalProps> = ({
         isOpen={isOpen}
         onClose={onClose}
         title={<TitleWithCoords />}
-        hideHeader={false}
-        icon={<MapIcon className="w-5 h-5 text-blue-400" />}
+        hideHeader={true}
+        icon={null}
         theme="monitor"
         size="l"
         noBodyPadding={true}
     >
-      <div className="w-full h-full relative flex flex-col bg-[#050505]">
+      <div className="w-full h-full relative flex flex-col bg-[#050505] overflow-hidden">
         
         {renderTopControlBar()}
 

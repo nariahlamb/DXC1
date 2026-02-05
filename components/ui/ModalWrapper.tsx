@@ -4,7 +4,7 @@ import { X } from 'lucide-react';
 import clsx from 'clsx';
 import { gsap } from 'gsap';
 
-export type ModalSize = 's' | 'm' | 'l' | 'full';
+export type ModalSize = 's' | 'm' | 'l' | 'xl' | 'full';
 export type ModalTheme = 'default' | 'guild' | 'social' | 'monitor' | 'contract';
 
 interface ModalWrapperProps {

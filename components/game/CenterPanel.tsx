@@ -1,5 +1,6 @@
 
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { compressImage } from '../../utils/imageCompression';
 import { LogEntry, CombatState, CharacterStats, Skill, MagicSpell, InventoryItem, Confidant, ActionOption } from '../../types';
 import { MessageSquare, Sword, Eye, Loader2, ChevronRight, MousePointer2, Terminal, Layers, ChevronUp, Info, Search, Grid } from 'lucide-react';
 import { CombatPanel } from './CombatPanel';
@@ -40,6 +41,8 @@ interface CenterPanelProps {
   className?: string;
   enableCombatUI?: boolean;
   isHellMode?: boolean;
+  onUpdatePlayerAvatar?: (url: string) => void;
+  onUpdateNpcAvatar?: (name: string, url: string) => void;
 }
 
 export const CenterPanel: React.FC<CenterPanelProps> = ({ 
@@ -74,8 +77,45 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
     chatLogLimit = 30,
     className = '',
     enableCombatUI = true,
-    isHellMode
+    isHellMode,
+    onUpdatePlayerAvatar,
+    onUpdateNpcAvatar
 }) => {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploadTarget, setUploadTarget] = useState<{ type: 'PLAYER' | 'NPC', name?: string } | null>(null);
+  const [isAvatarUploading, setIsAvatarUploading] = useState(false);
+
+  const handleAvatarClick = (target: { type: 'PLAYER' | 'NPC', name?: string }) => {
+      setUploadTarget(target);
+      if (fileInputRef.current) {
+          fileInputRef.current.value = ''; // Reset
+          fileInputRef.current.click();
+      }
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file || !uploadTarget) return;
+
+      setIsAvatarUploading(true);
+      try {
+          const compressed = await compressImage(file, 256, 0.8);
+          console.log('[AvatarUpload] Compressed size:', compressed.length);
+          
+          if (uploadTarget.type === 'PLAYER' && onUpdatePlayerAvatar) {
+              onUpdatePlayerAvatar(compressed);
+          } else if (uploadTarget.type === 'NPC' && uploadTarget.name && onUpdateNpcAvatar) {
+              onUpdateNpcAvatar(uploadTarget.name, compressed);
+          }
+      } catch (err) {
+          console.error('Failed to compress avatar:', err);
+      } finally {
+          setIsAvatarUploading(false);
+          setUploadTarget(null);
+          // Reset input again just in case
+          if (fileInputRef.current) fileInputRef.current.value = '';
+      }
+  };
   const [showCombatUI, setShowCombatUI] = useState(false); 
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
   const [editContent, setEditContent] = useState('');
@@ -372,10 +412,10 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
 
       {/* Background Ambience - Hestia Blue Theme */}
       <div className="absolute inset-0 z-0 pointer-events-none bg-dungeon-black" />
-      <div className="absolute inset-0 z-0 pointer-events-none bg-gradient-to-b from-hestia-blue-900/10 via-transparent to-dungeon-black/90" />
+      <div className="absolute inset-0 z-0 pointer-events-none bg-gradient-to-b from-hestia-blue-950/20 via-transparent to-dungeon-black/95" />
 
       {/* Magic Circle Overlay - Static (Subtler) */}
-      <div className="absolute inset-0 z-0 pointer-events-none opacity-[0.03] flex items-center justify-center overflow-hidden mix-blend-screen">
+      <div className="absolute inset-0 z-0 pointer-events-none opacity-[0.02] flex items-center justify-center overflow-hidden mix-blend-screen">
         <div className="w-[800px] h-[800px] rounded-full border-[1px] border-hestia-blue-500/20 flex items-center justify-center animate-spin-slow" style={{ boxShadow: '0 0 150px rgba(56,189,248,0.05)' }}>
             <div className="w-[600px] h-[600px] border border-hestia-blue-500/10 rotate-45" />
             <div className="absolute w-[500px] h-[500px] border border-hestia-blue-500/10 rounded-full" />
@@ -397,8 +437,17 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
           </div>
       )}
 
+      {isAvatarUploading && (
+          <div className="absolute inset-0 z-[60] bg-black/70 backdrop-blur-sm flex items-center justify-center animate-in fade-in">
+              <div className="flex flex-col items-center gap-4 text-emerald-400">
+                  <Loader2 size={32} className="animate-spin" />
+                  <span className="font-display tracking-widest animate-pulse">正在处理头像...</span>
+              </div>
+          </div>
+      )}
+
       {/* Floating Tools Button */}
-      <div 
+      <div
         ref={toolsRef}
         className={`absolute top-4 right-4 z-40 flex flex-col items-end transition-all duration-300 ${isToolsOpen ? 'z-50' : 'z-40'}`}
       >
@@ -406,8 +455,8 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
             onClick={() => setIsToolsOpen(!isToolsOpen)}
             className={`
                 w-12 h-12 rounded-full flex items-center justify-center shadow-[0_0_15px_rgba(56,189,248,0.2)] transition-all duration-300
-                border border-hestia-blue-400/30 backdrop-blur-md
-                ${isToolsOpen ? 'bg-hestia-blue-500 text-white rotate-90 shadow-[0_0_25px_rgba(56,189,248,0.5)]' : 'bg-black/40 hover:bg-hestia-blue-900/30 text-hestia-blue-100'}
+                border border-white/10 backdrop-blur-md hover:brightness-110
+                ${isToolsOpen ? 'bg-hestia-blue-500 text-white shadow-[0_0_15px_rgba(56,189,248,0.3)]' : 'bg-black/40 hover:bg-hestia-blue-900/30 text-hestia-blue-100'}
             `}
             title="更多操作"
           >
@@ -519,6 +568,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                         fontSize={fontSize} 
                         showAiToolbar={showAiToolbar}
                         isHellMode={isHellMode}
+                        onAvatarClick={handleAvatarClick}
                     />
                 </div>
             );
@@ -569,7 +619,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                           <button
                             type="button"
                             onClick={() => setShowCombatUI(true)}
-                            className="bg-red-600 text-white border-2 border-red-500/60 px-8 py-3 font-display text-base md:text-xl uppercase tracking-[0.2em] hover:scale-105 transition-transform flex items-center gap-3 shadow-[0_0_35px_rgba(220,38,38,0.6)] animate-pulse rounded-sm"
+                            className="bg-red-600 text-white border-2 border-red-500/60 px-8 py-3 font-display text-base md:text-xl uppercase tracking-[0.2em] hover:scale-105 transition-transform flex items-center gap-3 shadow-[0_0_20px_rgba(220,38,38,0.3)] animate-pulse rounded-sm"
                           >
                               <Sword size={24} /> 进入战斗面板
                           </button>
@@ -578,7 +628,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
 
                   {showQuickActions && (
                       <>
-                          <div 
+                          <div
                               ref={actionScrollRef}
                               className="flex gap-3 overflow-x-auto px-4 pb-3 custom-scrollbar snap-x touch-pan-x items-end"
                           >
@@ -590,7 +640,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                                       onClick={() => {
                                           if (setDraftInput) setDraftInput(opt);
                                       }}
-                                      className={`flex-shrink-0 snap-start text-left min-w-[140px] max-w-[220px] group transition-all transform active:scale-95 bg-black/60 border border-slate-700/50 hover:border-hestia-blue-400 backdrop-blur-md rounded-lg p-3 relative overflow-hidden shadow-lg`}
+                                      className={`flex-shrink-0 snap-start text-left min-w-[140px] max-w-[220px] group transition-all transform active:scale-95 bg-black/40 border border-slate-700/50 hover:border-hestia-blue-400 backdrop-blur-md rounded-lg p-3 relative overflow-hidden shadow-lg`}
                                   >
                                       <div className={`absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity bg-hestia-blue-600/20`} />
                                       <div className="flex items-center gap-2 mb-1 relative z-10">
@@ -652,6 +702,15 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
             onApply={handleApplyEdit} 
           />
       )}
+      
+      {/* Hidden File Input for Avatar Upload */}
+      <input 
+          type="file" 
+          ref={fileInputRef} 
+          className="hidden" 
+          accept="image/*" 
+          onChange={handleFileChange} 
+      />
     </div>
   );
 };

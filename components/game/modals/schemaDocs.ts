@@ -317,6 +317,142 @@
             "更新时间": "String?",
             "重要": "Boolean?"
         }
+    },
+    {
+        title: "17. 遭遇 (Encounters)",
+        path: "gameState.遭遇",
+        desc: "战斗与事件遭遇管理 (TavernDB扩展)。",
+        structure: "Array<EncounterRow>?",
+        itemStructure: {
+            "id": "String (Enc_...)",
+            "名称": "String",
+            "类型": "'战斗'|'事件'|'对话'|'陷阱'|'宝箱'|'其他'",
+            "状态": "'未触发'|'进行中'|'已完成'",
+            "描述": "String?",
+            "参与者": "String[]?",
+            "位置": "{x: Number, y: Number}?",
+            "触发条件": "String?"
+        }
+    },
+    {
+        title: "18. 战斗地图 (Battle Map)",
+        path: "gameState.战斗.地图",
+        desc: "战斗网格单元 (TavernDB扩展，1格=5尺)。",
+        structure: "Array<BattleMapRow>?",
+        itemStructure: {
+            "UNIT_ID": "String (唯一标识符)",
+            "名称": "String",
+            "类型": "'玩家'|'敌人'|'友方'|'障碍物'|'地形'|'其他'",
+            "位置": "{x: Number, y: Number}",
+            "状态": "'正常'|'倒地'|'死亡'|'隐身'|'其他'",
+            "生命值": "{当前: Number, 最大: Number}?",
+            "图标": "String?",
+            "描述": "String?"
+        }
+    },
+    {
+        title: "19. 地图视觉 (Map Visuals)",
+        path: "gameState.战斗.视觉",
+        desc: "战斗地图视觉信息 (TavernDB扩展)。",
+        structure: "MapVisuals?",
+        itemStructure: {
+            "地图尺寸": "{宽度: Number, 高度: Number}",
+            "地形描述": "String?",
+            "特殊区域": "Array<{名称, 位置, 范围?, 效果?}>?",
+            "光照": "'明亮'|'昏暗'|'黑暗'|'其他'?",
+            "天气": "String?"
+        }
+    },
+    {
+        title: "20. 骰池 (Dice Pool)",
+        path: "gameState.骰池",
+        desc: "随机骰子结果池 (TavernDB扩展)。",
+        structure: "Array<DiceRow>?",
+        itemStructure: {
+            "id": "String (Die_...)",
+            "类型": "'d4'|'d6'|'d8'|'d10'|'d12'|'d20'|'d100'|'其他'",
+            "数值": "Number",
+            "用途": "String?",
+            "时间戳": "String?",
+            "已使用": "Boolean"
+        }
+    },
+    {
+        title: "21. 可选行动列表 (Action Options)",
+        path: "gameState.可选行动列表",
+        desc: "当前可选行动 (TavernDB扩展，需启用设置)。",
+        structure: "Array<ActionOption>?",
+        itemStructure: {
+            "id": "String (Act_...)",
+            "名称": "String",
+            "描述": "String",
+            "类型": "'攻击'|'移动'|'技能'|'魔法'|'物品'|'互动'|'其他'",
+            "消耗": "{体力?, 精神?, 法利?, 物品?}?",
+            "效果": "String?",
+            "条件": "String?",
+            "优先级": "Number?"
+        }
+    },
+    {
+        title: "22. 日志摘要 (Log Summaries)",
+        path: "gameState.日志摘要",
+        desc: "回合摘要记录 (TavernDB扩展)。",
+        structure: "Array<LogSummary>?",
+        itemStructure: {
+            "回合": "Number",
+            "时间": "String",
+            "摘要": "String",
+            "关键事件": "String[]?"
+        }
+    },
+    {
+        title: "23. 日志大纲 (Log Outlines)",
+        path: "gameState.日志大纲",
+        desc: "章节大纲记录 (TavernDB扩展)。",
+        structure: "Array<LogOutline>?",
+        itemStructure: {
+            "章节": "String",
+            "标题": "String",
+            "开始回合": "Number",
+            "结束回合": "Number?",
+            "事件列表": "String[]"
+        }
+    },
+    {
+        title: "24. 全局状态扩展 (Global State Extensions)",
+        path: "gameState (TavernDB扩展字段)",
+        desc: "全局状态的TavernDB扩展字段，用于时间推进和场景描述。",
+        structure: {
+            "场景描述": "String? (环境描述)",
+            "上轮时间": "String? (YYYY-MM-DD HH:MM)",
+            "流逝时长": "String? (如'2小时30分钟')",
+            "战斗模式": "'非战斗'|'战斗中'|'战斗结束'?",
+            "系统通知": "String?"
+        }
+    },
+    {
+        title: "25. NPC扩展字段 (NPC Extensions)",
+        path: "gameState.社交[i] (TavernDB扩展字段)",
+        desc: "NPC的TavernDB扩展字段，用于状态和位置追踪。",
+        structure: {
+            "当前状态": "'在场'|'离场'|'死亡'|'失踪'?",
+            "所在位置": "String? (场景名)",
+            "与主角关系": "String? (关系描述)",
+            "职业身份": "String?",
+            "种族性别年龄": "String?",
+            "关键经历": "String?"
+        }
+    },
+    {
+        title: "26. 物品扩展字段 (Item Extensions)",
+        path: "gameState.背包[i] (TavernDB扩展字段)",
+        desc: "物品的TavernDB扩展字段，补充DND5E风格属性。",
+        structure: {
+            "所属人": "String? (持有者姓名)",
+            "伤害": "String? (武器伤害骰, 如'1d8+3')",
+            "特性": "String? (物品特性, 如'轻型, 灵巧')",
+            "价值单位": "String? (如'gp', 'sp', 'cp')"
+        }
     }
 ];
 

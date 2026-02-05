@@ -137,8 +137,10 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
 
   // Helper to handle commands that need to update state directly (like equipping)
   const handleUpdateConfidant = (id: string, updates: Partial<Confidant>) => {
-      const newConfidants = gameState.社交.map(c => c.id === id ? { ...c, ...updates } : c);
-      setGameState({ ...gameState, 社交: newConfidants });
+      setGameState(prev => ({
+          ...prev,
+          社交: prev.社交.map(c => c.id === id ? { ...c, ...updates } : c)
+      }));
   };
 
   const queueEquipItem = (item: InventoryItem) => {
@@ -206,6 +208,21 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
       }
   }, [hasMagicPhone, activeModal]);
 
+  const handleUpdatePlayerAvatar = (url: string) => {
+      setGameState(prev => ({ ...prev, 角色: { ...prev.角色, 头像: url } }));
+  };
+
+  const handleUpdateNpcAvatar = (name: string, url: string) => {
+      setGameState(prev => {
+          const npc = prev.社交.find(c => c.姓名 === name);
+          if (!npc) return prev;
+          return {
+              ...prev,
+              社交: prev.社交.map(c => c.id === npc.id ? { ...c, 头像: url } : c)
+          };
+      });
+  };
+
   const previewState = useMemo(
       () => buildPreviewState(gameState, activeCommands as any),
       [gameState, activeCommands]
@@ -271,6 +288,8 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
       chatLogLimit: settings.chatLogLimit ?? 30,
       enableCombatUI: combatUIEnabled,
       isHellMode,
+      onUpdatePlayerAvatar: handleUpdatePlayerAvatar,
+      onUpdateNpcAvatar: handleUpdateNpcAvatar,
   };
 
   return (

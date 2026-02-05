@@ -1,0 +1,605 @@
+import { Difficulty } from "../types/enums";
+import { normalizeForumBoards, normalizeForumPosts, normalizeNewsItems, normalizeRumorItems } from "./normalizers";
+import {
+    AppSettings,
+    Confidant,
+    GameState,
+    InventoryItem,
+    LogEntry,
+    MemoryConfig,
+    MemoryEntry,
+    MemorySystem,
+    PhoneMessage,
+    PhoneState,
+    PhoneThread,
+    Task,
+    WorldMapData
+} from "../types";
+import { LogSummary, LogOutline } from "./contracts";
+
+export const constructSocialContext = (confidants: Confidant[], params: any): string => {
+    const presentMemoryDepth = typeof params.presentMemoryLimit === 'number'
+        ? params.presentMemoryLimit
+        : (typeof params.normalMemoryLimit === 'number' ? params.normalMemoryLimit : 30);
+    const absentMemoryDepth = typeof params.absentMemoryLimit === 'number' ? params.absentMemoryLimit : 6;
+    const specialPresentMemoryDepth = typeof params.specialPresentMemoryLimit === 'number'
+        ? params.specialPresentMemoryLimit
+        : (typeof params.specialMemoryLimit === 'number' ? params.specialMemoryLimit : presentMemoryDepth);
+    const specialAbsentMemoryDepth = typeof params.specialAbsentMemoryLimit === 'number'
+        ? params.specialAbsentMemoryLimit
+        : 12;
+
+    let contextOutput = "[社交与NPC状态 (Social & NPCs)]\n";
+    contextOutput += "⚠️ 指令提示：修改NPC属性请用 `gameState.社交[Index].属性`。\n";
+
+    const teammates: string[] = [];
+    const focusChars: string[] = [];
+    const presentChars: string[] = [];
+    const absentChars: string[] = [];
+
+    confidants.forEach((c, index) => {
+        const formatMemories = (mems: any[]) => mems.map(m => `[${m.时间戳}] ${m.内容}`);
+
+        const lastMemoriesRaw = c.记忆 ? c.记忆.slice(-presentMemoryDepth) : [];
+        const focusMemoriesRaw = c.记忆 ? c.记忆.slice(-specialPresentMemoryDepth) : [];
+        const absentMemoriesRaw = c.记忆 ? c.记忆.slice(-absentMemoryDepth) : [];
+        const specialAbsentMemoriesRaw = c.记忆 ? c.记忆.slice(-specialAbsentMemoryDepth) : [];
+
+        const lastMemories = formatMemories(lastMemoriesRaw);
+        const focusMemories = formatMemories(focusMemoriesRaw);
+
+        const lastMem = c.记忆 && c.记忆.length > 0 ? c.记忆[c.记忆.length - 1] : { 内容: "无互动", 时间戳: "-" };
+
+        const baseInfo = {
+            索引: index, 姓名: c.姓名, 称号: c.称号,
+            性别: c.性别, 种族: c.种族, 眷族: c.眷族, 身份: c.身份,
+            等级: c.等级, 好感度: c.好感度, 关系: c.关系状态,
+            是否在场: c.是否在场
+        };
+
+        const coordInfo = c.坐标 ? { 坐标: c.坐标 } : {};
+
+        if (c.是否队友) {
+            const fullData = {
+                ...baseInfo,
+                ...coordInfo,
+                简介: c.简介, 外貌: c.外貌,
+                生存数值: c.生存数值 || "需生成",
+                能力值: c.能力值 || "需生成",
+                装备: c.装备 || "需生成",
+                背包: c.背包 || [],
+                最近记忆: focusMemories
+            };
+            teammates.push(JSON.stringify(fullData, null, 2));
+        } else if (c.特别关注 || c.强制包含上下文) {
+            const isPresent = !!c.是否在场;
+            const focusData = {
+                ...baseInfo,
+                ...coordInfo,
+                简介: c.简介, 外貌: c.外貌, 背景: c.背景,
+                位置详情: c.位置详情,
+                最近记忆: isPresent ? focusMemories : formatMemories(specialAbsentMemoriesRaw)
+            };
+            focusChars.push(JSON.stringify(focusData));
+        } else if (c.是否在场) {
+            const presentData = {
+                ...baseInfo,
+                ...coordInfo,
+                外貌: c.外貌,
+                最近记忆: lastMemories
+            };
+            presentChars.push(JSON.stringify(presentData));
+        } else {
+            const absentData = {
+                ...baseInfo,
+                最近记忆: formatMemories(absentMemoriesRaw),
+                最后记录: `[${lastMem.时间戳}] ${lastMem.内容}`
+            };
+            absentChars.push(JSON.stringify(absentData));
+        }
+    });
+
+    if (teammates.length > 0) contextOutput += `\n>>> 【队友】 (最优先):\n${teammates.join('\n')}\n`;
+    if (focusChars.length > 0) contextOutput += `\n>>> 【特别关注/强制】:\n${focusChars.join('\n')}\n`;
+    if (presentChars.length > 0) contextOutput += `\n>>> 【当前在场】:\n${presentChars.join('\n')}\n`;
+    if (absentChars.length > 0) contextOutput += `\n>>> 【已知但是不在场】:\n${absentChars.join('\n')}\n`;
+
+    return contextOutput;
+};
+
+export const constructMapContext = (gameState: GameState, params: any): string => {
+    const floor = typeof params?.forceFloor === 'number' ? params.forceFloor : (gameState.当前楼层 || 0);
+    let output = `[地图环境 (Map Context)]\n`;
+    output += `当前位置: ${gameState.当前地点} (Floor: ${floor})\n`;
+    output += `坐标: X:${gameState.世界坐标?.x || 0} Y:${gameState.世界坐标?.y || 0}\n`;
+
+    const mapData = gameState.地图;
+    if (!mapData) return output + '(地图数据丢失)';
+
+    const macroLocations = Array.isArray(mapData.macroLocations) ? mapData.macroLocations : [];
+    const midLocations = Array.isArray(mapData.midLocations) ? mapData.midLocations : [];
+    const smallLocations = Array.isArray(mapData.smallLocations) ? mapData.smallLocations : [];
+
+    const normalizeName = (value?: string) => (value || '').toString().trim().toLowerCase().replace(/\s+/g, '');
+    const matchByName = (name: string, target: { name: string; id: string }[]) => {
+        const normalized = normalizeName(name);
+        if (!normalized) return null;
+        return (
+            target.find(t => normalizeName(t.name) === normalized)
+            || target.find(t => normalized.includes(normalizeName(t.name)))
+            || null
+        );
+    };
+
+    if (macroLocations.length > 0 || midLocations.length > 0 || smallLocations.length > 0) {
+        const currentLocationName = gameState.当前地点 || '';
+        const currentSmall = matchByName(currentLocationName, smallLocations as any) as any;
+        const currentMid = currentSmall
+            ? midLocations.find(m => m.id === currentSmall.parentId)
+            : (matchByName(currentLocationName, midLocations as any) as any);
+        const currentMacro = currentMid
+            ? macroLocations.find(m => m.id === currentMid.parentId)
+            : (macroLocations.length === 1 ? macroLocations[0] : null);
+
+        if (currentMacro) output += `当前层级: ${currentMacro.name}${currentMid ? ` > ${currentMid.name}` : ''}${currentSmall ? ` > ${currentSmall.name}` : ''}\n`;
+
+        const macroSummary = macroLocations.map(m => ({
+            id: m.id,
+            name: m.name,
+            type: m.type,
+            coordinates: m.coordinates,
+            description: m.description,
+            size: m.size ?? (m.area?.radius ? { width: m.area.radius * 2, height: m.area.radius * 2, unit: 'm' } : undefined),
+            buildings: m.buildings || []
+        }));
+        const midSummary = midLocations
+            .filter(m => !currentMacro || m.parentId === currentMacro.id)
+            .map(m => ({
+                id: m.id,
+                name: m.name,
+                coordinates: m.coordinates,
+                parentId: m.parentId,
+                description: m.description,
+                size: m.size ?? (m.area?.radius ? { width: m.area.radius * 2, height: m.area.radius * 2, unit: 'm' } : undefined),
+                buildings: m.buildings || []
+            }));
+
+        output += `【大地点(常驻)】\n${JSON.stringify(macroSummary, null, 2)}\n`;
+        output += `【中地点(常驻)】\n${JSON.stringify(midSummary, null, 2)}\n`;
+        if (floor === 0) {
+            if (currentSmall) {
+                const smallPayload = {
+                    id: currentSmall.id,
+                    name: currentSmall.name,
+                    parentId: currentSmall.parentId,
+                    coordinates: currentSmall.coordinates,
+                    area: currentSmall.area,
+                    description: currentSmall.description,
+                    layout: currentSmall.layout
+                };
+                output += `【小地点-当前】\n${JSON.stringify(smallPayload, null, 2)}\n`;
+            } else {
+                output += `【小地点-当前】\n（未进入小地点内部，完整结构不载入）\n`;
+            }
+            return output.trimEnd();
+        }
+    }
+
+    const surfaceLocations = Array.isArray(mapData.surfaceLocations) ? mapData.surfaceLocations : [];
+    const routes = Array.isArray(mapData.routes) ? mapData.routes : [];
+    const terrain = Array.isArray(mapData.terrain) ? mapData.terrain : [];
+    const territories = Array.isArray(mapData.territories) ? mapData.territories : [];
+    const filterByFloor = (items: any[]) => items.filter(item => (item?.floor ?? 0) === floor);
+
+    const floorLocations = filterByFloor(surfaceLocations);
+    const floorRoutes = filterByFloor(routes);
+    const floorTerrain = filterByFloor(terrain);
+    const floorTerritories = filterByFloor(territories);
+
+    if (floor === 0) {
+        output += `【地表节点 (Surface)】\n${JSON.stringify(floorLocations, null, 2)}\n`;
+        output += `【道路 (Routes)】\n${JSON.stringify(floorRoutes, null, 2)}\n`;
+        output += `【地形 (Terrain)】\n${JSON.stringify(floorTerrain, null, 2)}\n`;
+        output += `【势力范围 (Territories)】\n${JSON.stringify(floorTerritories, null, 2)}`;
+    } else {
+        const layerInfo = Array.isArray(mapData.dungeonStructure)
+            ? mapData.dungeonStructure.find(l => floor >= l.floorStart && floor <= l.floorEnd)
+            : null;
+
+        if (layerInfo) {
+            output += `【区域信息 (Layer)】${JSON.stringify(layerInfo)}\n`;
+        }
+
+        if (floorLocations.length > 0 || floorRoutes.length > 0 || floorTerrain.length > 0 || floorTerritories.length > 0) {
+            if (floorLocations.length > 0) output += `【已探明节点 (Nodes)】\n${JSON.stringify(floorLocations, null, 2)}\n`;
+            if (floorRoutes.length > 0) output += `【道路 (Routes)】\n${JSON.stringify(floorRoutes, null, 2)}\n`;
+            if (floorTerrain.length > 0) output += `【地形 (Terrain)】\n${JSON.stringify(floorTerrain, null, 2)}\n`;
+            if (floorTerritories.length > 0) output += `【势力范围 (Territories)】\n${JSON.stringify(floorTerritories, null, 2)}`;
+            output = output.trimEnd();
+        } else {
+            output += `【未知区域】本层尚未探索，请根据 <地图动态绘制> 规则生成节点。`;
+        }
+    }
+    return output;
+};
+
+export const constructMapBaseContext = (mapData?: WorldMapData): string => {
+    if (!mapData) return "";
+    const factions = Array.isArray(mapData.factions) ? mapData.factions : [];
+    const basePayload = {
+        config: mapData.config || undefined,
+        factions: factions.length > 0 ? factions : undefined
+    };
+    if (!basePayload.config && !basePayload.factions) return "";
+    return `【地图基础】\n${JSON.stringify(basePayload, null, 2)}`;
+};
+
+export const constructTaskContext = (tasks: Task[], params: any): string => {
+    if (!tasks || tasks.length === 0) return "";
+
+    const activeTasks = tasks.filter(t => t.状态 === 'active');
+    const historyTasks = tasks.filter(t => t.状态 !== 'active');
+
+    let output = "[任务列表 (Quest Log)]\n";
+
+    if (activeTasks.length > 0) {
+        output += `>>> 进行中:\n${JSON.stringify(activeTasks, null, 2)}\n`;
+    }
+
+    if (historyTasks.length > 0) {
+        const compressed = historyTasks.map((t, idx) => {
+            const lastLog = t.日志 && t.日志.length > 0 ? t.日志[t.日志.length - 1].内容 : "无记录";
+            const taskIndex = tasks.indexOf(t);
+            const seq = taskIndex >= 0 ? taskIndex + 1 : (idx + 1);
+            return { 序号: seq, 标题: t.标题, 状态: t.状态, 评级: t.评级, 结案摘要: lastLog };
+        });
+        output += `>>> 历史记录:\n${JSON.stringify(compressed, null, 2)}`;
+    }
+
+    return output;
+};
+
+export const constructWorldContext = (world: any, params: any): string => {
+    const gameTime = params?.gameTime || world?.当前时间 || world?.下次更新;
+    const news = normalizeNewsItems(world?.头条新闻, gameTime).map(item => ({
+        标题: item.标题,
+        时间戳: item.时间戳,
+        来源: item.来源,
+        重要度: item.重要度
+    }));
+    const rumors = normalizeRumorItems(world?.街头传闻, gameTime).map(item => ({
+        主题: item.主题,
+        传播度: item.传播度,
+        可信度: item.可信度,
+        来源: item.来源
+    }));
+    return `[世界动态 (World State)]\n` +
+           `异常指数: ${world.异常指数}\n` +
+           `头条新闻: ${JSON.stringify(news)}\n` +
+           `街头传闻: ${JSON.stringify(rumors)}\n` +
+           `诸神神会: ${JSON.stringify(world.诸神神会 || {}, null, 0)}\n` +
+           `NPC后台跟踪: ${JSON.stringify(world.NPC后台跟踪 || [])}\n` +
+           `派阀格局: ${JSON.stringify(world.派阀格局 || {}, null, 0)}\n` +
+           `战争游戏: ${JSON.stringify(world.战争游戏 || {}, null, 0)}\n` +
+           `下次更新: ${world.下次更新 || "待定"}`;
+};
+
+const parseGameTimeLabel = (timestamp?: string) => {
+    if (!timestamp) return { dayLabel: "未知日", timeLabel: "??:??", sortValue: null as number | null };
+    const dayMatch = timestamp.match(/第(\d+)日/);
+    const timeMatch = timestamp.match(/(\d{1,2}):(\d{2})/);
+    const day = dayMatch ? parseInt(dayMatch[1], 10) : null;
+    const hour = timeMatch ? parseInt(timeMatch[1], 10) : null;
+    const minute = timeMatch ? parseInt(timeMatch[2], 10) : null;
+    const dayLabel = day !== null ? `第${day}日` : "未知日";
+    const timeLabel = hour !== null && minute !== null
+        ? `${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}`
+        : "??:??";
+    const sortValue = day !== null && hour !== null && minute !== null
+        ? (day * 24 * 60) + (hour * 60) + minute
+        : null;
+    return { dayLabel, timeLabel, sortValue };
+};
+
+export const constructPhoneContext = (phoneState: PhoneState | undefined, params: any): string => {
+    let output = "[手机通讯 (Phone)]\n";
+    if (!phoneState) return output + "（终端未接入）";
+
+    const device = phoneState.设备 || { 电量: 0, 当前信号: 0 };
+    const battery = typeof device.电量 === 'number' ? device.电量 : 0;
+    const signal = typeof device.当前信号 === 'number' ? device.当前信号 : 0;
+    const status = device.状态 || (battery <= 0 ? 'offline' : 'online');
+
+    output += `终端状态: 电量 ${battery}%, 信号 ${signal}/4, 状态 ${status}\n`;
+
+    const friends = Array.isArray(phoneState.联系人?.好友) ? phoneState.联系人.好友 : [];
+    const recent = Array.isArray(phoneState.联系人?.最近) ? phoneState.联系人.最近 : [];
+    if (friends.length > 0) output += `好友: ${friends.join(', ')}\n`;
+    if (recent.length > 0) output += `最近联系人: ${recent.join(', ')}\n`;
+
+    const perThreadLimit = typeof params?.perThreadLimit === 'number'
+        ? params.perThreadLimit
+        : (typeof params?.perTargetLimit === 'number' ? params.perTargetLimit : 10);
+    const includeMoments = params?.includeMoments !== false;
+    const momentLimit = typeof params?.momentLimit === 'number' ? params.momentLimit : 6;
+    const includePublicPosts = params?.includePublicPosts !== false;
+    const forumLimit = typeof params?.forumLimit === 'number' ? params.forumLimit : 6;
+
+    const targetFilter = Array.isArray(params?.targets) && params.targets.length > 0 ? new Set(params.targets) : null;
+    const targetLimits = params?.targetLimits || {};
+    const playerName = params?.playerName || 'Player';
+
+    const getSortValue = (m: PhoneMessage) => {
+        if (typeof m.timestampValue === 'number') return m.timestampValue;
+        const parsed = parseGameTimeLabel(m.时间戳);
+        if (parsed.sortValue !== null) return parsed.sortValue;
+        return 0;
+    };
+
+    const formatMessage = (m: PhoneMessage) => {
+        const time = m.时间戳 || '';
+        const sender = m.发送者 || '未知';
+        let content = m.内容 || '';
+        if (m.图片描述) content += ` (图片: ${m.图片描述})`;
+        if (m.引用?.内容) {
+            const quoteSender = m.引用.发送者 ? `${m.引用.发送者}: ` : '';
+            content += ` (引用: ${quoteSender}${m.引用.内容})`;
+        }
+        return `[${time}] ${sender}: ${content}`;
+    };
+
+    const buildThreadBlock = (label: string, threads: PhoneThread[], applyFilter: boolean) => {
+        if (!threads || threads.length === 0) return;
+        output += `${label}:\n`;
+        threads.forEach(t => {
+            if (applyFilter && targetFilter && !targetFilter.has(t.标题)) return;
+            const limitOverride = typeof targetLimits?.[t.标题] === 'number' ? targetLimits[t.标题] : perThreadLimit;
+            const messages = Array.isArray(t.消息) ? t.消息.slice().sort((a, b) => getSortValue(a) - getSortValue(b)) : [];
+            const trimmed = limitOverride > 0 ? messages.slice(-limitOverride) : messages;
+            if (trimmed.length === 0) return;
+            output += `- ${t.标题} (${t.类型})\n`;
+            if (t.摘要) {
+                const summaryStamp = t.摘要时间 ? ` 截至 ${t.摘要时间}` : '';
+                output += `  [摘要${summaryStamp}] ${t.摘要}\n`;
+            }
+            trimmed.forEach(m => {
+                output += `  ${formatMessage(m)}\n`;
+            });
+        });
+    };
+
+    buildThreadBlock("私聊", phoneState.对话?.私聊 || [], true);
+    buildThreadBlock("群聊", phoneState.对话?.群聊 || [], false);
+    buildThreadBlock("公共频道", phoneState.对话?.公共频道 || [], false);
+
+    if (includeMoments && Array.isArray(phoneState.朋友圈?.帖子)) {
+        const friendSet = new Set(friends);
+        const feed = phoneState.朋友圈?.仅好友可见
+            ? phoneState.朋友圈.帖子.filter(p => p.发布者 === playerName || friendSet.has(p.发布者))
+            : phoneState.朋友圈.帖子;
+        const sorted = [...feed].sort((a, b) => (a.timestampValue || 0) - (b.timestampValue || 0));
+        const trimmed = momentLimit > 0 ? sorted.slice(-momentLimit) : sorted;
+        if (trimmed.length > 0) {
+            output += "朋友圈动态:\n";
+            trimmed.forEach(m => {
+                const tags = Array.isArray(m.话题) && m.话题.length > 0 ? ` #${m.话题.join(' #')}` : '';
+                output += `- [${m.时间戳 || ''}] ${m.发布者}: ${m.内容}${tags}\n`;
+            });
+        }
+    }
+
+    if (includePublicPosts) {
+        const boards = normalizeForumBoards(phoneState.公共帖子?.板块);
+        const forumPosts = normalizeForumPosts(phoneState.公共帖子?.帖子, boards);
+        const sorted = [...forumPosts].sort((a, b) => (a.timestampValue || 0) - (b.timestampValue || 0));
+        const trimmed = forumLimit > 0 ? sorted.slice(-forumLimit) : sorted;
+        if (trimmed.length > 0) {
+            output += "公共论坛:\n";
+            trimmed.forEach(p => {
+                const tag = Array.isArray(p.话题标签) && p.话题标签.length > 0 ? ` [${p.话题标签.join('/')}]` : '';
+                const board = p.板块 ? `(${p.板块}) ` : '';
+                output += `- [${p.时间戳 || ''}] ${board}${p.发布者}: ${p.标题} - ${p.内容}${tag}\n`;
+            });
+        }
+    }
+
+    if (Array.isArray(phoneState.待发送) && phoneState.待发送.length > 0) {
+        const pendingBrief = phoneState.待发送.slice(0, 6).map(p => `${p.threadId} -> ${p.deliverAt}`).join(' | ');
+        output += `\n待发送队列: ${pendingBrief}${phoneState.待发送.length > 6 ? ' ...' : ''}`;
+    }
+
+    return output.trim();
+};
+
+export const constructPhoneSocialBrief = (confidants: Confidant[] = []): string => {
+    const list = confidants
+        .filter(c => c.已交换联系方式)
+        .map(c => ({
+            姓名: c.姓名,
+            关系: c.关系状态,
+            是否在场: !!c.是否在场,
+            位置: c.位置详情 || (c.坐标 ? `(${Math.round(c.坐标.x)},${Math.round(c.坐标.y)})` : undefined)
+        }));
+    return `[手机联系人摘要]\n${list.length > 0 ? JSON.stringify(list, null, 2) : '（暂无已交换联系方式的联系人）'}`;
+};
+
+export const constructPhoneTrackingBrief = (gameState: GameState): string => {
+    const tracks = Array.isArray(gameState.世界?.NPC后台跟踪) ? gameState.世界.NPC后台跟踪 : [];
+    if (tracks.length === 0) return `[NPC后台跟踪]\n（暂无在跟踪的NPC行动）`;
+    const contactSet = new Set((gameState.社交 || []).filter(c => c.已交换联系方式).map(c => c.姓名));
+    const filtered = tracks.filter(t => !contactSet.size || contactSet.has(t.NPC));
+    const trimmed = (filtered.length > 0 ? filtered : tracks).slice(0, 8).map(t => ({
+        NPC: t.NPC,
+        当前行动: t.当前行动,
+        位置: t.位置,
+        进度: t.进度,
+        预计完成: t.预计完成
+    }));
+    return `[NPC后台跟踪]\n${JSON.stringify(trimmed, null, 2)}`;
+};
+
+export const constructPhoneStoryBrief = (gameState: GameState): string => {
+    const story = gameState.剧情 || ({} as any);
+    const main = story.主线 || {};
+    const guide = story.引导 || {};
+    return `[剧情摘要]\n主线: ${main.当前阶段 || '未知'} / ${main.关键节点 || '未知'}\n引导目标: ${guide.当前目标 || '未知'}`;
+};
+
+export const constructPhoneEnvironmentBrief = (gameState: GameState): string => {
+    return `[当前环境]\n时间: ${gameState.当前日期 || ''} ${gameState.游戏时间 || ''}\n地点: ${gameState.当前地点 || '未知'} / 楼层: ${gameState.当前楼层 ?? '未知'} / 天气: ${gameState.天气 || '未知'}\n战斗中: ${gameState.战斗?.是否战斗中 ? '是' : '否'}`;
+};
+
+export const constructPhoneWorldBrief = (gameState: GameState): string => {
+    const world = gameState.世界 || ({} as any);
+    const news = normalizeNewsItems(world.头条新闻, gameState.游戏时间).slice(0, 5);
+    const rumors = normalizeRumorItems(world.街头传闻, gameState.游戏时间).slice(0, 5);
+    const newsText = news.length > 0 ? news.map(item => item.标题).join(' / ') : '无';
+    const rumorText = rumors.length > 0 ? rumors.map(item => item.主题).join(' / ') : '无';
+    return `[世界情报摘要]\n头条: ${newsText}\n传闻: ${rumorText}`;
+};
+
+export const constructPhoneWorldview = (settings: AppSettings): string => {
+    const modules = (settings.promptModules || [])
+        .filter(m => m.group === '世界观设定' && m.isActive)
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    if (modules.length === 0) return '';
+    return `[世界观设定]\n${modules.map(m => m.content).join('\n\n')}`;
+};
+
+export const constructPhoneMemoryBrief = (memory: MemorySystem | undefined): string => {
+    if (!memory) return '';
+    const short = Array.isArray(memory.shortTerm) ? memory.shortTerm.slice(-8) : [];
+    const medium = Array.isArray(memory.mediumTerm) ? memory.mediumTerm.slice(-4) : [];
+    const long = Array.isArray(memory.longTerm) ? memory.longTerm.slice(-2) : [];
+    if (short.length === 0 && medium.length === 0 && long.length === 0) return '';
+    const shortText = short.length > 0
+        ? short.map(s => `${s.timestamp || ''} ${s.content}`.trim()).join(' | ')
+        : '无';
+    const mediumText = medium.length > 0 ? medium.join(' | ') : '无';
+    const longText = long.length > 0 ? long.join(' | ') : '无';
+    return `[记忆摘要]\n短期: ${shortText}\n中期: ${mediumText}\n长期: ${longText}`;
+};
+
+export const constructInventoryContext = (
+    inventory: InventoryItem[],
+    archivedLoot: InventoryItem[],
+    publicLoot: InventoryItem[],
+    carrier: string | undefined,
+    params: any
+): string => {
+    let invContent = `[背包物品 (Inventory)]\n${JSON.stringify(inventory, null, 2)}\n\n` +
+        `[战利品保管库 (Archived Loot)]\n${JSON.stringify(archivedLoot || [], null, 2)}\n\n` +
+        `[公共战利品背包 (Public Loot - Carrier: ${carrier || 'Unknown'})]\n${JSON.stringify(publicLoot || [], null, 2)}`;
+    return invContent;
+};
+
+export const constructCombatContext = (combat: any, params: any): string => {
+    if (!combat || !combat.是否战斗中) return "";
+    const rawEnemies = combat.敌方;
+    const enemies = Array.isArray(rawEnemies) ? rawEnemies : (rawEnemies ? [rawEnemies] : []);
+    const formatEnemy = (enemy: any, index: number) => {
+        const currentHp = typeof enemy.当前生命值 === 'number' ? enemy.当前生命值 : (enemy.生命值 ?? 0);
+        const maxHp = typeof enemy.最大生命值 === 'number' ? enemy.最大生命值 : Math.max(currentHp || 0, 1);
+        const currentMp = typeof enemy.当前精神MP === 'number' ? enemy.当前精神MP : (enemy.精神力 ?? null);
+        const maxMp = typeof enemy.最大精神MP === 'number' ? enemy.最大精神MP : (enemy.最大精神力 ?? null);
+        return [
+            `#${index + 1} ${enemy.名称 || '未知敌人'}`,
+            `- 生命: ${currentHp}/${maxHp}`,
+            `- 精神MP: ${currentMp !== null && maxMp !== null ? `${currentMp}/${maxMp}` : '未知'}`,
+            `- 攻击力: ${enemy.攻击力 ?? '未知'}`,
+            `- 技能: ${(enemy.技能 && enemy.技能.length > 0) ? enemy.技能.join(' / ') : '无'}`,
+            `- 描述: ${enemy.描述 || '无'}`,
+        ].join('\n');
+    };
+    const enemyBlock = enemies.length > 0
+        ? enemies.map(formatEnemy).join('\n\n')
+        : "无敌对目标";
+    const battleLog = combat.战斗记录 ? combat.战斗记录.slice(-5).join(' | ') : "";
+    return `[战斗状态 (Combat State)]\n${enemyBlock}\n\n战况记录: ${battleLog}`;
+};
+
+export const constructMemoryContext = (
+    memory: MemorySystem,
+    logs: LogEntry[],
+    config: MemoryConfig,
+    params: any,
+    summary?: LogSummary[],
+    outline?: LogOutline[]
+): string => {
+    let output = "[记忆流 (Memory Stream)]\n";
+
+    if (outline && outline.length > 0) {
+        output += `【剧情大纲 (Story Outline)】:\n${JSON.stringify(outline, null, 2)}\n\n`;
+    }
+    if (summary && summary.length > 0) {
+        output += `【过往摘要 (Log Summaries)】:\n${JSON.stringify(summary.slice(-5), null, 2)}\n\n`;
+    }
+
+    const instantTurnLimit = config.instantLimit || 10; // Number of turns
+    const shortTermEntryLimit = config.shortTermLimit || 30; // Number of summaries
+    const excludeTurnIndex = typeof params?.excludeTurnIndex === 'number' ? params.excludeTurnIndex : null;
+    const excludePlayerInput = params?.excludePlayerInput === true;
+    const fallbackGameTime = typeof params?.fallbackGameTime === 'string' ? params.fallbackGameTime : "";
+    const filteredLogs = (excludePlayerInput && excludeTurnIndex !== null)
+        ? logs.filter(l => !(l.sender === 'player' && (l.turnIndex || 0) === excludeTurnIndex))
+        : logs;
+
+    const formatShortTermLabel = (entry: MemoryEntry) => {
+        const stamp = entry.timestamp || "";
+        const match = stamp.match(/第(\d+)日\s*(\d{1,2}:\d{2})/);
+        if (match) return `第${match[1]}日${match[2]}`;
+        if (stamp) return stamp.replace(/\s+/g, "");
+        if (!stamp && fallbackGameTime) return fallbackGameTime.replace(/\s+/g, "");
+        if (typeof entry.turnIndex === 'number') return `第${entry.turnIndex}日??:??`;
+        return "第?日??:??";
+    };
+
+    if (memory.longTerm?.length) {
+        output += `【长期记忆 (Long Term)】:\n${memory.longTerm.join('\n')}\n\n`;
+    }
+
+    if (memory.mediumTerm?.length) {
+        output += `【中期记忆 (Medium Term)】:\n${memory.mediumTerm.join('\n')}\n\n`;
+    }
+
+    const allTurns = Array.from(new Set(filteredLogs.map(l => l.turnIndex || 0))).sort((a, b) => b - a);
+    const activeInstantTurns = allTurns.slice(0, instantTurnLimit);
+    const minInstantTurn = activeInstantTurns.length > 0 ? activeInstantTurns[activeInstantTurns.length - 1] : 0;
+
+    const validShortTerms = memory.shortTerm
+        .filter(m => (m.turnIndex || 0) < minInstantTurn)
+        .slice(-shortTermEntryLimit);
+
+    if (validShortTerms.length > 0) {
+        output += `【短期记忆 (Short Term Summary)】:\n${validShortTerms.map(m => `[${formatShortTermLabel(m)}]${m.content}`).join('\n')}\n\n`;
+    }
+
+    const instantLogs = filteredLogs.filter(l => (l.turnIndex || 0) >= minInstantTurn);
+
+    if (instantLogs.length > 0) {
+        output += `【即时剧情 (Instant Log - Recent ${activeInstantTurns.length} Turns)】:\n`;
+
+        let currentTurn = -1;
+        instantLogs.forEach(l => {
+            const turn = l.turnIndex || 0;
+            if (turn !== currentTurn) {
+                currentTurn = turn;
+                const logTime = l.gameTime || fallbackGameTime || '??:??';
+                output += `\n[Turn ${currentTurn} | ${logTime}]\n`;
+            }
+            output += `[${l.sender}]: ${l.text}\n`;
+        });
+    } else {
+        output += "【即时剧情】: (暂无新消息)";
+    }
+
+    return output.trim();
+};
+
+export const buildPlayerDataContext = (playerData: GameState["角色"], difficultySetting: Difficulty): string => {
+    const { 头像, 生命值, 最大生命值, ...cleanPlayerData } = playerData;
+    const filteredPlayerData = difficultySetting === Difficulty.EASY
+        ? { ...cleanPlayerData, 生命值, 最大生命值 }
+        : cleanPlayerData;
+    return `[玩家数据 (Player Data)]\n${JSON.stringify(filteredPlayerData, null, 2)}`;
+};

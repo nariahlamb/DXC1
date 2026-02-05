@@ -2,45 +2,30 @@
 import { useState, useEffect, useRef } from 'react';
 import { GameState, AppSettings, LogEntry, InventoryItem, TavernCommand, ActionOption, PhoneMessage, PhoneThread, PhonePendingMessage, Confidant, MemorySystem, MemoryEntry, SaveSlot, Task, ContextModuleConfig, PhonePost, PhoneAIResponse, ForumPost, ForumReply } from '../types';
 import { createNewGameState } from '../utils/dataMapper';
-import { computeMaxCarry, computeMaxHp, computeMaxMind, computeMaxStamina } from '../utils/characterMath';
+import { advanceGameTimeByMinutes, formatGameTime, gameTimeToMinutes, parseGameTime, parseGameTimeParts } from './gameLogic/time';
+import { ensurePhoneStateBase } from './gameLogic/phoneUtils';
 import { applyDynamicLandmarks } from '../utils/mapDynamic';
-import { generateDungeonMasterResponse, generatePhoneResponse, generateWorldInfoResponse, DEFAULT_PROMPT_MODULES, DEFAULT_MEMORY_CONFIG, dispatchAIRequest, generateMemorySummary, extractThinkingBlocks, parseAIResponseText, mergeThinkingSegments, resolveServiceConfig, generateServiceCommands } from '../utils/ai';
-import { P_MEM_S2M, P_MEM_M2L } from '../prompts';
+import { ensureDerivedStats, migrateNpcActionsToTracking } from './gameLogic/state';
+import { generateDungeonMasterResponse, generatePhoneResponse, generateWorldInfoResponse, DEFAULT_PROMPT_MODULES, DEFAULT_MEMORY_CONFIG, dispatchAIRequest, extractThinkingBlocks, parseAIResponseText, mergeThinkingSegments, resolveServiceConfig, generateServiceCommands } from '../utils/ai';
 import { Difficulty } from '../types/enums';
 import { normalizePhoneState } from '../utils/normalizers';
 import { createMicroserviceQueue } from '../utils/microserviceQueue';
+import { useCommandQueue, CommandItem } from './gameLogic/commandQueue';
+import { useSettingsManager } from './gameLogic/settings';
+import { useMemorySummaryManager } from './gameLogic/memorySummary';
+import {
+    handleSetEncounterRows,
+    handleUpsertBattleMapRows,
+    handleSetMapVisuals,
+    handleConsumeDiceRows,
+    handleAppendLogSummary,
+    handleAppendLogOutline,
+    handleSetActionOptions,
+    handleUpsertNPC,
+    handleUpsertInventory
+} from './gameLogic/extendedCommands';
 
 type CommandKind = 'EQUIP' | 'UNEQUIP' | 'USE' | 'TOGGLE';
-
-interface CommandItem {
-    id: string;
-    text: string;
-    undoAction?: () => void;
-    dedupeKey?: string;
-    kind?: CommandKind;
-    slotKey?: string;
-    itemId?: string;
-    itemName?: string;
-    quantity?: number;
-}
-
-type MemorySummaryPhase = 'preview' | 'processing' | 'result';
-type MemorySummaryType = 'S2M' | 'M2L';
-
-interface MemorySummaryState {
-    phase: MemorySummaryPhase;
-    type: MemorySummaryType;
-    entries: MemoryEntry[] | string[];
-    summary?: string;
-}
-
-interface PendingInteraction {
-    input: string;
-    contextType: 'ACTION' | 'PHONE';
-    commandsOverride?: string[];
-    stateOverride?: GameState;
-    logInputOverride?: string;
-}
 
 const DEFAULT_AI_CONFIG = {
     provider: 'gemini' as const,
@@ -157,96 +142,6 @@ const createStorageSnapshot = (state: GameState): GameState => {
     return copy;
 };
 
-const migrateNpcActionsToTracking = (state: GameState): GameState => {
-    if (!state || !Array.isArray(state.社交) || state.社交.length === 0) return state;
-    const world = state.世界 || ({} as any);
-    const existing = Array.isArray(world.NPC后台跟踪) ? [...world.NPC后台跟踪] : [];
-    const existingNames = new Set(existing.map((t: any) => t.NPC));
-    let changed = false;
-    const nextConfidants = state.社交.map((c: any) => {
-        if (c?.当前行动) {
-            if (!existingNames.has(c.姓名)) {
-                existing.push({
-                    NPC: c.姓名,
-                    当前行动: c.当前行动,
-                    位置: c.位置详情,
-                    预计完成: undefined,
-                    进度: undefined
-                });
-                existingNames.add(c.姓名);
-            }
-            const { 当前行动, ...rest } = c;
-            changed = true;
-            return rest;
-        }
-        return c;
-    });
-    if (!changed) return state;
-    return {
-        ...state,
-        社交: nextConfidants,
-        世界: {
-            ...world,
-            NPC后台跟踪: existing
-        }
-    };
-};
-
-const ensureDerivedStats = (state: GameState): GameState => {
-    if (!state?.角色) return state;
-    const baseAbilities = state.角色.隐藏基础能力 || { 力量: 0, 耐久: 0, 灵巧: 0, 敏捷: 0, 魔力: 0 };
-    const maxCarry = computeMaxCarry(state.角色);
-    const maxHp = computeMaxHp(state.角色);
-    const maxMind = computeMaxMind(state.角色);
-    const maxStamina = computeMaxStamina(state.角色);
-    const nextMap = state.地图 ? {
-        ...state.地图,
-        macroLocations: Array.isArray(state.地图.macroLocations) ? state.地图.macroLocations : [],
-        midLocations: Array.isArray(state.地图.midLocations) ? state.地图.midLocations : [],
-        smallLocations: Array.isArray(state.地图.smallLocations) ? state.地图.smallLocations : [],
-        surfaceLocations: Array.isArray(state.地图.surfaceLocations) ? state.地图.surfaceLocations : [],
-        dungeonStructure: Array.isArray(state.地图.dungeonStructure) ? state.地图.dungeonStructure : []
-    } : state.地图;
-    const hasBodyParts = !!state.角色.身体部位;
-    let nextBodyParts = state.角色.身体部位;
-    if (hasBodyParts) {
-        const cap = (value: number) => Math.max(1, Math.round(value));
-        const mkPart = (ratio: number, current?: number) => {
-            const max = cap(maxHp * ratio);
-            return { 当前: Math.min(current ?? max, max), 最大: max };
-        };
-        const b = state.角色.身体部位!;
-        nextBodyParts = {
-            头部: mkPart(0.15, b.头部?.当前),
-            胸部: mkPart(0.30, b.胸部?.当前),
-            腹部: mkPart(0.15, b.腹部?.当前),
-            左臂: mkPart(0.10, b.左臂?.当前),
-            右臂: mkPart(0.10, b.右臂?.当前),
-            左腿: mkPart(0.10, b.左腿?.当前),
-            右腿: mkPart(0.10, b.右腿?.当前)
-        };
-    }
-    const nextCurrentHp = hasBodyParts
-        ? Object.values(nextBodyParts || {}).reduce((sum: number, p: any) => sum + (p?.当前 || 0), 0)
-        : Math.min(state.角色.生命值 || maxHp, maxHp);
-    return {
-        ...state,
-        角色: {
-            ...state.角色,
-            最大负重: maxCarry,
-            隐藏基础能力: baseAbilities,
-            最大生命值: maxHp,
-            生命值: nextCurrentHp,
-            最大精神力: maxMind,
-            精神力: Math.min(state.角色.精神力 ?? maxMind, maxMind),
-            最大体力: maxStamina,
-            体力: Math.min(state.角色.体力 ?? maxStamina, maxStamina),
-            身体部位: nextBodyParts
-        },
-        地图: nextMap
-    };
-};
-
 type DurabilityAction = 'attack' | 'skill' | 'magic' | 'guard';
 
 const classifyDurabilityAction = (input: string): DurabilityAction | null => {
@@ -294,9 +189,41 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         return ensureDerivedStats(migrateNpcActionsToTracking(createNewGameState("Adventurer", "男", "Human")));
     });
 
-    const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
-    const [commandQueue, setCommandQueue] = useState<CommandItem[]>([]);
-    const [pendingCommands, setPendingCommands] = useState<CommandItem[]>([]);
+    const { settings, setSettings, saveSettings } = useSettingsManager({ defaultSettings: DEFAULT_SETTINGS, gameState });
+    const {
+        memorySummaryState,
+        setMemorySummaryState,
+        pendingInteraction,
+        setPendingInteraction,
+        getMemorySummaryRequest,
+        confirmMemorySummary,
+        applyMemorySummary,
+        cancelMemorySummary
+    } = useMemorySummaryManager({
+        settings,
+        setGameState,
+        onResumePendingInteraction: (pending, nextState) => {
+            setDraftInput('');
+            handleAIInteractionRef.current?.(
+                pending.input,
+                pending.contextType,
+                pending.commandsOverride,
+                nextState,
+                true,
+                pending.logInputOverride
+            );
+        },
+        clearDraftInput: () => setDraftInput(''),
+    });
+    const {
+        commandQueue,
+        pendingCommands,
+        addToQueue,
+        removeFromQueue,
+        clearPendingCommands,
+        consumeCommandQueue,
+        setPendingCommands,
+    } = useCommandQueue();
     const [currentOptions, setCurrentOptions] = useState<ActionOption[]>([]);
     const [lastAIResponse, setLastAIResponse] = useState<string>('');
     const [lastAIThinking, setLastAIThinking] = useState<string>('');
@@ -307,113 +234,17 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     const [phoneProcessingScope, setPhoneProcessingScope] = useState<'chat' | 'moment' | 'forum' | 'sync' | null>(null);
     const [draftInput, setDraftInput] = useState<string>('');
     const [snapshotState, setSnapshotState] = useState<GameState | null>(null);
-    const [memorySummaryState, setMemorySummaryState] = useState<MemorySummaryState | null>(null);
-    const [pendingInteraction, setPendingInteraction] = useState<PendingInteraction | null>(null);
     const [phoneNotifications, setPhoneNotifications] = useState<{ id: string; title: string; message: string }[]>([]);
     const microserviceQueueRef = useRef(createMicroserviceQueue());
     const silentUpdateInFlight = useRef(false);
     const lastWorldUpdateRef = useRef<string | null>(null);
     const abortControllerRef = useRef<AbortController | null>(null);
     const phoneSummaryInFlight = useRef<Set<string>>(new Set());
+    const handleAIInteractionRef = useRef<((...args: any[]) => void) | null>(null);
 
     useEffect(() => {
-        const savedSettings = localStorage.getItem('danmachi_settings');
-        if (savedSettings) {
-            try {
-                const parsed = JSON.parse(savedSettings);
-                const renameMap: Record<string, string> = {
-                    'Easy Mode': '难度-轻松',
-                    'Normal Mode': '难度-普通',
-                    'Hard Mode': '难度-困难',
-                    'Hell Mode': '难度-地狱',
-                    'Physiology Easy': '生理-轻松',
-                    'Physiology Normal': '生理-普通',
-                    'Physiology Hard': '生理-困难',
-                    'Physiology Hell': '生理-地狱'
-                };
-                const savedModules = Array.isArray(parsed.promptModules) ? parsed.promptModules : [];
-                const savedMap = new Map(savedModules.map((m: any) => [m.id, m]));
-                const mergedDefaults = DEFAULT_PROMPT_MODULES.map(def => {
-                    const saved = savedMap.get(def.id);
-                    if (!saved) return def;
-                    const renamed = renameMap[saved.name] ? def.name : saved.name;
-                    return { ...def, ...saved, name: renamed };
-                });
-                const defaultIds = new Set(DEFAULT_PROMPT_MODULES.map(m => m.id));
-                const extraModules = savedModules.filter((m: any) => !defaultIds.has(m.id) && m.id !== 'world_if');
-                const mergedPromptModules = [...mergedDefaults, ...extraModules];
-                let mergedAiConfig = {
-                    ...DEFAULT_SETTINGS.aiConfig,
-                    ...(parsed.aiConfig || {}),
-                    services: {
-                        ...DEFAULT_SETTINGS.aiConfig.services,
-                        ...(parsed.aiConfig?.services || {})
-                    },
-                    serviceOverridesEnabled: {
-                        ...DEFAULT_SETTINGS.aiConfig.serviceOverridesEnabled,
-                        ...(parsed.aiConfig?.serviceOverridesEnabled || {})
-                    }
-                };
-                if (mergedAiConfig.useServiceOverrides === undefined && parsed.aiConfig?.mode === 'separate') {
-                    mergedAiConfig = {
-                        ...mergedAiConfig,
-                        useServiceOverrides: true,
-                        serviceOverridesEnabled: {
-                            social: true,
-                            world: true,
-                            npcSync: true,
-                            npcBrain: true,
-                            phone: true
-                        }
-                    };
-                }
-                setSettings({ ...DEFAULT_SETTINGS, ...parsed, promptModules: mergedPromptModules, aiConfig: mergedAiConfig });
-            } catch(e) { console.warn("Settings corrupted"); }
-        }
-    }, []);
-
-    useEffect(() => {
-        if (!gameState.游戏难度) return;
-        setSettings(prev => {
-            const currentDiff = gameState.游戏难度 || Difficulty.NORMAL;
-            let hasChanged = false;
-            const newPromptModules = prev.promptModules.map(mod => {
-                let shouldBeActive = mod.isActive;
-                if (mod.group === '难度系统') {
-                    if (currentDiff === Difficulty.EASY && mod.id === 'diff_easy') shouldBeActive = true;
-                    else if (currentDiff === Difficulty.NORMAL && mod.id === 'diff_normal') shouldBeActive = true;
-                    else if (currentDiff === Difficulty.HARD && mod.id === 'diff_hard') shouldBeActive = true;
-                    else if (currentDiff === Difficulty.HELL && mod.id === 'diff_hell') shouldBeActive = true;
-                    else shouldBeActive = false;
-                }
-                if (mod.group === '生理系统') {
-                    if (currentDiff === Difficulty.EASY && mod.id === 'phys_easy') shouldBeActive = true;
-                    else if (currentDiff === Difficulty.NORMAL && mod.id === 'phys_normal') shouldBeActive = true;
-                    else if (currentDiff === Difficulty.HARD && mod.id === 'phys_hard') shouldBeActive = true;
-                    else if (currentDiff === Difficulty.HELL && mod.id === 'phys_hell') shouldBeActive = true;
-                    else shouldBeActive = false;
-                }
-                if (mod.group === '判定系统') {
-                    if (currentDiff === Difficulty.EASY && mod.id === 'judge_easy') shouldBeActive = true;
-                    else if (currentDiff === Difficulty.NORMAL && mod.id === 'judge_normal') shouldBeActive = true;
-                    else if (currentDiff === Difficulty.HARD && mod.id === 'judge_hard') shouldBeActive = true;
-                    else if (currentDiff === Difficulty.HELL && mod.id === 'judge_hell') shouldBeActive = true;
-                    else shouldBeActive = false;
-                }
-                if (shouldBeActive !== mod.isActive) {
-                    hasChanged = true;
-                    return { ...mod, isActive: shouldBeActive };
-                }
-                return mod;
-            });
-            if (hasChanged) return { ...prev, promptModules: newPromptModules };
-            return prev;
-        });
-    }, [gameState.游戏难度]);
-
-    useEffect(() => {
-        if (gameState.回合数 > 1) {
-            const slotNum = ((gameState.回合数 - 1) % 3) + 1;
+        if (gameState.回合数 >= 1) {
+            const slotNum = Math.max(1, ((gameState.回合数 - 1) % 3) + 1);
             const saveKey = `danmachi_save_auto_${slotNum}`;
             const optimizedState = createStorageSnapshot(gameState);
             const saveData: SaveSlot = {
@@ -428,7 +259,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 localStorage.setItem(saveKey, JSON.stringify(saveData));
             } catch (e) { console.error("Auto-save quota exceeded", e); }
         }
-    }, [gameState.回合数, gameState.当前地点]);
+    }, [gameState.回合数, gameState.当前地点, gameState.角色.头像, gameState.社交]);
 
     useEffect(() => {
         if (!gameState.地图) return;
@@ -558,7 +389,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     };
 
     const processTavernCommands = (state: GameState, commands: TavernCommand[]): { newState: GameState, logs: LogEntry[] } => {
-        let nextState = JSON.parse(JSON.stringify(state)); 
+        let nextState = JSON.parse(JSON.stringify(state));
         const systemLogs: LogEntry[] = [];
         if (Array.isArray(commands)) {
             commands.forEach(cmd => {
@@ -569,7 +400,52 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                         console.warn('Command failed: missing action/key', cmd);
                         return;
                     }
-                    updateStateByPath(nextState, normalizedKey, (cmd as any)?.value, normalizedAction);
+
+                    // Route extended actions
+                    let handled = false;
+                    switch (normalizedAction) {
+                        case 'set_encounter_rows':
+                            handleSetEncounterRows(nextState, (cmd as any)?.value);
+                            handled = true;
+                            break;
+                        case 'upsert_battle_map_rows':
+                            handleUpsertBattleMapRows(nextState, (cmd as any)?.value);
+                            handled = true;
+                            break;
+                        case 'set_map_visuals':
+                            handleSetMapVisuals(nextState, (cmd as any)?.value);
+                            handled = true;
+                            break;
+                        case 'consume_dice_rows':
+                            handleConsumeDiceRows(nextState, (cmd as any)?.value);
+                            handled = true;
+                            break;
+                        case 'append_log_summary':
+                            handleAppendLogSummary(nextState, (cmd as any)?.value);
+                            handled = true;
+                            break;
+                        case 'append_log_outline':
+                            handleAppendLogOutline(nextState, (cmd as any)?.value);
+                            handled = true;
+                            break;
+                        case 'set_action_options':
+                            handleSetActionOptions(nextState, (cmd as any)?.value, settings);
+                            handled = true;
+                            break;
+                        case 'upsert_npc':
+                            handleUpsertNPC(nextState, (cmd as any)?.value);
+                            handled = true;
+                            break;
+                        case 'upsert_inventory':
+                            handleUpsertInventory(nextState, (cmd as any)?.value);
+                            handled = true;
+                            break;
+                    }
+
+                    // If not an extended action, use legacy path-based handler
+                    if (!handled) {
+                        updateStateByPath(nextState, normalizedKey, (cmd as any)?.value, normalizedAction);
+                    }
                 } catch (e) {
                     const action = (cmd as any)?.action ?? (cmd as any)?.type;
                     const key = (cmd as any)?.key ?? (cmd as any)?.path;
@@ -585,85 +461,10 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         return { newState: nextState, logs: systemLogs };
     };
 
-    const getMemorySummaryRequest = (currentState: GameState): MemorySummaryState | null => {
-        const config = settings.memoryConfig || DEFAULT_MEMORY_CONFIG;
-        const shortTermLimit = config.shortTermLimit || 0;
-        const mediumTermLimit = config.mediumTermLimit || 0;
-
-        if (shortTermLimit > 0 && currentState.记忆.shortTerm.length >= shortTermLimit) {
-            return { phase: 'preview', type: 'S2M', entries: [...currentState.记忆.shortTerm] };
-        }
-        if (mediumTermLimit > 0 && currentState.记忆.mediumTerm.length >= mediumTermLimit) {
-            return { phase: 'preview', type: 'M2L', entries: [...currentState.记忆.mediumTerm] };
-        }
-        return null;
-    };
-
     const isAbortError = (error: any) => {
         if (!error) return false;
         if (error.name === 'AbortError') return true;
         return /abort/i.test(error.message || '');
-    };
-
-    const parseGameTimeParts = (input?: string) => {
-        if (!input) return null;
-        const dayMatch = input.match(/第?(\d+)日/);
-        const timeMatch = input.match(/(\d{1,2}):(\d{2})/);
-        if (!dayMatch || !timeMatch) return null;
-        const day = parseInt(dayMatch[1], 10);
-        const hour = parseInt(timeMatch[1], 10);
-        const minute = parseInt(timeMatch[2], 10);
-        if ([day, hour, minute].some(n => Number.isNaN(n))) return null;
-        return { day, hour, minute };
-    };
-
-    const parseGameTime = (input?: string) => {
-        return gameTimeToMinutes(input);
-    };
-
-    const gameTimeToMinutes = (input?: string) => {
-        const parts = parseGameTimeParts(input);
-        if (!parts) return null;
-        return parts.day * 24 * 60 + parts.hour * 60 + parts.minute;
-    };
-
-    const formatGameTime = (day: number, hour: number, minute: number) => {
-        const h = Math.max(0, Math.min(23, hour));
-        const m = Math.max(0, Math.min(59, minute));
-        return `第${day}日 ${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
-    };
-
-    const advanceDateString = (dateStr: string, dayDelta: number) => {
-        if (!dateStr || !dayDelta) return dateStr;
-        const parts = dateStr.split('-').map(n => parseInt(n, 10));
-        if (parts.length !== 3 || parts.some(n => Number.isNaN(n))) return dateStr;
-        const [y, m, d] = parts;
-        const base = new Date(Date.UTC(y, m - 1, d));
-        if (Number.isNaN(base.getTime())) return dateStr;
-        base.setUTCDate(base.getUTCDate() + dayDelta);
-        const yy = base.getUTCFullYear().toString().padStart(4, '0');
-        const mm = (base.getUTCMonth() + 1).toString().padStart(2, '0');
-        const dd = base.getUTCDate().toString().padStart(2, '0');
-        return `${yy}-${mm}-${dd}`;
-    };
-
-    const advanceGameTimeByMinutes = (currentTime: string, minutes: number) => {
-        const parts = parseGameTimeParts(currentTime);
-        if (!parts || !Number.isFinite(minutes)) return { time: currentTime, dayDelta: 0 };
-        const total = parts.day * 24 * 60 + parts.hour * 60 + parts.minute + minutes;
-        const nextDay = Math.max(1, Math.floor(total / (24 * 60)));
-        const remainder = total - nextDay * 24 * 60;
-        const hour = Math.floor(remainder / 60);
-        const minute = remainder % 60;
-        const dayDelta = nextDay - parts.day;
-        return { time: formatGameTime(nextDay, hour, minute), dayDelta };
-    };
-
-    const ensurePhoneStateBase = (state: GameState) => {
-        if (!state.手机) return state;
-        const phone = state.手机;
-        if (!phone.待发送) phone.待发送 = [];
-        return state;
     };
 
     const isPhoneLocallyAvailable = (state: GameState) => {
@@ -685,7 +486,11 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         return !!resolved?.apiKey;
     };
 
-    const isMicroserviceMode = () => settings.aiConfig?.mode === 'separate';
+    const isMicroserviceMode = () => {
+        const mode = settings.aiConfig?.mode;
+        // Allow 'separate' explicitly, OR 'unified' if it's treated as capable of dispatching services
+        return mode === 'separate' || mode === 'unified';
+    };
 
     const isServiceConfigured = (serviceKey: string) => {
         try {
@@ -725,6 +530,24 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             叙事: meta.logs,
             已应用指令: meta.appliedCommands
         };
+
+        // Include new optional TavernDB collections if they exist
+        if (state.遭遇 && state.遭遇.length > 0) {
+            payload.遭遇 = state.遭遇;
+        }
+        if (state.战斗?.地图 && state.战斗.地图.length > 0) {
+            payload.战斗地图 = state.战斗.地图;
+        }
+        if (state.战斗?.视觉) {
+            payload.战斗视觉 = state.战斗.视觉;
+        }
+        if (state.骰池 && state.骰池.length > 0) {
+            payload.骰池 = state.骰池;
+        }
+        if (state.可选行动列表 && state.可选行动列表.length > 0) {
+            payload.可选行动列表 = state.可选行动列表;
+        }
+
         if (serviceKey === 'npcSync') {
             payload.社交 = socialBrief.map(c => ({
                 姓名: c.姓名,
@@ -1229,7 +1052,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 setTimeout(() => setDraftInput(input), 0);
                 return;
             }
-            const summaryRequest = getMemorySummaryRequest(baseState);
+            const summaryRequest = getMemorySummaryRequest(baseState, settings);
             if (summaryRequest) {
                 pushDebugToast(
                     'MEMORY',
@@ -1443,168 +1266,21 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         }
     };
 
-    const normalizeSummaryText = (summaryText: string): string => {
-        if (!summaryText) return summaryText;
-        let cleaned = summaryText.trim();
-        if (!cleaned) return summaryText;
-        if (cleaned.includes('```')) {
-            cleaned = cleaned.replace(/```json/gi, '').replace(/```/g, '').trim();
-        }
-        const tryParse = (value: string) => {
-            try { return JSON.parse(value); } catch { return null; }
-        };
-        const parsed = /^[\[{]/.test(cleaned) ? tryParse(cleaned) : null;
-        if (parsed) {
-            if (typeof parsed === 'string') return parsed.trim();
-            if (Array.isArray(parsed)) {
-                const joined = parsed.filter(v => typeof v === 'string').join('\n').trim();
-                if (joined) return joined;
-            }
-            if (typeof parsed === 'object') {
-                const candidates = ['summary', 'content', 'text', 'result', 'value'];
-                for (const key of candidates) {
-                    const val = (parsed as any)[key];
-                    if (typeof val === 'string' && val.trim()) return val.trim();
-                }
-                const values = Object.values(parsed).filter(v => typeof v === 'string') as string[];
-                const joined = values.join('\n').trim();
-                if (joined) return joined;
-            }
-        }
-        return cleaned;
-    };
-
-    const confirmMemorySummary = async () => {
-        if (!memorySummaryState || memorySummaryState.phase !== 'preview') return;
-        setMemorySummaryState({ ...memorySummaryState, phase: 'processing' });
-
-        try {
-            let fakeLogs: LogEntry[] = [];
-            if (memorySummaryState.type === 'S2M') {
-                fakeLogs = (memorySummaryState.entries as MemoryEntry[]).map(m => ({
-                    text: m.content,
-                    sender: 'Memory',
-                    id: '',
-                    timestamp: 0
-                } as LogEntry));
-            } else {
-                fakeLogs = (memorySummaryState.entries as string[]).map(text => ({
-                    text,
-                    sender: 'Memory',
-                    id: '',
-                    timestamp: 0
-                } as LogEntry));
-            }
-
-            const summaryText = await generateMemorySummary(fakeLogs, memorySummaryState.type, settings);
-            const normalizedSummary = normalizeSummaryText(summaryText);
-            setMemorySummaryState({ ...memorySummaryState, phase: 'result', summary: normalizedSummary });
-        } catch (e) {
-            setMemorySummaryState({ ...memorySummaryState, phase: 'result', summary: '总结失败，请重试或手动编辑。' });
-        }
-    };
-
-    const applyMemorySummary = (summaryText: string) => {
-        if (!memorySummaryState) return;
-        const finalSummary = normalizeSummaryText(summaryText);
-
-        let nextState: GameState | null = null;
-        setGameState(prev => {
-            const nextMemory = { ...prev.记忆 };
-            if (memorySummaryState.type === 'S2M') {
-                nextMemory.shortTerm = [];
-                nextMemory.mediumTerm = [...nextMemory.mediumTerm, finalSummary];
-            } else {
-                nextMemory.mediumTerm = [];
-                nextMemory.longTerm = [...nextMemory.longTerm, finalSummary];
-            }
-            nextState = { ...prev, 记忆: nextMemory };
-            return nextState;
-        });
-
-        if (!nextState) return;
-
-        const followup = getMemorySummaryRequest(nextState);
-        if (followup) {
-            setMemorySummaryState(followup);
-            return;
-        }
-
-        setMemorySummaryState(null);
-        const pending = pendingInteraction;
-        setPendingInteraction(null);
-        if (pending) {
-            setDraftInput('');
-            handleAIInteraction(
-                pending.input,
-                pending.contextType,
-                pending.commandsOverride,
-                nextState,
-                true,
-                pending.logInputOverride
-            );
-        }
-    };
-
-    const cancelMemorySummary = () => {
-        setMemorySummaryState(null);
-        setPendingInteraction(null);
-    };
 
     const updateConfidant = (id: string, updates: Partial<Confidant>) => {
         setGameState(prev => ({ ...prev, 社交: prev.社交.map(c => c.id === id ? { ...c, ...updates } : c) }));
     };
     const updateMemory = (newMem: MemorySystem) => setGameState(prev => ({ ...prev, 记忆: newMem }));
 
-    const addToQueue = (
-        cmd: string,
-        undoAction?: () => void,
-        dedupeKey?: string,
-        meta?: Partial<CommandItem>
-    ) => {
-        const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        const nextItem: CommandItem = { id, text: cmd, undoAction, dedupeKey, ...meta };
-        setCommandQueue(prev => {
-            if (dedupeKey) {
-                const existingIdx = prev.findIndex(c => c.dedupeKey === dedupeKey);
-                if (existingIdx >= 0) {
-                    return prev.filter((_, i) => i !== existingIdx);
-                }
-            }
-
-            if ((nextItem.kind === 'EQUIP' || nextItem.kind === 'UNEQUIP') && nextItem.slotKey) {
-                const conflictIdx = prev.findIndex(c =>
-                    (c.kind === 'EQUIP' || c.kind === 'UNEQUIP') &&
-                    c.slotKey === nextItem.slotKey &&
-                    c.kind !== nextItem.kind
-                );
-                if (conflictIdx >= 0) {
-                    return prev.filter((_, i) => i !== conflictIdx);
-                }
-            }
-
-            return [...prev, nextItem];
-        });
-    };
-
-    const removeFromQueue = (id: string) => setCommandQueue(prev => prev.filter(c => c.id !== id));
-    const clearPendingCommands = () => setPendingCommands([]);
-    const consumeCommandQueue = (): CommandItem[] => {
-        if (commandQueue.length === 0) return [];
-        const current = [...commandQueue];
-        setPendingCommands(current);
-        setCommandQueue([]);
-        return current;
-    };
-    const stopInteraction = () => { 
+    const stopInteraction = () => {
         if (abortControllerRef.current) {
             abortControllerRef.current.abort();
             abortControllerRef.current = null;
         }
-        setIsProcessing(false); 
-        setIsStreaming(false); 
+        setIsProcessing(false);
+        setIsStreaming(false);
         setGameState(prev => ({ ...prev, 处理中: false }));
-        clearPendingCommands(); 
+        clearPendingCommands();
     };
     const handlePhoneSyncPlan = async (plan: any, baseState: GameState) => {
         const localCheck = isPhoneLocallyAvailable(baseState);
@@ -2247,7 +1923,6 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         }
         if (input) handleAIInteraction(input, 'ACTION');
     };
-    const saveSettings = (newSettings: AppSettings) => { setSettings(newSettings); localStorage.setItem('danmachi_settings', JSON.stringify(newSettings)); };
     const handleReroll = () => {
         if (isProcessing) return;
         const logs = gameState.日志;

@@ -37,4 +37,60 @@
   \`{"action":"add", "key":"gameState.社交[3].好感度", "value":5}\`
 - **互动记忆写入**:
   \`{"action":"push", "key":"gameState.社交[3].记忆", "value":{"内容":"对方询问了当前委托并约定稍后回信。","时间戳":"当前时间"}}\`
+- **NPC状态更新 (TavernDB扩展)**:
+  \`{"action":"set", "key":"gameState.社交[2].当前状态", "value":"在场"}\`
+  \`{"action":"set", "key":"gameState.社交[2].所在位置", "value":"豊饒的女主人酒馆"}\`
+
+**C1. 全局状态指令 (TavernDB扩展)**
+- **场景描述更新**:
+  \`{"action":"set", "key":"gameState.场景描述", "value":"昏暗的地下城走廊，空气潮湿，远处传来野兽的低吼声。"}\`
+- **时间推进**:
+  \`{"action":"set", "key":"gameState.上轮时间", "value":"1000-01-03 14:30"}\`
+  \`{"action":"set", "key":"gameState.游戏时间", "value":"第3日 16:45"}\`
+  \`{"action":"set", "key":"gameState.流逝时长", "value":"2小时15分钟"}\`
+- **战斗模式切换**:
+  \`{"action":"set", "key":"gameState.战斗模式", "value":"战斗中"}\`
+- **系统通知**:
+  \`{"action":"set", "key":"gameState.系统通知", "value":"你的恩惠已更新，请前往眷族本部查看。"}\`
+
+**D. 扩展指令 (TavernDB风格)**
+□ **战斗遭遇管理** (set_encounter_rows) - 设置整个遭遇列表 (替换语义)
+  \`{"action":"set_encounter_rows", "key":"gameState.遭遇", "value":[{"id":"Enc_001", "名称":"哥布林小队", "类型":"战斗", "状态":"进行中", "描述":"3只哥布林正在巡逻", "参与者":["Bell","Lili"], "位置":{"x":100,"y":200}}]}\`
+
+□ **战斗地图单元** (upsert_battle_map_rows) - 更新或插入战斗地图单元 (按UNIT_ID合并)
+  \`{"action":"upsert_battle_map_rows", "key":"gameState.战斗.地图", "value":[{"UNIT_ID":"U_Player","名称":"Bell","类型":"玩家","位置":{"x":5,"y":10},"状态":"正常","生命值":{"当前":150,"最大":150},"图标":"🗡️"}]}\`
+  - 单位格=5尺 (战斗网格单位)
+  - 相同UNIT_ID会合并更新，新UNIT_ID会插入
+
+□ **地图视觉信息** (set_map_visuals) - 设置战斗地图的视觉描述
+  \`{"action":"set_map_visuals", "key":"gameState.战斗.视觉", "value":{"地图尺寸":{"宽度":20,"高度":15},"地形描述":"石质走廊，墙壁潮湿","光照":"昏暗","天气":"雾气弥漫"}}\`
+
+□ **骰池消耗** (consume_dice_rows) - 消耗骰池中的骰子 (按id或数量)
+  - 按id消耗: \`{"action":"consume_dice_rows", "key":"gameState.骰池", "value":{"ids":["Die_001","Die_002"]}}\`
+  - 按数量消耗: \`{"action":"consume_dice_rows", "key":"gameState.骰池", "value":{"count":3}}\`
+  - 被消耗的骰子会标记为"已使用"并从池中移除
+
+□ **日志摘要** (append_log_summary) - 追加回合摘要
+  \`{"action":"append_log_summary", "key":"gameState.日志摘要", "value":{"回合":15,"时间":"第3日 14:30","摘要":"Bell在地下城第7层遭遇哥布林，战斗中习得新技能","关键事件":["战斗开始","技能觉醒"]}}\`
+
+□ **日志大纲** (append_log_outline) - 追加章节大纲
+  \`{"action":"append_log_outline", "key":"gameState.日志大纲", "value":{"章节":"第一卷","标题":"冒险者的起点","开始回合":1,"结束回合":20,"事件列表":["初次进入地下城","遇见赫斯缇雅","加入眷族"]}}\`
+
+□ **可选行动列表** (set_action_options) - 设置当前可选行动 (需启用enableActionOptions设置)
+  \`{"action":"set_action_options", "key":"gameState.可选行动列表", "value":[{"id":"Act_001","名称":"全力一击","描述":"蓄力后全力攻击敌人","类型":"攻击","消耗":{"体力":30},"条件":"需要蓄力至少1回合","优先级":1}]}\`
+
+□ **NPC更新/插入** (upsert_npc) - 批量更新或创建NPC (按id合并)
+  \`{"action":"upsert_npc", "key":"gameState.社交", "value":[{"id":"Char_Ryu", "当前状态":"在场", "所在位置":"丰饶的女主人", "职业身份":"酒馆店员"}]}\`
+  - 支持部分更新 (TavernDB风格)，只需提供id和变更字段
+
+□ **物品更新/插入** (upsert_inventory) - 批量更新或获得物品 (按id或名称合并)
+  \`{"action":"upsert_inventory", "key":"gameState.背包", "value":[{"名称":"回复药", "数量":3, "所属人":"Bell", "价值单位":"法利"}]}\`
+  - 若id缺失，则尝试按名称匹配；若无匹配则创建新物品
+
+[扩展指令注意事项]
+- 所有扩展指令都会经过Zod验证，格式错误会被忽略并记录警告
+- set_encounter_rows/upsert_battle_map_rows/set_map_visuals 仅在战斗场景使用
+- consume_dice_rows 返回被消耗的骰子列表
+- append_log_summary/append_log_outline 用于回合后总结和章节记录
+- set_action_options 需要检查系统设置中的enableActionOptions标志
 </指令场景与示例>`;

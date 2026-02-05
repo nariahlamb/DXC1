@@ -1,27 +1,27 @@
 {
   "agents": [
     {
-      "agent_id": "a549a88",
-      "agent_type": "oh-my-claudecode:explore",
-      "started_at": "2026-02-04T18:32:06.387Z",
+      "agent_id": "a6fff6c",
+      "agent_type": "oh-my-claudecode:explore-high",
+      "started_at": "2026-02-05T06:39:05.723Z",
       "parent_mode": "none",
       "status": "completed",
-      "completed_at": "2026-02-04T18:33:35.518Z",
-      "duration_ms": 89131
+      "completed_at": "2026-02-05T06:40:40.052Z",
+      "duration_ms": 94329
     },
     {
-      "agent_id": "a6a6c00",
-      "agent_type": "Explore",
-      "started_at": "2026-02-04T18:35:48.651Z",
+      "agent_id": "adb3a51",
+      "agent_type": "oh-my-claudecode:qa-tester",
+      "started_at": "2026-02-05T06:45:44.789Z",
       "parent_mode": "none",
       "status": "completed",
-      "completed_at": "2026-02-04T18:37:43.122Z",
-      "duration_ms": 114471
+      "completed_at": "2026-02-05T06:48:49.676Z",
+      "duration_ms": 184887
     },
     {
-      "agent_id": "a016c1c",
-      "agent_type": "oh-my-claudecode:designer",
-      "started_at": "2026-02-04T18:53:26.091Z",
+      "agent_id": "ad44b43",
+      "agent_type": "oh-my-claudecode:executor-high",
+      "started_at": "2026-02-05T06:55:31.035Z",
       "parent_mode": "none",
       "status": "running"
     }
@@ -29,5 +29,5 @@
   "total_spawned": 3,
   "total_completed": 2,
   "total_failed": 0,
-  "last_updated": "2026-02-04T18:53:26.198Z"
+  "last_updated": "2026-02-05T06:55:31.142Z"
 }
