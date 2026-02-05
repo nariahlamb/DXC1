@@ -60,9 +60,9 @@ export const DynamicWorldModal: React.FC<DynamicWorldModalProps> = ({
   };
 
   const normalizedWorld = normalizeWorldState(safeWorldState, gameTime) || safeWorldState;
-  const rumorIndex = useMemo(() => {
-      const list = Array.isArray(normalizedWorld.街头传闻) ? normalizedWorld.街头传闻 : [];
-      return new Map(list.map(item => [item.id, item]));
+  const rumorIndex = useMemo<Map<string, RumorItem>>(() => {
+      const list: RumorItem[] = Array.isArray(normalizedWorld.街头传闻) ? normalizedWorld.街头传闻 : [];
+      return new Map<string, RumorItem>(list.map(item => [String(item.id), item]));
   }, [normalizedWorld.街头传闻]);
 
   const nowValue = parseGameTime(gameTime);
@@ -105,8 +105,8 @@ export const DynamicWorldModal: React.FC<DynamicWorldModalProps> = ({
                         <RefreshCw size={16} />
                      </button>
                 )}
-                <button 
-                    onClick={() => setShowSettings(!showSettings)} 
+                <button
+                    onClick={() => setShowSettings(!showSettings)}
                     className={clsx(
                         "p-1.5 rounded-full transition-colors",
                         showSettings ? "bg-zinc-100 text-black" : "text-zinc-400 hover:text-white hover:bg-white/10"

@@ -23,11 +23,27 @@
       "agent_type": "oh-my-claudecode:executor-high",
       "started_at": "2026-02-05T06:55:31.035Z",
       "parent_mode": "none",
+      "status": "completed",
+      "completed_at": "2026-02-05T07:30:49.781Z",
+      "duration_ms": 2118746
+    },
+    {
+      "agent_id": "ad44b43",
+      "agent_type": "oh-my-claudecode:executor-high",
+      "started_at": "2026-02-05T07:12:35.094Z",
+      "parent_mode": "none",
+      "status": "running"
+    },
+    {
+      "agent_id": "ad44b43",
+      "agent_type": "oh-my-claudecode:executor-high",
+      "started_at": "2026-02-05T07:22:33.790Z",
+      "parent_mode": "none",
       "status": "running"
     }
   ],
-  "total_spawned": 3,
-  "total_completed": 2,
+  "total_spawned": 5,
+  "total_completed": 5,
   "total_failed": 0,
-  "last_updated": "2026-02-05T06:55:31.142Z"
+  "last_updated": "2026-02-05T07:58:23.804Z"
 }

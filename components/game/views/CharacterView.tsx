@@ -411,11 +411,11 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
                {/* Stats Grid */}
                <div className="grid grid-cols-3 md:grid-cols-6 gap-3">
                    {[
-                       { label: '力量', val: player.力量, grade: 'I' }, // Mock grades for now
-                       { label: '耐久', val: player.耐久, grade: 'I' },
-                       { label: '灵巧', val: player.灵巧, grade: 'I' },
-                       { label: '敏捷', val: player.敏捷, grade: 'I' },
-                       { label: '魔力', val: player.魔力, grade: 'I' },
+                       { label: '力量', val: player.能力值?.力量 ?? player.力量, grade: 'I' },
+                       { label: '耐久', val: player.能力值?.耐久 ?? player.耐久, grade: 'I' },
+                       { label: '灵巧', val: player.能力值?.灵巧 ?? player.灵巧, grade: 'I' },
+                       { label: '敏捷', val: player.能力值?.敏捷 ?? player.敏捷, grade: 'I' },
+                       { label: '魔力', val: player.能力值?.魔力 ?? player.魔力, grade: 'I' },
                        { label: '幸运', val: player.幸运 || 'E', grade: '-' } // Luck is special
                    ].map(stat => (
                        <div key={stat.label} className="bg-zinc-900/40 p-3 border border-zinc-800 flex flex-col items-center justify-center gap-1 hover:border-amber-600/50 hover:bg-amber-900/10 transition-colors group">
@@ -433,7 +433,7 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
                             {player.状态 && player.状态.length > 0 ? (
                                 player.状态.map((s, i) => (
                                     <div key={i} className="flex justify-between text-xs items-center p-1 bg-zinc-900/50 mb-1">
-                                        <span className="text-zinc-300">{s}</span>
+                                        <span className="text-zinc-300">{typeof s === 'string' ? s : s.名称}</span>
                                         <AlertCircle size={10} className="text-amber-500"/>
                                     </div>
                                 ))

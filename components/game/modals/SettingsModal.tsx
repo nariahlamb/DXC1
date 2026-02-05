@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Settings as SettingsIcon, Save, ArrowLeft, HardDrive, Eye, Cpu, User, Brain, LayoutList, FileJson, List, Server, AlertTriangle, Check, FileUp, FileDown, Shield, Activity, History, Folder, RefreshCw, Trash2, ToggleLeft, ToggleRight, Crown, Type, Sword, MousePointer2, Edit2, Plus } from 'lucide-react';
+import { X, Settings as SettingsIcon, Save, ArrowLeft, HardDrive, Eye, Cpu, User, Brain, LayoutList, FileJson, List, Server, AlertTriangle, Check, FileUp, FileDown, Shield, Activity, History, Folder, RefreshCw, Trash2, ToggleLeft, ToggleRight, Crown, Type, Sword, MousePointer2, Edit2, Plus, Clock } from 'lucide-react';
 import { AppSettings, GameState, SaveSlot, PromptModule, PromptUsage } from '../../../types';
 import { DEFAULT_PROMPT_MODULES } from '../../../utils/ai';
 import { DEFAULT_SETTINGS } from '../../../hooks/useAppSettings';

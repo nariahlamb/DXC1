@@ -576,7 +576,7 @@ export const MapModal: React.FC<MapModalProps> = ({
 
                 {/* Center: Controls (Floating Capsule) - Always Centered */}
                 <div className="absolute left-1/2 -translate-x-1/2 top-0 pointer-events-auto w-max max-w-[calc(100%-80px)] md:max-w-[60%] flex justify-center">
-                    <div className="flex items-center gap-1 md:gap-2 p-1 md:p-1.5 bg-black/80 backdrop-blur-xl border border-white/10 rounded-full shadow-2xl overflow-x-auto hide-scrollbar">
+                    <div className="flex items-center gap-1 md:gap-2 p-1 md:p-1.5 bg-black/80 backdrop-blur-xl border border-white/10 rounded-full shadow-2xl h-12 relative z-50">
                     
                     {/* 1. Floor Selector */}
                     <div className="relative group px-1 shrink-0">

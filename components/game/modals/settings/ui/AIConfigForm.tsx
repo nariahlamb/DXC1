@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { RefreshCw, List, X } from 'lucide-react';
-import type { AIEndpointConfig, AIProvider } from '../../../../types';
+import type { AIEndpointConfig, AIProvider } from '../../../../../types';
 
 interface AIConfigFormProps {
   config: AIEndpointConfig;

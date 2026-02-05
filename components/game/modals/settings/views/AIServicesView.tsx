@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import type { AppSettings, GlobalAISettings } from '../../../../types';
+import type { AppSettings, GlobalAISettings } from '../../../../../types';
 import { AIConfigForm } from '../ui/AIConfigForm';
 
 type AIServiceKey = 'story' | 'memory' | 'social' | 'world' | 'npcSync' | 'npcBrain' | 'phone';

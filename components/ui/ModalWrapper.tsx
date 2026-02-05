@@ -19,6 +19,7 @@ interface ModalWrapperProps {
     footer?: ReactNode;
     noBodyPadding?: boolean; // New prop to control internal padding
     hideHeader?: boolean;
+    headerActions?: ReactNode;
 }
 
 export const ModalWrapper: React.FC<ModalWrapperProps> = ({
@@ -32,7 +33,8 @@ export const ModalWrapper: React.FC<ModalWrapperProps> = ({
     icon,
     footer,
     noBodyPadding = false,
-    hideHeader = false
+    hideHeader = false,
+    headerActions
 }) => {
     // ...refs and useEffect...
     const modalRef = useRef<HTMLDivElement>(null);
@@ -150,14 +152,16 @@ export const ModalWrapper: React.FC<ModalWrapperProps> = ({
                         {icon && <span className="opacity-80">{icon}</span>}
                         {title}
                     </div>
-                    
-                    <button 
-                        onClick={onClose}
-                        className="group relative p-2 rounded-full hover:bg-white/10 transition-colors"
-                        aria-label="Close"
-                    >
-                        <X size={20} className="text-zinc-400 group-hover:text-white transition-colors" />
-                    </button>
+                    <div className="flex items-center gap-2">
+                        {headerActions}
+                        <button
+                            onClick={onClose}
+                            className="group relative p-2 rounded-full hover:bg-white/10 transition-colors"
+                            aria-label="Close"
+                        >
+                            <X size={20} className="text-zinc-400 group-hover:text-white transition-colors" />
+                        </button>
+                    </div>
                 </div>
                 )}
 

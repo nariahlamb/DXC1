@@ -1,287 +1,295 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { Package, Shield, Sword, Box, Gem, ArrowRightCircle, LogOut, Beaker, Leaf, Moon, Star } from 'lucide-react';
+
+import React, { useState, useMemo } from 'react';
+import { Search, SlidersHorizontal, Package, Sparkles, X } from 'lucide-react';
 import { InventoryItem } from '../../../types';
-import { getItemCategory, getDefaultEquipSlot, getTypeLabel, normalizeQuality, getQualityLabel, isWeaponItem, isArmorItem } from '../../../utils/itemUtils';
+import { InventoryItemCard, getRarityConfig, getItemIcon } from '../InventoryItemCard';
+import { getItemCategory, getQualityLabel, getTypeLabel, isWeaponItem, isArmorItem, getDefaultEquipSlot, getQualityRank } from '../../../utils/itemUtils';
+import clsx from 'clsx';
 
 interface InventoryViewProps {
   items: InventoryItem[];
-  equipment: { [key: string]: string }; 
-  initialTab?: string;
+  equipment: { [key: string]: string };
   onEquipItem: (item: InventoryItem) => void;
   onUnequipItem: (slotKey: string, itemName?: string, itemId?: string) => void;
   onUseItem: (item: InventoryItem) => void;
-  onClose?: () => void; // Optional for View mode
+  onClose?: () => void;
 }
 
-export const InventoryView: React.FC<InventoryViewProps> = ({ 
-    items, 
-    equipment,
-    initialTab = 'ALL',
-    onEquipItem,
-    onUnequipItem,
-    onUseItem,
-    onClose
+export const InventoryView: React.FC<InventoryViewProps> = ({
+  items, equipment, onEquipItem, onUnequipItem, onUseItem, onClose
 }) => {
-  const [activeTab, setActiveTab] = useState<string>(initialTab);
-  const [hoveredItem, setHoveredItem] = useState<string | null>(null);
+  const [selectedItem, setSelectedItem] = useState<InventoryItem | null>(null);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
 
-  // Merge equipped items logic 
-  const allItems = useMemo(() => {
-      const safeItems = Array.isArray(items) ? items : [];
-      const safeEquipment = equipment || {};
-
-      const equippedList: InventoryItem[] = [];
-      Object.entries(safeEquipment).forEach(([slot, itemName]) => {
-          if (itemName) {
-              const existsInInventory = safeItems.some(i => i.名称 === itemName);
-              if (!existsInInventory) {
-                  equippedList.push({
-                      id: `equipped-${slot}`,
-                      名称: itemName as string,
-                      描述: '当前已装备',
-                      数量: 1,
-                      类型: slot === '主手' || slot === '副手' ? 'weapon' : 'armor',
-                      品质: 'Common',
-                      已装备: true,
-                      装备槽位: slot
-                  });
-              }
-          }
-      });
-      return [...safeItems, ...equippedList];
-  }, [items, equipment]);
-
-  const TAB_LABELS: Record<string, string> = {
-      'ALL': '全部',
-      'WEAPON': '武器',
-      'ARMOR': '防具',
-      'CONSUMABLE': '消耗品',
-      'MATERIAL': '素材',
-      'KEY_ITEM': '重要',
-      'LOOT': '掉落',
-      'OTHER': '杂项'
-  };
-
-  const categories = useMemo(() => {
-      const cats = new Set<string>(['ALL']);
-      allItems.forEach(item => {
-          cats.add(getItemCategory(item));
-      });
-      return Array.from(cats);
-  }, [allItems]);
-
-  // Handle Tab Switching internally
-  useEffect(() => {
-    if (!categories.includes(activeTab) && activeTab !== 'ALL') {
-        setActiveTab('ALL');
-    }
-  }, [categories, activeTab]);
-
+  // Filter items
   const filteredItems = useMemo(() => {
-      let filtered = allItems;
-      if (activeTab !== 'ALL') {
-          filtered = allItems.filter(i => getItemCategory(i) === activeTab);
-      }
-      return filtered.sort((a, b) => {
-          if (a.已装备 !== b.已装备) return a.已装备 ? -1 : 1;
-          return 0;
-      });
-  }, [allItems, activeTab]);
+    let result = items ? [...items] : [];
+    
+    // Category Filter
+    if (categoryFilter !== 'ALL') {
+        result = result.filter(item => getItemCategory(item) === categoryFilter);
+    }
 
-  const handleUseItem = (item: InventoryItem) => {
-      onUseItem(item);
-  };
+    // Search
+    if (searchTerm) {
+        const lower = searchTerm.toLowerCase();
+        result = result.filter(item => 
+            item.名称.toLowerCase().includes(lower) || 
+            (item.描述 && item.描述.toLowerCase().includes(lower))
+        );
+    }
+    
+    return result.sort((a, b) => {
+        if (a.已装备 !== b.已装备) return a.已装备 ? -1 : 1;
+        const rankA = getQualityRank(a.品质);
+        const rankB = getQualityRank(b.品质);
+        if (rankA !== rankB) return rankB - rankA;
+        return 0;
+    });
+  }, [items, categoryFilter, searchTerm]);
 
-  const handleEquipClick = (item: InventoryItem) => {
-      onEquipItem(item);
-  };
+  // CATEGORIES
+  const categories = [
+      { id: 'ALL', label: '全部' },
+      { id: 'WEAPON', label: '武器' },
+      { id: 'ARMOR', label: '防具' },
+      { id: 'CONSUMABLE', label: '道具' },
+      { id: 'MATERIAL', label: '素材' },
+      { id: 'KEY_ITEM', label: '关键' },
+      { id: 'LOOT', label: '掉落' },
+  ];
 
-  const handleUnequipClick = (item: InventoryItem) => {
-      const slot = getDefaultEquipSlot(item);
-      onUnequipItem(slot, item.名称, item.id);
-  };
-
-  const getItemIcon = (item: InventoryItem) => {
-      switch(getItemCategory(item)) {
-          case 'WEAPON': return <Sword size={28} />;
-          case 'ARMOR': return <Shield size={28} />;
-          case 'LOOT': return <Gem size={28} />;
-          case 'CONSUMABLE': return <Beaker size={28} />;
-          case 'MATERIAL': return <Leaf size={28} />;
-          case 'KEY_ITEM': return <Box size={28} />;
-          default: return <Package size={28} />;
-      }
-  };
-
-  const getRarityConfig = (quality: string = 'Common') => {
-      switch(normalizeQuality(quality)) {
-          case 'Legendary': return { border: 'border-yellow-400', text: 'text-yellow-400', bg: 'bg-yellow-900/40', shadow: 'shadow-yellow-500/50' };
-          case 'Epic': return { border: 'border-purple-400', text: 'text-purple-300', bg: 'bg-purple-900/40', shadow: 'shadow-purple-500/50' };
-          case 'Rare': return { border: 'border-cyan-400', text: 'text-cyan-300', bg: 'bg-cyan-900/40', shadow: 'shadow-cyan-500/50' };
-          case 'Broken': return { border: 'border-red-500', text: 'text-red-400', bg: 'bg-red-950/40', shadow: 'shadow-red-500/50' };
-          case 'Pristine': return { border: 'border-white', text: 'text-white', bg: 'bg-zinc-800', shadow: 'shadow-white/20' };
-          default: return { border: 'border-blue-900', text: 'text-blue-200', bg: 'bg-black', shadow: 'shadow-blue-900/30' };
-      }
-  };
+  const rarity = selectedItem ? getRarityConfig(selectedItem.品质) : getRarityConfig('Common');
 
   return (
-    <div className="w-full h-full flex flex-col md:flex-row overflow-hidden bg-black/80 animate-in fade-in duration-300">
-        
-        {/* Background Decor */}
-        <div className="absolute inset-0 pointer-events-none z-0 opacity-50">
-            <div className="absolute top-0 right-0 w-[60%] h-full bg-blue-900/10 transform -skew-x-12 translate-x-32" />
-            <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/diagmonds-light.png')] opacity-10" />
-        </div>
-
-        {/* Sidebar */}
-        <div className="md:w-56 bg-zinc-950/90 z-10 flex flex-col border-b md:border-b-0 md:border-r border-blue-800/50 relative">
-            <div className="p-4 bg-blue-900/20 text-white border-b border-blue-800/50">
-                <div className="flex items-center gap-2">
-                    <Moon size={20} className="text-cyan-200 fill-current" />
-                    <div>
-                        <h2 className="text-xl font-display uppercase tracking-wider text-cyan-50">背包</h2>
-                    </div>
-                </div>
-            </div>
-
-            <div className="flex-1 overflow-y-auto custom-scrollbar p-2 space-y-1">
-                {categories.map(cat => (
-                    <button 
-                        key={cat}
-                        onClick={() => setActiveTab(cat)}
-                        className={`w-full text-left px-3 py-2 font-display uppercase tracking-wider text-sm border-l-2 transition-all 
-                            ${activeTab === cat 
-                                ? 'border-cyan-400 bg-blue-900/30 text-cyan-300' 
-                                : 'border-transparent text-zinc-500 hover:text-white hover:bg-zinc-900'
-                            }
-                        `}
-                    >
-                        {TAB_LABELS[cat] || cat}
-                    </button>
-                ))}
-            </div>
-            
-            {onClose && (
-                <button 
-                    onClick={onClose} 
-                    className="p-3 text-sm bg-zinc-900/50 text-zinc-400 hover:text-white border-t border-zinc-800 flex items-center justify-center gap-2"
-                >
-                    <LogOut size={16} /> 返回
-                </button>
-            )}
-        </div>
-
-        {/* Item Grid Area */}
-        <div className="flex-1 relative z-10 overflow-y-auto custom-scrollbar p-4 bg-black/20">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 pb-8">
-                {filteredItems.length > 0 ? filteredItems.map((item) => {
-                    const quality = item.品质 || item.稀有度 || 'Common';
-                    const qualityLabel = getQualityLabel(quality);
-                    const style = getRarityConfig(quality);
-                    const isHovered = hoveredItem === item.id;
-
-                    // Durability Calc
-                    const durCurrent = item.耐久 ?? 0;
-                    const durMax = item.最大耐久 ?? 100;
-                    const durPercent = Math.min(100, (durCurrent / durMax) * 100);
-                    const isBroken = durCurrent <= 0 && item.耐久 !== undefined;
-
-                    return (
-                        <div 
-                            key={item.id} 
-                            onMouseEnter={() => setHoveredItem(item.id)}
-                            onMouseLeave={() => setHoveredItem(null)}
-                            className={`group relative min-h-[140px] flex flex-col border transition-all duration-300 bg-black/60
-                                ${style.border} hover:shadow-[0_0_8px_rgba(59,130,246,0.4)] hover:z-20 hover:border-cyan-400
-                                ${item.已装备 ? 'ring-1 ring-cyan-500/50' : ''}
-                            `}
-                        >
-                            <div className={`absolute top-0 right-0 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-widest border-l border-b
-                                ${item.已装备 ? 'bg-cyan-900/80 border-cyan-500 text-cyan-200' : `bg-black/80 ${style.border} ${style.text}`}
-                            `}>
-                                {item.已装备 ? '已装备' : qualityLabel}
-                            </div>
-
-                            <div className="p-3 flex gap-3 items-start">
-                                <div className={`w-10 h-10 shrink-0 flex items-center justify-center border bg-black/40 ${style.border} ${style.text}`}>
-                                    {getItemIcon(item)}
-                                </div>
-                                <div className="flex-1 min-w-0">
-                                    <h3 className={`font-display text-sm uppercase tracking-wide truncate ${style.text} ${isBroken ? 'line-through opacity-50' : ''}`}>
-                                        {item.名称}
-                                    </h3>
-                                    <div className="flex items-center gap-1 mt-0.5">
-                                        <span className="text-[9px] font-mono bg-zinc-900/50 px-1 border border-zinc-800 text-zinc-400">
-                                            x{item.数量}
-                                        </span>
-                                        <span className="text-[9px] font-mono uppercase text-zinc-500">{getTypeLabel(item.类型)}</span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="flex-1 px-3 pb-2 flex flex-col gap-1">
-                                <div className="grid grid-cols-2 gap-0.5 text-[10px] font-mono opacity-80">
-                                    {item.攻击力 !== undefined && <span className="text-red-400">攻击 {item.攻击力}</span>}
-                                    {item.防御力 !== undefined && <span className="text-blue-400">防御 {item.防御力}</span>}
-                                    {item.恢复量 !== undefined && <span className="text-green-400">生命 {item.恢复量}</span>}
-                                </div>
-
-                                {item.耐久 !== undefined && (
-                                    <div className="mt-auto">
-                                        <div className="h-1 w-full bg-zinc-900 border border-zinc-800">
-                                            <div 
-                                                className={`h-full ${durPercent < 25 ? 'bg-red-600' : 'bg-cyan-500'}`} 
-                                                style={{ width: `${durPercent}%` }}
-                                            />
-                                        </div>
-                                    </div>
+    <div className="w-full h-full flex flex-col bg-[#050508] relative">
+        <div className="flex flex-1 overflow-hidden">
+            {/* LEFT: Inventory Grid */}
+            <div className="flex-1 flex flex-col min-w-0 relative border-r border-white/5">
+                 {/* Toolbar */}
+                 <div className="p-4 border-b border-white/5 flex items-center justify-between gap-4 bg-zinc-950/50">
+                     <div className="relative flex-1 max-w-sm">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-600" size={14} />
+                        <input 
+                            type="text" 
+                            placeholder="搜索物品..." 
+                            value={searchTerm}
+                            onChange={e => setSearchTerm(e.target.value)}
+                            className="w-full bg-black/40 border border-white/10 rounded pl-9 pr-3 py-1.5 text-xs text-zinc-300 focus:outline-none focus:border-cyan-800 transition-colors"
+                        />
+                     </div>
+                     <div className="flex gap-1 overflow-x-auto no-scrollbar">
+                         {categories.map(cat => (
+                             <button
+                                key={cat.id}
+                                onClick={() => setCategoryFilter(cat.id)}
+                                className={clsx(
+                                    "px-3 py-1 rounded text-[10px] font-bold uppercase tracking-wider whitespace-nowrap transition-all border",
+                                    categoryFilter === cat.id 
+                                        ? "bg-cyan-900/40 text-cyan-200 border-cyan-800" 
+                                        : "bg-transparent text-zinc-500 border-transparent hover:bg-white/5"
                                 )}
-                            </div>
+                             >
+                                 {cat.label}
+                             </button>
+                         ))}
+                     </div>
+                 </div>
 
-                            {/* Hover Actions Overlay */}
-                            <div className={`absolute inset-0 bg-zinc-950/95 flex flex-col items-center justify-center gap-2 p-2 transition-opacity duration-200 ${isHovered ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
-                                <p className="text-[10px] text-zinc-400 text-center italic line-clamp-2 mb-1">"{item.描述}"</p>
-                                
-                                <div className="flex gap-1 w-full px-2">
-                                    {(isWeaponItem(item) || isArmorItem(item)) && (
-                                        item.已装备 ? (
-                                            <ActionButton onClick={() => handleUnequipClick(item)} label="卸下" color="yellow" icon={<LogOut size={12}/>} />
-                                        ) : (
-                                            <ActionButton onClick={() => handleEquipClick(item)} label="装备" color="cyan" icon={<Shield size={12}/>} />
-                                        )
-                                    )}
-                                    {getItemCategory(item) === 'CONSUMABLE' && (
-                                        <ActionButton onClick={() => handleUseItem(item)} label="使用" color="green" icon={<ArrowRightCircle size={12}/>} />
-                                    )}
-                                </div>
-                            </div>
+                 {/* Grid Content */}
+                 <div className="flex-1 overflow-y-auto custom-scrollbar p-4">
+                     {filteredItems.length > 0 ? (
+                        <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3">
+                            {filteredItems.map(item => (
+                                <InventoryItemCard 
+                                    key={item.id} 
+                                    item={item} 
+                                    isSelected={selectedItem?.id === item.id}
+                                    onClick={() => setSelectedItem(item)}
+                                    variant="grid"
+                                />
+                            ))}
                         </div>
-                    );
-                }) : (
-                    <div className="col-span-full flex flex-col items-center justify-center h-48 opacity-30 text-blue-300">
-                        <Package size={48} className="mb-2" />
-                        <span className="font-display uppercase tracking-widest">空</span>
-                    </div>
-                )}
+                     ) : (
+                         <div className="h-full flex flex-col items-center justify-center opacity-30">
+                            <Package size={48} className="text-zinc-600 mb-2" />
+                            <span className="text-xs uppercase tracking-widest text-zinc-500">
+                                {searchTerm ? '没有找到物品' : '背包为空'}
+                            </span>
+                         </div>
+                     )}
+                 </div>
+                 
+                 {/* Footer Status */}
+                 <div className="p-2 border-t border-white/5 bg-zinc-950/80 text-[10px] text-zinc-600 font-mono flex justify-between px-4 items-center">
+                     <div className="flex gap-4">
+                        <span>FUNDS: 0 Valis</span>
+                        <span>SLOTS: {items.length} / 100</span>
+                     </div>
+                     {onClose && (
+                        <button onClick={onClose} className="hover:text-white transition-colors flex items-center gap-1">
+                            <X size={12} /> CLOSE
+                        </button>
+                     )}
+                 </div>
+            </div>
+
+            {/* RIGHT: Detail View (Sidebar) */}
+            <div className="w-80 shrink-0 bg-zinc-950 border-l border-white/5 flex flex-col overflow-y-auto custom-scrollbar relative">
+                 <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.03),transparent_40%)] pointer-events-none" />
+                 
+                 {selectedItem ? (
+                     <div className="p-6 flex flex-col gap-6 animate-in slide-in-from-right-4 duration-300">
+                         {/* Header */}
+                         <div className="text-center relative">
+                             <div className={clsx("w-32 h-32 mx-auto mb-6 flex items-center justify-center rounded-full bg-black/40 backdrop-blur-sm relative z-10", rarity.glow)}>
+                                 <div className={clsx("absolute inset-0 rounded-full opacity-20 animate-pulse", rarity.bg)} />
+                                 <div className={clsx("relative z-10 drop-shadow-2xl scale-125")}>
+                                     {getItemIcon(selectedItem, 64)}
+                                 </div>
+                             </div>
+                             
+                             <h2 className={clsx("text-2xl font-bold font-display uppercase tracking-widest mb-2 drop-shadow-lg", rarity.text)}>
+                                 {selectedItem.名称}
+                             </h2>
+                             
+                             <div className="flex items-center justify-center gap-3 text-[10px] font-bold uppercase tracking-[0.2em] text-zinc-500">
+                                 <span className={clsx("px-2 py-0.5 rounded-full border bg-black/60 backdrop-blur-md shadow-lg border-current", rarity.text)}>
+                                     {getQualityLabel(selectedItem.品质)}
+                                 </span>
+                                 <span className="w-1 h-1 rounded-full bg-zinc-700" />
+                                 <span className="text-zinc-400">{getTypeLabel(selectedItem.类型)}</span>
+                             </div>
+                         </div>
+
+                         {/* Actions */}
+                         <div className="grid grid-cols-1 gap-3 px-4">
+                             {(isWeaponItem(selectedItem) || isArmorItem(selectedItem)) && (
+                                 selectedItem.已装备 ? (
+                                    <button 
+                                        onClick={() => onUnequipItem(getDefaultEquipSlot(selectedItem), selectedItem.名称, selectedItem.id)}
+                                        className="relative group w-full py-3 overflow-hidden bg-red-950/40 border border-red-500/30 hover:border-red-400/60 text-red-200 transition-all uppercase text-xs font-bold tracking-[0.15em]"
+                                        style={{ clipPath: 'polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px)' }}
+                                    >
+                                        <div className="absolute inset-0 bg-gradient-to-r from-transparent via-red-900/20 to-transparent translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-1000" />
+                                        <span className="relative z-10 drop-shadow-md group-hover:text-white transition-colors">卸下</span>
+                                    </button>
+                                 ) : (
+                                    <button 
+                                        onClick={() => onEquipItem(selectedItem)}
+                                        className="relative group w-full py-3 overflow-hidden bg-cyan-950/40 border border-cyan-500/30 hover:border-cyan-400/60 text-cyan-200 transition-all uppercase text-xs font-bold tracking-[0.15em] shadow-[0_0_20px_rgba(6,182,212,0.1)] hover:shadow-[0_0_30px_rgba(6,182,212,0.2)]"
+                                        style={{ clipPath: 'polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px)' }}
+                                    >
+                                        <div className="absolute inset-0 bg-gradient-to-r from-cyan-600/20 via-cyan-400/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+                                        <div className="absolute inset-0 bg-gradient-to-r from-transparent via-cyan-400/10 to-transparent translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-1000" />
+                                        <span className="relative z-10 drop-shadow-md group-hover:text-white transition-colors">装备</span>
+                                    </button>
+                                 )
+                             )}
+                             {getItemCategory(selectedItem) === 'CONSUMABLE' && (
+                                 <button 
+                                    onClick={() => onUseItem(selectedItem)}
+                                    className="relative group w-full py-3 overflow-hidden bg-indigo-950/40 border border-indigo-500/30 hover:border-indigo-400/60 text-indigo-200 transition-all uppercase text-xs font-bold tracking-[0.15em] shadow-[0_0_20px_rgba(99,102,241,0.1)]"
+                                    style={{ clipPath: 'polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px)' }}
+                                 >
+                                    <div className="absolute inset-0 bg-gradient-to-r from-indigo-600/20 via-indigo-400/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+                                    <span className="relative z-10 drop-shadow-md group-hover:text-white transition-colors">使用</span>
+                                 </button>
+                             )}
+                         </div>
+
+                         {/* Details List */}
+                         <div className="space-y-6 px-2">
+                             {/* Description */}
+                             <div className="relative p-4 bg-white/[0.03] rounded-sm text-sm text-zinc-300/90 italic font-serif leading-relaxed text-center border-l-2 border-white/10">
+                                 <span className="text-2xl text-white/10 absolute top-0 left-2 font-serif">“</span>
+                                 {selectedItem.描述 || '暂无描述'}
+                                 <span className="text-2xl text-white/10 absolute bottom-0 right-2 font-serif tracking-tighter">”</span>
+                             </div>
+                             
+                             {/* Stats Grid */}
+                             {(selectedItem.攻击力 || selectedItem.防御力 || selectedItem.恢复量 || selectedItem.价值) && (
+                                 <div>
+                                     <div className="text-[10px] text-zinc-600 uppercase font-bold tracking-widest mb-2 flex items-center gap-2">
+                                        <SlidersHorizontal size={10} /> 属性
+                                     </div>
+                                     <div className="grid grid-cols-2 gap-2">
+                                        {selectedItem.攻击力 && (
+                                            <div className="bg-black/40 border border-white/5 p-2 rounded flex justify-between items-center">
+                                                <span className="text-[10px] text-zinc-500">攻击</span>
+                                                <span className="text-red-400 font-mono font-bold">+{selectedItem.攻击力}</span>
+                                            </div>
+                                        )}
+                                        {selectedItem.防御力 && (
+                                            <div className="bg-black/40 border border-white/5 p-2 rounded flex justify-between items-center">
+                                                <span className="text-[10px] text-zinc-500">防御</span>
+                                                <span className="text-blue-400 font-mono font-bold">+{selectedItem.防御力}</span>
+                                            </div>
+                                        )}
+                                        {selectedItem.恢复量 && (
+                                            <div className="bg-black/40 border border-white/5 p-2 rounded flex justify-between items-center">
+                                                <span className="text-[10px] text-zinc-500">回复</span>
+                                                <span className="text-emerald-400 font-mono font-bold">{selectedItem.恢复量}</span>
+                                            </div>
+                                        )}
+                                        {selectedItem.价值 && (
+                                            <div className="bg-black/40 border border-white/5 p-2 rounded flex justify-between items-center">
+                                                <span className="text-[10px] text-zinc-500">估值</span>
+                                                <span className="text-amber-400 font-mono font-bold">{selectedItem.价值}</span>
+                                            </div>
+                                        )}
+                                     </div>
+                                 </div>
+                             )}
+
+                             {/* Durability */}
+                             {selectedItem.耐久 !== undefined && (
+                                 <div>
+                                     <div className="text-[10px] text-zinc-600 uppercase font-bold tracking-widest mb-1">耐久度</div>
+                                     <div className="h-1.5 w-full bg-zinc-800 rounded-full overflow-hidden">
+                                         <div 
+                                            className="h-full bg-zinc-400" 
+                                            style={{ width: `${Math.min(100, Math.max(0, (selectedItem.耐久 / (selectedItem.最大耐久 || 100)) * 100))}%` }} 
+                                         />
+                                     </div>
+                                     <div className="text-right text-[10px] text-zinc-500 font-mono mt-1">
+                                         {selectedItem.耐久} / {selectedItem.最大耐久 || selectedItem.耐久 || 100}
+                                     </div>
+                                 </div>
+                             )}
+
+                             {/* Magic Sword / Effects */}
+                             {selectedItem.魔剑 && (
+                                 <div className="border border-purple-500/30 bg-purple-900/10 p-3 rounded">
+                                     <div className="text-[10px] text-purple-400 font-bold uppercase mb-1 flex items-center gap-1">
+                                         <Sparkles size={12} /> 魔剑技
+                                     </div>
+                                     <div className="text-sm font-bold text-purple-200 mb-1">{selectedItem.魔剑.魔法名称}</div>
+                                     <div className="text-[10px] text-purple-300/70 leading-relaxed">
+                                         {selectedItem.魔剑.备注 || '蕴含着强大的魔法能量。'}
+                                     </div>
+                                 </div>
+                             )}
+                             
+                             {selectedItem.效果 && (
+                                 <div>
+                                     <div className="text-[10px] text-zinc-600 uppercase font-bold tracking-widest mb-2">特效</div>
+                                     <div className="text-xs text-cyan-300/80 px-2 py-1.5 border-l-2 border-cyan-500 bg-cyan-900/10">
+                                         {selectedItem.效果}
+                                     </div>
+                                 </div>
+                             )}
+                         </div>
+                     </div>
+                 ) : (
+                     <div className="flex-1 flex flex-col items-center justify-center text-zinc-700 gap-4 opacity-50 p-10 text-center">
+                         <Search size={48} strokeWidth={1} />
+                         <p className="text-sm uppercase tracking-widest">选择物品查看详情</p>
+                     </div>
+                 )}
             </div>
         </div>
-
     </div>
   );
-};
-
-const ActionButton = ({ onClick, label, color, icon }: any) => {
-    const colors: any = {
-        yellow: 'border-yellow-600 text-yellow-500 hover:bg-yellow-900/30',
-        cyan: 'border-cyan-600 text-cyan-500 hover:bg-cyan-900/30',
-        green: 'border-green-600 text-green-500 hover:bg-green-900/30',
-    };
-    return (
-        <button 
-            onClick={onClick}
-            className={`flex-1 py-1 border ${colors[color]} font-display text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1 transition-all hover:scale-105`}
-        >
-            {icon} {label}
-        </button>
-    );
 };

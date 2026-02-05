@@ -127,6 +127,7 @@ export const generatePhoneResponse = async (
             const parsed = parsedResult.response as PhoneAIResponse;
             const parsedThinking = mergeThinkingSegments(parsed as any);
             return {
+                allowed: parsed.allowed ?? true,
                 ...parsed,
                 rawResponse: rawText,
                 thinking: parsedThinking || extractedThinking,

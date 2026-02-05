@@ -103,13 +103,13 @@ export interface CharacterStats {
   所属眷族: string;
   等级: number;
   头像: string;
-  性别: string; 
+  性别: string;
   年龄: number;
   生日: string; // MM-DD
-  
+
   // Customization
-  外貌?: string; 
-  背景?: string; 
+  外貌?: string;
+  背景?: string;
 
   // Vitals
   生命值: number;
@@ -118,7 +118,7 @@ export interface CharacterStats {
   最大精神力: number;
   体力: number; // Stamina
   最大体力: number;
-  
+
   // Hardcore Stats
   生存状态?: SurvivalStats;
   身体部位?: BodyParts;
@@ -126,15 +126,15 @@ export interface CharacterStats {
   // Growth
   经验值: number; // Excelia
   伟业: number; // Feats
-  升级所需伟业: number; 
+  升级所需伟业: number;
   法利: number;
-  
+
   // Status
-  疲劳度: number; 
+  疲劳度: number;
   公会评级: string;
   魔法栏位?: MagicSlotState;
   最大负重?: number;
-  
+
   // Falna Basic Abilities (0-999+)
   能力值: {
     力量: number;
@@ -150,24 +150,33 @@ export interface CharacterStats {
     敏捷: number;
     魔力: number;
   };
-  
+
+  // Convenience flattened stats for legacy UI usage
+  力量?: number | string;
+  耐久?: number | string;
+  灵巧?: number | string;
+  敏捷?: number | string;
+  魔力?: number | string;
+  幸运?: number | string;
+  眷族?: string;
+
   发展能力: FalnaAbility[];
   技能: Skill[];
   魔法: MagicSpell[];
-  诅咒: StatusEffect[];
-  状态: StatusEffect[];
+  诅咒: (StatusEffect | string)[];
+  状态: (StatusEffect | string)[];
 
   装备: {
-    头部: string;
-    身体: string;
-    手部: string; 
-    腿部: string;
-    足部: string;
-    主手: string;
-    副手: string;
-    饰品1: string;
-    饰品2: string;
-    饰品3: string;
+    头部?: string;
+    身体?: string;
+    手部?: string;
+    腿部?: string;
+    足部?: string;
+    主手?: string;
+    副手?: string;
+    饰品1?: string;
+    饰品2?: string;
+    饰品3?: string;
     [key: string]: string | any;
   };
 }

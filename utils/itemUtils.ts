@@ -68,6 +68,19 @@ export const normalizeQuality = (quality?: string): 'Broken' | 'Common' | 'Rare'
   return QUALITY_MAP[quality] || 'Common';
 };
 
+export const getQualityRank = (quality?: string): number => {
+  const normalized = normalizeQuality(quality);
+  switch (normalized) {
+    case 'Legendary': return 5;
+    case 'Epic': return 4;
+    case 'Rare': return 3;
+    case 'Pristine': return 2;
+    case 'Common': return 1;
+    case 'Broken': return 0;
+    default: return 1;
+  }
+};
+
 export const getQualityLabel = (quality?: string): string => {
   const normalized = normalizeQuality(quality);
   switch (normalized) {

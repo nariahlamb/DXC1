@@ -1,4 +1,4 @@
-import { GameState } from '../types';
+import { GameState } from '../../types';
 
 export const ensurePhoneStateBase = (state: GameState) => {
     if (!state.手机) return state;

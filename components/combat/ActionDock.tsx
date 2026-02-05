@@ -52,8 +52,8 @@ export const ActionDock: React.FC<ActionDockProps> = ({
           </div>
           <div className="flex gap-3 text-[10px] font-mono text-zinc-500">
             <span className="text-blue-400">LV.{playerStats.等级}</span>
-            <span>STR {playerStats.力量}</span>
-            <span>END {playerStats.耐久}</span>
+            <span>STR {playerStats.能力值?.力量 ?? playerStats.力量}</span>
+            <span>END {playerStats.能力值?.耐久 ?? playerStats.耐久}</span>
           </div>
         </div>
 
