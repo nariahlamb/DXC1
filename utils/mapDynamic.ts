@@ -1,15 +1,16 @@
 import { parseTextToLandmarks } from './mapTextParser';
 
 type Landmark = {
-  id?: string;
+  id: string;
   name: string;
-  type: string;
+  type: "LANDMARK" | "SHOP" | "GUILD" | "FAMILIA_HOME" | "SLUM" | "STREET" | "DUNGEON_ENTRANCE" | "SAFE_ZONE" | "STAIRS_UP" | "STAIRS_DOWN" | "POINT";
   coordinates: { x: number; y: number };
   radius: number;
   description: string;
   floor?: number;
-  source?: string;
+  source?: 'static' | 'dynamic';
   lastSeenAt?: number;
+  visited?: boolean;
 };
 
 export const mergeDynamicLandmarks = (

@@ -81,7 +81,7 @@ const TasksComponent: React.FC<{ tasks: Task[], onDeleteTask?: (id: string) => v
                     <button
                         key={f}
                         onClick={() => setFilter(f as any)}
-                        className={`flex-1 py-3 text-[10px] font-bold uppercase transition-colors ${filter === f ? 'bg-amber-600 text-black' : 'text-zinc-500 hover:text-white'}`}
+                        className={`flex-1 py-3 text-[10px] font-bold uppercase transition-colors ${filter === f ? 'bg-accent-gold text-surface-base' : 'text-content-muted hover:text-content-primary'}`}
                     >
                         {getFilterLabel(f)}
                     </button>

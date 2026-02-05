@@ -110,6 +110,25 @@ export default {
           400: '#22d3ee',
           500: '#0ea5e9', /* Primary Interaction */
           600: '#0284c7',
+        },
+        // Semantic Layer System (Frosted Fluid)
+        'surface': {
+          'base': '#050508', // Deepest background
+          'overlay': 'rgba(16, 42, 67, 0.6)', // Panel background
+          'glass': 'rgba(255, 255, 255, 0.03)', // Frosted glass base
+          'floating': 'rgba(30, 30, 40, 0.9)', // High opacity for tooltips/dropdowns
+        },
+        'content': {
+          'primary': '#f0f4f8',
+          'secondary': '#94a3b8',
+          'muted': '#475569',
+          'inverted': '#0f172a',
+        },
+        'accent': {
+          'gold': '#fbbf24', // Legendary/Key interaction
+          'blue': '#38bdf8', // Magic/Tech
+          'red': '#f43f5e', // Danger/HP
+          'green': '#10b981', // Success/Safe
         }
       },
       fontFamily: {

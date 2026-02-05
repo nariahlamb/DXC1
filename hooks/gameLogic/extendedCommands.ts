@@ -10,10 +10,12 @@ import {
     NPCTavernDBSchema,
     InventoryItemTavernDBSchema,
     BattleMapRowUpsertSchema,
+    EnemySchema,
     validateSchema
 } from '../../utils/contracts';
 import type { BattleMapRow } from '../../types/combat';
 import type { DiceRow, TavernActionOption as ActionOption, LogSummary, LogOutline } from '../../types/extended';
+import { z } from 'zod'; // A-005 FIX: Import z for inline schema validation
 
 // Extended command handlers for TavernDB-style commands
 
@@ -66,8 +68,16 @@ export function handleUpsertBattleMapRows(
             (existing) => existing.UNIT_ID === newRow.UNIT_ID
         );
         if (existingIndex >= 0) {
-            // Update existing
-            state.战斗.地图![existingIndex] = { ...state.战斗.地图![existingIndex], ...newRow };
+            // A-004 FIX: Deep merge for nested objects (位置, 生命值) to prevent shallow spread issues
+            const existing = state.战斗.地图![existingIndex];
+            state.战斗.地图![existingIndex] = {
+                ...existing,
+                ...newRow,
+                // Deep merge nested position object
+                位置: newRow.位置 ? { ...existing.位置, ...newRow.位置 } : existing.位置,
+                // Deep merge nested health object
+                生命值: newRow.生命值 ? { ...existing.生命值, ...newRow.生命值 } : existing.生命值
+            };
         } else {
             // Insert new
             state.战斗.地图!.push(newRow);
@@ -96,7 +106,17 @@ export function handleConsumeDiceRows(
     state: GameState,
     value: unknown
 ): { success: boolean; error?: string; consumed?: DiceRow[] } {
-    // value can be: { ids: string[] } or { count: number }
+    // A-005 FIX: Add schema validation for payload structure
+    const payloadSchema = z.union([
+        z.object({ ids: z.array(z.string()) }),
+        z.object({ count: z.number().min(1) })
+    ]);
+
+    const payloadValidation = validateSchema(payloadSchema, value);
+    if (!payloadValidation.success) {
+        return { success: false, error: `Invalid payload: ${(payloadValidation as any).error}` };
+    }
+
     const payload = value as any;
 
     if (!state.骰池) {
@@ -216,7 +236,17 @@ export function handleUpsertNPC(
     newNPCs.forEach(npc => {
         const index = state.社交.findIndex(existing => existing.id === npc.id);
         if (index >= 0) {
-            state.社交[index] = { ...state.社交[index], ...npc };
+            // A-006 FIX: Apply defaults first, then spread npc to avoid overwriting with undefined
+            state.社交[index] = {
+                记忆: state.社交[index].记忆 || [],
+                好感度: state.社交[index].好感度 ?? 0,
+                关系状态: state.社交[index].关系状态 || '普通',
+                种族: state.社交[index].种族 || '未知',
+                眷族: state.社交[index].眷族 || '无',
+                身份: state.社交[index].身份 || '未知',
+                ...state.社交[index],
+                ...npc
+            };
         } else {
             const newConfidant = {
                 记忆: [],
@@ -258,10 +288,14 @@ export function handleUpsertInventory(
 
     newItems.forEach(item => {
         let index = -1;
+        // A-007 FIX: Match by both 名称 AND 品质 to prevent item loss when qualities differ
         if (item.id) {
             index = state.背包.findIndex(existing => existing.id === item.id);
         } else {
-            index = state.背包.findIndex(existing => existing.名称 === item.名称);
+            index = state.背包.findIndex(existing =>
+                existing.名称 === item.名称 &&
+                (existing.品质 === item.品质 || (!existing.品质 && !item.品质))
+            );
         }
 
         if (index >= 0) {

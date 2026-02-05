@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
-type CommandKind = 'EQUIP' | 'UNEQUIP' | 'USE' | 'TOGGLE';
+// REG-001 FIX: Export CommandKind type to fix import error in useGameLogic.ts
+export type CommandKind = 'EQUIP' | 'UNEQUIP' | 'USE' | 'TOGGLE';
 
 export type CommandItem = {
     id: string;
@@ -9,6 +10,9 @@ export type CommandItem = {
     dedupeKey?: string;
     slotKey?: string;
     kind?: CommandKind;
+    itemId?: string;
+    itemName?: string;
+    quantity?: number;
 };
 
 export const useCommandQueue = () => {

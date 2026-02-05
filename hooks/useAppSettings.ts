@@ -89,9 +89,9 @@ export const useAppSettings = () => {
               const savedMap = new Map(savedModules.map((m: any) => [m.id, m]));
               const mergedDefaults = DEFAULT_PROMPT_MODULES.map(def => {
                   const saved = savedMap.get(def.id);
-                  if (!saved) return def;
-                  const renamed = renameMap[saved.name] ? def.name : saved.name;
-                  return { ...def, ...saved, name: renamed };
+                  if (!saved || typeof saved !== 'object' || typeof (saved as any).name !== 'string') return def;
+                  const renamed = renameMap[(saved as any).name] ? def.name : (saved as any).name;
+                  return { ...def, ...(saved as Record<string, unknown>), name: renamed };
               });
               const defaultIds = new Set(DEFAULT_PROMPT_MODULES.map(m => m.id));
               const extraModules = savedModules.filter((m: any) => !defaultIds.has(m.id) && m.id !== 'world_if');

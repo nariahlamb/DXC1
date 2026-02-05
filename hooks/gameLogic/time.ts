@@ -37,3 +37,16 @@ export const advanceGameTimeByMinutes = (currentTime: string, minutes: number) =
     const dayDelta = nextDay - parts.day;
     return { time: formatGameTime(nextDay, hour, minute), dayDelta };
 };
+
+export const advanceDateString = (dateStr: string, dayDelta: number): string => {
+    // Expects YYYY-MM-DD format
+    const match = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return dateStr;
+    const [, year, month, day] = match.map(Number);
+    const date = new Date(year, month - 1, day);
+    date.setDate(date.getDate() + dayDelta);
+    const newYear = date.getFullYear();
+    const newMonth = String(date.getMonth() + 1).padStart(2, '0');
+    const newDay = String(date.getDate()).padStart(2, '0');
+    return `${newYear}-${newMonth}-${newDay}`;
+};

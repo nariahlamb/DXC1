@@ -1,8 +1,8 @@
 ﻿
 import { useState, useEffect, useRef } from 'react';
-import { GameState, AppSettings, LogEntry, InventoryItem, TavernCommand, ActionOption, PhoneMessage, PhoneThread, PhonePendingMessage, Confidant, MemorySystem, MemoryEntry, SaveSlot, Task, ContextModuleConfig, PhonePost, PhoneAIResponse, ForumPost, ForumReply } from '../types';
+import { GameState, AppSettings, LogEntry, InventoryItem, TavernCommand, ActionOption, PhoneMessage, PhoneThread, PhonePendingMessage, Confidant, MemorySystem, MemoryEntry, SaveSlot, Task, ContextModuleConfig, PhonePost, PhoneAIResponse, ForumPost, ForumReply, SystemSettings } from '../types';
 import { createNewGameState } from '../utils/dataMapper';
-import { advanceGameTimeByMinutes, formatGameTime, gameTimeToMinutes, parseGameTime, parseGameTimeParts } from './gameLogic/time';
+import { advanceGameTimeByMinutes, formatGameTime, gameTimeToMinutes, parseGameTime, parseGameTimeParts, advanceDateString } from './gameLogic/time';
 import { ensurePhoneStateBase } from './gameLogic/phoneUtils';
 import { applyDynamicLandmarks } from '../utils/mapDynamic';
 import { ensureDerivedStats, migrateNpcActionsToTracking } from './gameLogic/state';
@@ -10,7 +10,7 @@ import { generateDungeonMasterResponse, generatePhoneResponse, generateWorldInfo
 import { Difficulty } from '../types/enums';
 import { normalizePhoneState } from '../utils/normalizers';
 import { createMicroserviceQueue } from '../utils/microserviceQueue';
-import { useCommandQueue, CommandItem } from './gameLogic/commandQueue';
+import { useCommandQueue, CommandItem, CommandKind } from './gameLogic/commandQueue';
 import { useSettingsManager } from './gameLogic/settings';
 import { useMemorySummaryManager } from './gameLogic/memorySummary';
 import {
@@ -24,14 +24,21 @@ import {
     handleUpsertNPC,
     handleUpsertInventory
 } from './gameLogic/extendedCommands';
-
-type CommandKind = 'EQUIP' | 'UNEQUIP' | 'USE' | 'TOGGLE';
-
 const DEFAULT_AI_CONFIG = {
     provider: 'gemini' as const,
     baseUrl: 'https://generativelanguage.googleapis.com',
     apiKey: '',
     modelId: 'gemini-3-flash-preview'
+};
+
+const DEFAULT_SERVICE_CONFIG = {
+    story: { provider: 'gemini' as const, baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
+    memory: { provider: 'gemini' as const, baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
+    social: { provider: 'gemini' as const, baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
+    world: { provider: 'gemini' as const, baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
+    npcSync: { provider: 'gemini' as const, baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
+    npcBrain: { provider: 'gemini' as const, baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
+    phone: { provider: 'gemini' as const, baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false }
 };
 
 const DEFAULT_CONTEXT_MODULES: ContextModuleConfig[] = [
@@ -66,11 +73,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
         nativeThinkingChain: true,
         unified: { ...DEFAULT_AI_CONFIG },
         services: {
-            social: { ...DEFAULT_AI_CONFIG },
-            world: { ...DEFAULT_AI_CONFIG },
-            npcSync: { ...DEFAULT_AI_CONFIG },
-            npcBrain: { ...DEFAULT_AI_CONFIG },
-            phone: { ...DEFAULT_AI_CONFIG },
+            story: { ...DEFAULT_SERVICE_CONFIG.story },
+            memory: { ...DEFAULT_SERVICE_CONFIG.memory },
+            social: { ...DEFAULT_SERVICE_CONFIG.social },
+            world: { ...DEFAULT_SERVICE_CONFIG.world },
+            npcSync: { ...DEFAULT_SERVICE_CONFIG.npcSync },
+            npcBrain: { ...DEFAULT_SERVICE_CONFIG.npcBrain },
+            phone: { ...DEFAULT_SERVICE_CONFIG.phone },
         },
         useServiceOverrides: false,
         serviceOverridesEnabled: {
@@ -351,12 +360,26 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         cleanPath = cleanPath.replace(/^confidants\./, '社交.');
         cleanPath = cleanPath.replace(/^time/, '游戏时间');
         cleanPath = cleanPath.replace(/^location/, '当前地点');
+        // A-009 FIX: Normalize mid-path EN aliases (e.g., "角色.strength" -> "角色.力量")
+        cleanPath = cleanPath.replace(/\.strength$/, '.力量');
+        cleanPath = cleanPath.replace(/\.vitality$/, '.耐久');
+        cleanPath = cleanPath.replace(/\.dexterity$/, '.灵巧');
+        cleanPath = cleanPath.replace(/\.agility$/, '.敏捷');
+        cleanPath = cleanPath.replace(/\.magic$/, '.魔力');
+
         const normalizedPath = cleanPath.replace(/\[(\d+)\]/g, '.$1');
         const parts = normalizedPath.split('.');
         let current = state;
         for (let i = 0; i < parts.length - 1; i++) {
             const part = parts[i];
             if (current[part] === undefined || current[part] === null) return { success: false, error: `Invalid path: '${part}' in '${cleanPath}'` };
+            // A-010 FIX: Add array bounds validation
+            if (Array.isArray(current) && !isNaN(parseInt(part))) {
+                const index = parseInt(part);
+                if (index < 0 || index >= current.length) {
+                    return { success: false, error: `Array index out of bounds: ${index} (length: ${current.length}) in '${cleanPath}'` };
+                }
+            }
             current = current[part];
         }
         const lastKey = parts[parts.length - 1];
@@ -373,10 +396,23 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 if (lastKey === '背包' || path.includes('inventory') || lastKey === '公共战利品' || lastKey === '战利品') {
                     const newItem = value as InventoryItem;
                     const compItem: InventoryItem = { ...newItem, id: newItem.id, 名称: newItem.名称, 描述: newItem.描述, 数量: newItem.数量 || 1, 类型: newItem.类型 || 'loot' };
-                    const existingIdx = current[lastKey].findIndex((i: InventoryItem) => i.名称 === compItem.名称);
+
+                    // Prefer id-based merge when available
+                    let existingIdx = compItem.id
+                        ? current[lastKey].findIndex((i: InventoryItem) => i.id && compItem.id && i.id === compItem.id)
+                        : -1;
+
+                    // Fallback to name + quality merge when no id match
+                    if (existingIdx < 0) {
+                        existingIdx = current[lastKey].findIndex((i: InventoryItem) =>
+                            i.名称 === compItem.名称 &&
+                            (i.品质 === compItem.品质 || (!i.品质 && !compItem.品质))
+                        );
+                    }
+
                     if (existingIdx >= 0) current[lastKey][existingIdx].数量 += (compItem.数量 || 1);
                     else {
-                        if(!compItem.id) compItem.id = generateNextId("Item", current[lastKey]);
+                        if (!compItem.id) compItem.id = generateNextId("Item", current[lastKey]);
                         current[lastKey].push(compItem);
                     }
                 } else current[lastKey].push(value);
@@ -397,65 +433,113 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     const normalizedAction = (cmd as any)?.action ?? (cmd as any)?.type ?? (cmd as any)?.command;
                     const normalizedKey = (cmd as any)?.key ?? (cmd as any)?.path;
                     if (!normalizedAction || !normalizedKey) {
+                        // B-003 FIX: Escalate missing action/key to user-facing logs
+                        const errorMsg = `指令错误：缺少 action/key 字段`;
                         console.warn('Command failed: missing action/key', cmd);
+                        systemLogs.push({
+                            id: `sys-${Date.now()}`,
+                            sender: '系统',
+                            text: errorMsg,
+                            timestamp: Date.now(),
+                            type: 'system' as const
+                        });
                         return;
                     }
 
                     // Route extended actions
                     let handled = false;
+                    let result: { success: boolean; error?: string } | undefined;
                     switch (normalizedAction) {
                         case 'set_encounter_rows':
-                            handleSetEncounterRows(nextState, (cmd as any)?.value);
+                            result = handleSetEncounterRows(nextState, (cmd as any)?.value);
                             handled = true;
                             break;
                         case 'upsert_battle_map_rows':
-                            handleUpsertBattleMapRows(nextState, (cmd as any)?.value);
+                            result = handleUpsertBattleMapRows(nextState, (cmd as any)?.value);
                             handled = true;
                             break;
                         case 'set_map_visuals':
-                            handleSetMapVisuals(nextState, (cmd as any)?.value);
+                            result = handleSetMapVisuals(nextState, (cmd as any)?.value);
                             handled = true;
                             break;
                         case 'consume_dice_rows':
-                            handleConsumeDiceRows(nextState, (cmd as any)?.value);
+                            result = handleConsumeDiceRows(nextState, (cmd as any)?.value);
                             handled = true;
                             break;
                         case 'append_log_summary':
-                            handleAppendLogSummary(nextState, (cmd as any)?.value);
+                            result = handleAppendLogSummary(nextState, (cmd as any)?.value);
                             handled = true;
                             break;
                         case 'append_log_outline':
-                            handleAppendLogOutline(nextState, (cmd as any)?.value);
+                            result = handleAppendLogOutline(nextState, (cmd as any)?.value);
                             handled = true;
                             break;
                         case 'set_action_options':
-                            handleSetActionOptions(nextState, (cmd as any)?.value, settings);
+                            result = handleSetActionOptions(nextState, (cmd as any)?.value, settings);
                             handled = true;
                             break;
                         case 'upsert_npc':
-                            handleUpsertNPC(nextState, (cmd as any)?.value);
+                            result = handleUpsertNPC(nextState, (cmd as any)?.value);
                             handled = true;
                             break;
                         case 'upsert_inventory':
-                            handleUpsertInventory(nextState, (cmd as any)?.value);
+                            result = handleUpsertInventory(nextState, (cmd as any)?.value);
                             handled = true;
                             break;
                     }
 
+                    // B-002 FIX: Check validation results and log errors to system logs
+                    if (result && !result.success && result.error) {
+                        const errorMsg = `指令验证失败 [${normalizedAction}]: ${result.error}`;
+                        console.warn(errorMsg);
+                        systemLogs.push({
+                            id: `sys-${Date.now()}`,
+                            sender: '系统',
+                            text: errorMsg,
+                            timestamp: Date.now(),
+                            type: 'system' as const
+                        });
+                    }
+
                     // If not an extended action, use legacy path-based handler
                     if (!handled) {
-                        updateStateByPath(nextState, normalizedKey, (cmd as any)?.value, normalizedAction);
+                        const pathResult = updateStateByPath(nextState, normalizedKey, (cmd as any)?.value, normalizedAction);
+                        // A-012 FIX: Log path errors to game logs (not just console)
+                        if (!pathResult.success && pathResult.error) {
+                            const errorMsg = `路径更新失败 [${normalizedKey}]: ${pathResult.error}`;
+                            console.warn(errorMsg);
+                            systemLogs.push({
+                                id: `sys-${Date.now()}`,
+                                sender: '系统',
+                                text: errorMsg,
+                                timestamp: Date.now(),
+                                type: 'system' as const
+                            });
+                        }
                     }
                 } catch (e) {
                     const action = (cmd as any)?.action ?? (cmd as any)?.type;
                     const key = (cmd as any)?.key ?? (cmd as any)?.path;
-                    console.warn(`Command failed: ${action} ${key}`, e);
+                    const errorMsg = `指令执行异常 [${action} ${key}]: ${e instanceof Error ? e.message : String(e)}`;
+                    console.warn(errorMsg, e);
+                    systemLogs.push({
+                        id: `sys-${Date.now()}`,
+                        sender: '系统',
+                        text: errorMsg,
+                        timestamp: Date.now(),
+                        type: 'system' as const
+                    });
                 }
             });
         }
+        // C-10.1 & REG-002 FIX: Complete combat cleanup for TavernDB fields
         if (state.战斗.是否战斗中 && !nextState.战斗.是否战斗中) {
             nextState.战斗.敌方 = null;
             nextState.战斗.战斗记录 = [];
+            // Clear TavernDB combat extension fields
+            nextState.战斗.地图 = undefined;
+            nextState.战斗.视觉 = undefined;
+            nextState.战斗.上一次行动 = undefined;
         }
         nextState = ensureDerivedStats(nextState);
         return { newState: nextState, logs: systemLogs };
@@ -1304,8 +1388,8 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             setPhoneProcessingScope(null);
         }
     };
-    const handleSendMessage = async (text: string, thread: PhoneThread) => {
-        const trimmed = text.trim();
+    const handleSendMessage = async (content: string, thread: PhoneThread) => {
+        const trimmed = content.trim();
         if (!trimmed || !thread) return;
         const localCheck = isPhoneLocallyAvailable(gameState);
         if (!localCheck.ok) {
@@ -1448,15 +1532,15 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         });
     };
 
-    const handlePlayerInput = (text: string) => {
+    const handlePlayerInput = (content: string) => {
         if (isProcessing) return;
         const queued = consumeCommandQueue();
         const commandPayload = queued.map(c => c.text);
         const commandBlock = commandPayload.length > 0
             ? `[用户指令]\n${commandPayload.join('\n')}\n[/用户指令]\n`
             : '';
-        const aiInput = commandBlock ? `${commandBlock}${text}` : text;
-        handleAIInteraction(aiInput, 'ACTION', commandPayload, undefined, false, text);
+        const aiInput = commandBlock ? `${commandBlock}${content}` : content;
+        handleAIInteraction(aiInput, 'ACTION', commandPayload, undefined, false, content);
     };
     const handleCreateMoment = async (content: string, imageDesc?: string) => {
         if (!content.trim()) return;
@@ -1485,6 +1569,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 ...gameState.手机,
                 朋友圈: {
                     ...gameState.手机?.朋友圈,
+                    仅好友可见: gameState.手机?.朋友圈?.仅好友可见 ?? true,
                     帖子: [...(gameState.手机?.朋友圈?.帖子 || []), newPost]
                 }
             }
@@ -1512,7 +1597,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                         手机: {
                             ...phone,
                             朋友圈: {
-                                ...(phone.朋友圈 || {}),
+                                仅好友可见: phone.朋友圈?.仅好友可见 ?? true,
                                 帖子: nextPosts
                             }
                         }
@@ -1817,7 +1902,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
 
     const calculateNextWorldUpdateTime = (
         currentGameState: GameState,
-        frequency: SystemSettings['更新频率']
+        frequency: GameState['系统设置']['更新频率']
     ): string | null => {
         if (frequency === 'manual') return null; // Manual update means no auto '下次更新'
 
@@ -2032,11 +2117,12 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             const parsedThinking = mergeThinkingSegments(parsedResult.response);
             const parsedRepairNote = parsedResult.repairNote;
             const newLogsForResponse: LogEntry[] = sourceLogs.map((l, idx) => {
-                let sender = l.sender;
+                let sender = l.sender as string;
                 if (sender === 'narrative' || sender === '旁白' || sender === 'narrator') sender = '旁白';
+                const textValue = (l as any).text ?? (l as any).content ?? '';
                 return {
                     id: generateLegacyId(),
-                    text: l.text,
+                    text: textValue,
                     sender,
                     timestamp: Date.now() + idx,
                     turnIndex,
@@ -2077,7 +2163,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         });
     };
     const handleDeleteLog = (logId: string) => setGameState(prev => ({ ...prev, 日志: prev.日志.filter(l => l.id !== logId) }));
-    const handleUpdateLogText = (logId: string, newText: string) => setGameState(prev => ({ ...prev, 日志: prev.日志.map(l => l.id === logId ? { ...l, text: newText } : l) }));
+    const handleUpdateLogText = (logId: string, newText: string) => setGameState(prev => ({ ...prev, 日志: prev.日志.map(l => l.id === logId ? { ...l, content: newText } : l) }));
     const handleEditUserLog = handleUpdateLogText;
     const handleUserRewrite = (logId: string, newText: string) => {
         const log = gameState.日志.find(l => l.id === logId);

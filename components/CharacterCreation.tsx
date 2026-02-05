@@ -155,7 +155,7 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({ onComplete
                                             placeholder="ENTER NAME..."
                                             autoFocus
                                         />
-                                        <div className={`absolute bottom-0 left-0 h-[1px] w-0 bg-white group-focus-within:w-full transition-all duration-500`} />
+                                        <div className={`absolute bottom-0 left-0 h-[1px] w-0 bg-white/50 group-focus-within:w-full transition-all duration-500`} />
                                     </div>
                                 </div>
                                 <div className="space-y-1.5">

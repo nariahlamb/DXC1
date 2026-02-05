@@ -85,7 +85,10 @@ export const useMapInteraction = ({
       dragStart.current = { x: touch.clientX - offset.x, y: touch.clientY - offset.y };
     }
     if (e.touches.length === 2) {
-      const [a, b] = e.touches;
+      const touches = Array.from(e.touches);
+      const a = touches[0];
+      const b = touches[1];
+      if (!a || !b) return;
       const dx = a.clientX - b.clientX;
       const dy = a.clientY - b.clientY;
       const distance = Math.hypot(dx, dy);
@@ -101,7 +104,10 @@ export const useMapInteraction = ({
       setOffset({ x: touch.clientX - dragStart.current.x, y: touch.clientY - dragStart.current.y });
     }
     if (e.touches.length === 2 && pinchStart.current) {
-      const [a, b] = e.touches;
+      const touches = Array.from(e.touches);
+      const a = touches[0];
+      const b = touches[1];
+      if (!a || !b) return;
       const dx = a.clientX - b.clientX;
       const dy = a.clientY - b.clientY;
       const distance = Math.hypot(dx, dy);

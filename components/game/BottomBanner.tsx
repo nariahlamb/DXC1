@@ -1,5 +1,5 @@
-
 import React from 'react';
+import { Radio } from 'lucide-react';
 import { normalizeNewsItems } from '../../utils/normalizers';
 import type { NewsItem } from '../../types';
 
@@ -9,42 +9,57 @@ interface BottomBannerProps {
 }
 
 export const BottomBanner: React.FC<BottomBannerProps> = ({ isHellMode, announcements }) => {
-  const overlayColor = isHellMode ? 'bg-red-600/70' : 'bg-hestia-blue-500/70';
-  const accentText = isHellMode ? 'text-red-300' : 'text-bronze-300';
   const normalized = normalizeNewsItems(announcements);
   const baseAnnouncements = normalized
     .map((item) => item.标题)
     .filter((item) => typeof item === 'string' && item.trim().length > 0);
+    
   const displayItems = baseAnnouncements.length > 0
-    ? baseAnnouncements.map((item) => `公会官方通告：${item}`)
-    : ['公会官方通告：暂无最新公告'];
-  const loopItems = displayItems.length > 1 ? [...displayItems, ...displayItems] : displayItems;
+    ? baseAnnouncements
+    : ['暂无最新公告'];
+    
+  // Duplicate for smooth loop
+  const loopItems = displayItems.length > 0 ? [...displayItems, ...displayItems, ...displayItems] : ['System Normal'];
 
   return (
-    <div className="w-full h-10 panel-metal flex items-center relative overflow-hidden border-t border-bronze-800/40 shrink-0 z-40">
-        {/* Scrolling Ticker Animation */}
-        <div className="absolute whitespace-nowrap animate-marquee flex items-center gap-8 text-dungeon-300 font-display uppercase tracking-widest text-lg select-none opacity-60">
-            {loopItems.map((item, idx) => (
-                <React.Fragment key={`${item}-${idx}`}>
-                    <span>{item}</span>
-                    {idx < loopItems.length - 1 && <span className={accentText}>///</span>}
-                </React.Fragment>
-            ))}
+    <div className="w-full h-8 relative z-40 shrink-0">
+        <div className="absolute inset-0 bg-surface-glass backdrop-blur-md border-t border-white/5 flex items-center overflow-hidden">
+            
+            {/* Left Label */}
+            <div className="hidden md:flex items-center gap-2 px-4 h-full bg-surface-base/50 border-r border-white/5 text-[10px] font-bold uppercase tracking-widest text-accent-gold z-10">
+                <Radio size={12} className="animate-pulse" />
+                <span>System Broadcast</span>
+            </div>
+
+            {/* Scrolling Ticker */}
+            <div className="flex-1 relative h-full overflow-hidden mask-fade-sides">
+                <div className="absolute top-0 h-full flex items-center whitespace-nowrap animate-marquee gap-8 pl-4">
+                    {loopItems.map((item, idx) => (
+                        <div key={`${item}-${idx}`} className="flex items-center gap-2 text-xs font-mono text-content-secondary">
+                            <span className="w-1.5 h-1.5 bg-content-muted rounded-full opacity-50" />
+                            <span>{item}</span>
+                        </div>
+                    ))}
+                </div>
+            </div>
+
+            {/* Decorative Right Edge */}
+            <div className="w-12 h-full bg-gradient-to-l from-surface-base to-transparent pointer-events-none z-10" />
         </div>
         
-        {/* Style injection for marquee */}
         <style>{`
           @keyframes marquee {
             0% { transform: translateX(0); }
-            100% { transform: translateX(-50%); }
+            100% { transform: translateX(-33.33%); }
           }
           .animate-marquee {
-            animation: marquee 30s linear infinite;
+            animation: marquee 40s linear infinite;
+          }
+          .mask-fade-sides {
+            mask-image: linear-gradient(to right, transparent, black 20px, black calc(100% - 20px), transparent);
+            -webkit-mask-image: linear-gradient(to right, transparent, black 20px, black calc(100% - 20px), transparent);
           }
         `}</style>
-        
-        {/* Decorative Overlay */}
-        <div className={`absolute top-0 right-0 w-32 h-full ${overlayColor} transform skew-x-[-20deg] translate-x-10`}></div>
     </div>
   );
 };

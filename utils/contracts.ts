@@ -157,6 +157,34 @@ export const LogOutlineSchema = z.object({
 
 export type LogOutline = z.infer<typeof LogOutlineSchema>;
 
+// A-002 FIX: Add Enemy Schema for CombatState.敌方 validation
+export const EnemySchema = z.object({
+    id: z.string(),
+    名称: z.string(),
+    等级: z.union([z.string(), z.number()]),
+    生命值: z.object({
+        当前: z.number(),
+        最大: z.number()
+    }),
+    精神值: z.object({
+        当前: z.number(),
+        最大: z.number()
+    }).optional(),
+    状态: z.array(z.string()).optional(),
+    位置: z.object({
+        x: z.number(),
+        y: z.number()
+    }).optional(),
+    种族: z.string().optional(),
+    描述: z.string().optional(),
+    能力值: z.record(z.string(), z.union([z.number(), z.string()])).optional(),
+    技能: z.array(z.string()).optional(),
+    装备: z.record(z.string(), z.string()).optional(),
+    掉落物: z.array(z.string()).optional()
+}).passthrough(); // Allow additional fields for flexibility
+
+export type Enemy = z.infer<typeof EnemySchema>;
+
 // NPCTavernDB Schema (TavernDB aligned)
 export const NPCTavernDBSchema = z.object({
     id: z.string(),

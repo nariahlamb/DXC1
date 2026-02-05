@@ -87,14 +87,13 @@ const MapComponent: React.FC<WorldViewProps> = ({
 
   return (
       <div className="flex-1 relative bg-[#050a14] overflow-hidden h-full flex flex-col">
-          <div 
+          <div
               ref={containerRef}
               className="flex-1 relative cursor-move"
               onMouseDown={mapInteraction.handleMouseDown}
               onMouseMove={mapInteraction.handleMouseMove}
               onMouseUp={mapInteraction.handleMouseUp}
               onMouseLeave={mapInteraction.handleMouseLeave}
-              onWheel={mapInteraction.handleWheel}
               onTouchStart={mapInteraction.handleTouchStart}
               onTouchMove={mapInteraction.handleTouchMove}
               onTouchEnd={mapInteraction.handleTouchEnd}
@@ -158,7 +157,7 @@ const TasksComponent: React.FC<{ tasks: Task[], onDeleteTask?: (id: string) => v
                         <button 
                             key={f} 
                             onClick={() => setFilter(f as any)} 
-                            className={`flex-1 py-3 text-[10px] font-bold uppercase ${filter === f ? 'bg-yellow-600 text-black' : 'text-zinc-500 hover:text-white'}`}
+                            className={`flex-1 py-3 text-[10px] font-bold uppercase transition-all ${filter === f ? 'bg-accent-gold text-surface-base shadow-sm' : 'text-content-muted hover:text-content-primary hover:bg-white/5'}`}
                         >
                             {getFilterLabel(f)}
                         </button>
@@ -231,7 +230,7 @@ const TasksComponent: React.FC<{ tasks: Task[], onDeleteTask?: (id: string) => v
 const StoryComponent: React.FC<{ story: StoryState }> = ({ story }) => {
     const safeStory = story || {
         主线: { 当前卷数: 1, 当前篇章: "Unknown", 当前阶段: "Unknown", 关键节点: "Unknown", 节点状态: "Unknown" },
-        引导: { 当前目标: "暂无目标" },
+        引导: { 当前目标: "暂无目标", 下一触发: "", 行动提示: "" },
         时间轴: {},
         路线: { 是否正史: true, 偏移度: 0 },
         待触发: [],

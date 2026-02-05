@@ -6,8 +6,9 @@ type LandmarkInput = {
 };
 
 type DynamicLandmark = {
+  id: string;
   name: string;
-  type: string;
+  type: 'LANDMARK' | 'SHOP' | 'GUILD' | 'FAMILIA_HOME' | 'SLUM' | 'STREET' | 'DUNGEON_ENTRANCE' | 'SAFE_ZONE' | 'STAIRS_UP' | 'STAIRS_DOWN' | 'POINT';
   coordinates: { x: number; y: number };
   radius: number;
   description: string;
@@ -27,6 +28,7 @@ export const parseTextToLandmarks = ({
   const inFountain = text.includes('喷泉广场') || (locationName ? locationName.includes('喷泉') : false);
   if (inFountain) {
     results.push({
+      id: `dyn-fountain-${now}`,
       name: '喷泉',
       type: 'LANDMARK',
       coordinates: { x: currentPos.x, y: currentPos.y },
@@ -39,6 +41,7 @@ export const parseTextToLandmarks = ({
   }
   if (text.includes('商店')) {
     results.push({
+      id: `dyn-shop-${now}`,
       name: '商店',
       type: 'SHOP',
       coordinates: { x: currentPos.x, y: currentPos.y - 200 },

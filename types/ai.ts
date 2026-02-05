@@ -38,7 +38,7 @@ export interface GlobalAISettings {
 export interface LogEntry {
   id: string;
   text: string;
-  sender: string; 
+  sender: string;
   timestamp: number;
   turnIndex?: number; // 楼层号/回合数
   rawResponse?: string; // 原始 JSON 响应，用于编辑
@@ -49,6 +49,7 @@ export interface LogEntry {
   repairNote?: string; // 本地修复提示
   gameTime?: string; // NEW: 游戏内完整时间 "YYYY-MM-DD HH:MM"
   tags?: string[]; // 自定义标签
+  type?: string; // Log type: 'system', 'player', 'npc', etc.
 }
 
 export interface MemoryEntry {
@@ -156,6 +157,16 @@ export interface AppSettings {
   memoryConfig: MemoryConfig;
   contextConfig: ContextConfig;
   writingConfig: WritingConfig;
+  系统设置?: {
+    更新频率: 'realtime' | 'fast' | 'normal' | 'manual';
+    通知设置: {
+      新闻推送: boolean;
+      传闻更新: boolean;
+      私信通知: boolean;
+      论坛动态: boolean;
+    };
+    订阅源: string[];
+  };
 }
 
 // --- Tavern Command Protocol ---
