@@ -4,6 +4,36 @@ import { Skill, MagicSpell } from '../../../types';
 import { ModalWrapper } from '../../ui/ModalWrapper';
 import clsx from 'clsx';
 
+const COLOR_ICONS: Record<string, string> = {
+  WEAPON: 'https://api.iconify.design/fluent-emoji-flat:crossed-swords.svg',
+  ARMOR: 'https://api.iconify.design/fluent-emoji-flat:shield.svg',
+  CONSUMABLE: 'https://api.iconify.design/fluent-emoji-flat:alembic.svg',
+  MATERIAL: 'https://api.iconify.design/fluent-emoji-flat:herb.svg',
+  KEY_ITEM: 'https://api.iconify.design/fluent-emoji-flat:package.svg',
+  LOOT: 'https://api.iconify.design/fluent-emoji-flat:coin.svg',
+  DEFAULT: 'https://api.iconify.design/fluent-emoji-flat:package.svg',
+  MAGIC: 'https://api.iconify.design/fluent-emoji-flat:sparkles.svg',
+  SKILL: 'https://api.iconify.design/fluent-emoji-flat:high-voltage.svg',
+  '主动': 'https://api.iconify.design/fluent-emoji-flat:zap.svg',
+  '被动': 'https://api.iconify.design/fluent-emoji-flat:blue-book.svg',
+  '支援': 'https://api.iconify.design/fluent-emoji-flat:handshake.svg',
+  '治愈': 'https://api.iconify.design/fluent-emoji-flat:heart-with-ribbon.svg',
+  '攻击': 'https://api.iconify.design/fluent-emoji-flat:crossed-swords.svg',
+  '强化': 'https://api.iconify.design/fluent-emoji-flat:upwards-button.svg'
+};
+
+const getAbilityIcon = (ability: any, defaultType: string, size = 32) => {
+  if (ability.图标) {
+    const iconUrl = ability.图标.includes(':') && !ability.图标.startsWith('http') 
+        ? `https://api.iconify.design/${ability.图标}.svg`
+        : ability.图标;
+    return <img src={iconUrl} alt={ability.名称} style={{ width: size, height: size }} className="drop-shadow-md object-contain" />;
+  }
+  
+  const iconUrl = COLOR_ICONS[ability.类别] || COLOR_ICONS[defaultType];
+  return <img src={iconUrl} alt={ability.名称} style={{ width: size, height: size }} className="drop-shadow-md object-contain" />;
+};
+
 interface SkillsModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -61,17 +91,22 @@ export const SkillsModal: React.FC<SkillsModalProps> = ({ isOpen, onClose, skill
         </div>
 
         <div className="relative z-10 flex flex-col gap-3">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-lg text-white font-bold group-hover:text-violet-400 transition-colors">{skill.名称 || 'Unnamed Skill'}</h3>
-                {skill.稀有 && <Star className="text-yellow-400" size={14} fill="currentColor" />}
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-12 h-12 flex items-center justify-center bg-white/5 border border-white/10 rounded-lg group-hover:border-violet-500/30 transition-colors shrink-0">
+                {getAbilityIcon(skill, 'SKILL', 32)}
               </div>
-              {skill.类别 && (
-                <div className="text-[10px] text-zinc-500 uppercase tracking-widest mt-1">
-                  {skill.类别}
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-lg text-white font-bold group-hover:text-violet-400 transition-colors">{skill.名称 || 'Unnamed Skill'}</h3>
+                  {skill.稀有 && <Star className="text-yellow-400" size={14} fill="currentColor" />}
                 </div>
-              )}
+                {skill.类别 && (
+                  <div className="text-[10px] text-zinc-500 uppercase tracking-widest mt-1">
+                    {skill.类别}
+                  </div>
+                )}
+              </div>
             </div>
             {cost && (
               <span className="text-[10px] font-mono text-violet-300 border border-violet-900/50 bg-violet-900/10 px-2 py-1 rounded-sm">
@@ -136,14 +171,19 @@ export const SkillsModal: React.FC<SkillsModalProps> = ({ isOpen, onClose, skill
         </div>
 
         <div className="relative z-10 flex flex-col gap-3">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-lg text-white font-bold group-hover:text-cyan-400 transition-colors">{spell.名称 || 'Unnamed Spell'}</h3>
-                {spell.稀有 && <Star className="text-yellow-400" size={14} fill="currentColor" />}
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-12 h-12 flex items-center justify-center bg-white/5 border border-white/10 rounded-lg group-hover:border-cyan-500/30 transition-colors shrink-0">
+                {getAbilityIcon(spell, 'MAGIC', 32)}
               </div>
-              <div className="text-[10px] text-zinc-500 uppercase tracking-widest mt-1">
-                {[spell.类别, spell.属性].filter(Boolean).join(' / ')}
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-lg text-white font-bold group-hover:text-cyan-400 transition-colors">{spell.名称 || 'Unnamed Spell'}</h3>
+                  {spell.稀有 && <Star className="text-yellow-400" size={14} fill="currentColor" />}
+                </div>
+                <div className="text-[10px] text-zinc-500 uppercase tracking-widest mt-1">
+                  {[spell.类别, spell.属性].filter(Boolean).join(' / ')}
+                </div>
               </div>
             </div>
             {cost && (

@@ -106,7 +106,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
       }
       setMobileActiveTab(tab);
   };
-  const [settingsView, setSettingsView] = useState<string>('MAIN');
+  const [settingsView, setSettingsView] = useState<string>('AI_SERVICES');
   const [phoneInitialTab, setPhoneInitialTab] = useState<'COMM' | 'CHAT' | 'CONTACTS' | 'MOMENTS' | 'FORUM'>('CHAT');
 
   const closeModal = () => setActiveModal(null);
@@ -119,7 +119,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
   const handleOpenWorld = () => setViewMode('WORLD');
   const handleCloseView = () => setViewMode('ADVENTURE');
   const handleResetView = () => setViewMode('ADVENTURE'); // Alias for clear intent
-  const openSettings = (view: string = 'MAIN') => {
+  const openSettings = (view: string = 'AI_SERVICES') => {
       setSettingsView(view);
       setActiveModal('SETTINGS');
   };
@@ -541,7 +541,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                             onOpenLootVault: () => setActiveModal('LOOT_VAULT'),
                             onOpenSaveManager: () => setActiveModal('SAVE_MANAGER'),
                             onOpenMemory: () => setActiveModal('MEMORY'),
-                            onOpenLibrary: () => openSettings('LIBRARY'),
+                            onOpenLibrary: () => openSettings('AI_SERVICES'),
                             onOpenParty: () => setActiveModal('PARTY'),
                             onOpenNotes: () => setActiveModal('NOTES'),
                             onOpenMap: () => setMobileActiveTab('MAP'),

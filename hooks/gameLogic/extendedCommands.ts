@@ -1,4 +1,4 @@
-import { GameState } from '../../types/gamestate';
+import type { GameState } from '../../types/gamestate';
 import {
     EncounterRowSchema,
     BattleMapRowSchema,
@@ -17,22 +17,30 @@ import type { BattleMapRow } from '../../types/combat';
 import type { DiceRow, TavernActionOption as ActionOption, LogSummary, LogOutline } from '../../types/extended';
 import { z } from 'zod'; // A-005 FIX: Import z for inline schema validation
 
-// Extended command handlers for TavernDB-style commands
+// Helper: push user-visible system message if available
+const pushMsg = (pushSystemMessage: ((msg: string) => void) | undefined, msg: string) => {
+    if (pushSystemMessage) pushSystemMessage(msg);
+    return msg;
+};
 
 export function handleSetEncounterRows(
     state: GameState,
-    value: unknown
+    value: unknown,
+    pushSystemMessage?: (msg: string) => void
 ): { success: boolean; error?: string } {
     if (!Array.isArray(value)) {
-        return { success: false, error: 'set_encounter_rows requires array value' };
+        const msg = 'set_encounter_rows requires array value';
+        pushSystemMessage?.(msg);
+        return { success: false, error: msg };
     }
 
     const validatedRows = value.map(row => validateSchema(EncounterRowSchema, row));
     const errors = validatedRows.filter(r => !r.success);
 
     if (errors.length > 0) {
-        console.warn('set_encounter_rows validation errors:', errors.map(e => 'error' in e ? e.error : ''));
-        return { success: false, error: `Validation failed for ${errors.length} rows` };
+        const msg = `Validation failed for ${errors.length} rows`;
+        pushSystemMessage?.(msg);
+        return { success: false, error: msg };
     }
 
     state.遭遇 = validatedRows.map(r => (r as any).data);
@@ -41,45 +49,60 @@ export function handleSetEncounterRows(
 
 export function handleUpsertBattleMapRows(
     state: GameState,
-    value: unknown
+    value: unknown,
+    pushSystemMessage?: (msg: string) => void
 ): { success: boolean; error?: string } {
     if (!Array.isArray(value)) {
-        return { success: false, error: 'upsert_battle_map_rows requires array value' };
+        const msg = pushMsg(pushSystemMessage, 'upsert_battle_map_rows requires array value');
+        return { success: false, error: msg };
     }
 
     const validatedRows = value.map(row => validateSchema(BattleMapRowUpsertSchema, row));
     const errors = validatedRows.filter(r => !r.success);
 
     if (errors.length > 0) {
-        console.warn('upsert_battle_map_rows validation errors:', errors.map(e => 'error' in e ? e.error : ''));
-        return { success: false, error: `Validation failed for ${errors.length} rows` };
+        const details = errors.map(e => ('error' in e ? e.error : '')).join('; ');
+        const msg = pushMsg(pushSystemMessage, `Validation failed: ${details}`);
+        return { success: false, error: msg };
     }
 
     const newRows = validatedRows.map(r => (r as any).data as BattleMapRow);
 
-    // Ensure battle map array exists
     if (!state.战斗.地图) {
         state.战斗.地图 = [];
     }
 
-    // Upsert logic: merge by UNIT_ID
+    const width = state.战斗?.视觉?.地图尺寸?.宽度;
+    const height = state.战斗?.视觉?.地图尺寸?.高度;
+    const seen = new Set<string>();
+
+    for (const row of newRows) {
+        if (seen.has(row.UNIT_ID)) {
+            const msg = pushMsg(pushSystemMessage, `Duplicate UNIT_ID in payload: ${row.UNIT_ID}`);
+            return { success: false, error: msg };
+        }
+        seen.add(row.UNIT_ID);
+        if (typeof width === 'number' && typeof height === 'number') {
+            if (row.位置?.x < 0 || row.位置?.y < 0 || row.位置?.x >= width || row.位置?.y >= height) {
+                const msg = pushMsg(pushSystemMessage, `坐标超出地图范围 (${row.UNIT_ID} @ ${row.位置?.x},${row.位置?.y})`);
+                return { success: false, error: msg };
+            }
+        }
+    }
+
     newRows.forEach(newRow => {
         const existingIndex = state.战斗.地图!.findIndex(
             (existing) => existing.UNIT_ID === newRow.UNIT_ID
         );
         if (existingIndex >= 0) {
-            // A-004 FIX: Deep merge for nested objects (位置, 生命值) to prevent shallow spread issues
             const existing = state.战斗.地图![existingIndex];
             state.战斗.地图![existingIndex] = {
                 ...existing,
                 ...newRow,
-                // Deep merge nested position object
                 位置: newRow.位置 ? { ...existing.位置, ...newRow.位置 } : existing.位置,
-                // Deep merge nested health object
                 生命值: newRow.生命值 ? { ...existing.生命值, ...newRow.生命值 } : existing.生命值
             };
         } else {
-            // Insert new
             state.战斗.地图!.push(newRow);
         }
     });
@@ -89,13 +112,15 @@ export function handleUpsertBattleMapRows(
 
 export function handleSetMapVisuals(
     state: GameState,
-    value: unknown
+    value: unknown,
+    pushSystemMessage?: (msg: string) => void
 ): { success: boolean; error?: string } {
     const validation = validateSchema(MapVisualsSchema, value);
 
     if (!validation.success) {
-        console.warn('set_map_visuals validation error:', (validation as any).error);
-        return { success: false, error: (validation as any).error };
+        const msg = (validation as any).error;
+        pushSystemMessage?.(msg);
+        return { success: false, error: msg };
     }
 
     state.战斗.视觉 = (validation as any).data;
@@ -104,9 +129,9 @@ export function handleSetMapVisuals(
 
 export function handleConsumeDiceRows(
     state: GameState,
-    value: unknown
+    value: unknown,
+    pushSystemMessage?: (msg: string) => void
 ): { success: boolean; error?: string; consumed?: DiceRow[] } {
-    // A-005 FIX: Add schema validation for payload structure
     const payloadSchema = z.union([
         z.object({ ids: z.array(z.string()) }),
         z.object({ count: z.number().min(1) })
@@ -114,7 +139,9 @@ export function handleConsumeDiceRows(
 
     const payloadValidation = validateSchema(payloadSchema, value);
     if (!payloadValidation.success) {
-        return { success: false, error: `Invalid payload: ${(payloadValidation as any).error}` };
+        const msg = `Invalid payload: ${(payloadValidation as any).error}`;
+        pushSystemMessage?.(msg);
+        return { success: false, error: msg };
     }
 
     const payload = value as any;
@@ -126,19 +153,24 @@ export function handleConsumeDiceRows(
     let consumed: DiceRow[] = [];
 
     if (Array.isArray(payload?.ids)) {
-        // Consume by IDs
         const idSet = new Set(payload.ids);
         consumed = state.骰池.filter(die => idSet.has(die.id));
         state.骰池 = state.骰池.filter(die => !idSet.has(die.id));
     } else if (typeof payload?.count === 'number' && payload.count > 0) {
-        // Consume first N dice
         consumed = state.骰池.slice(0, payload.count);
         state.骰池 = state.骰池.slice(payload.count);
     } else {
-        return { success: false, error: 'consume_dice_rows requires ids array or count number' };
+        const msg = 'consume_dice_rows requires ids array or count number';
+        pushSystemMessage?.(msg);
+        return { success: false, error: msg };
     }
 
-    // Mark consumed dice as 已使用
+    if (!consumed || consumed.length === 0) {
+        const msg = 'consume_dice_rows 未找到可消费的骰子';
+        pushSystemMessage?.(msg);
+        return { success: false, error: msg };
+    }
+
     consumed.forEach(die => {
         die.已使用 = true;
     });

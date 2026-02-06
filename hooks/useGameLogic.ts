@@ -53,9 +53,10 @@ const DEFAULT_CONTEXT_MODULES: ContextModuleConfig[] = [
     { id: 'm_combat', type: 'COMBAT_CONTEXT', name: '战斗数据', enabled: true, order: 8, params: {} }, 
     { id: 'm_task', type: 'TASK_CONTEXT', name: '任务列表', enabled: true, order: 9, params: {} },
     { id: 'm_story', type: 'STORY_CONTEXT', name: '剧情进度', enabled: true, order: 10, params: {} },
-    { id: 'm_mem', type: 'MEMORY_CONTEXT', name: '记忆流', enabled: true, order: 11, params: {} },
-    { id: 'm_hist', type: 'COMMAND_HISTORY', name: '指令历史', enabled: true, order: 12, params: {} },
-    { id: 'm_input', type: 'USER_INPUT', name: '玩家输入', enabled: true, order: 13, params: {} },
+    { id: 'm_contract', type: 'CONTRACT_CONTEXT', name: '契约书', enabled: true, order: 11, params: {} },
+    { id: 'm_mem', type: 'MEMORY_CONTEXT', name: '记忆流', enabled: true, order: 12, params: {} },
+    { id: 'm_hist', type: 'COMMAND_HISTORY', name: '指令历史', enabled: true, order: 13, params: {} },
+    { id: 'm_input', type: 'USER_INPUT', name: '玩家输入', enabled: true, order: 14, params: {} },
 ];
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -456,15 +457,39 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                             handled = true;
                             break;
                         case 'upsert_battle_map_rows':
-                            result = handleUpsertBattleMapRows(nextState, (cmd as any)?.value);
+                            result = handleUpsertBattleMapRows(nextState, (cmd as any)?.value, (msg) => {
+                                systemLogs.push({
+                                    id: `sys-${Date.now()}`,
+                                    sender: '系统',
+                                    text: msg,
+                                    timestamp: Date.now(),
+                                    type: 'system' as const
+                                });
+                            });
                             handled = true;
                             break;
                         case 'set_map_visuals':
-                            result = handleSetMapVisuals(nextState, (cmd as any)?.value);
+                            result = handleSetMapVisuals(nextState, (cmd as any)?.value, (msg) => {
+                                systemLogs.push({
+                                    id: `sys-${Date.now()}`,
+                                    sender: '系统',
+                                    text: msg,
+                                    timestamp: Date.now(),
+                                    type: 'system' as const
+                                });
+                            });
                             handled = true;
                             break;
                         case 'consume_dice_rows':
-                            result = handleConsumeDiceRows(nextState, (cmd as any)?.value);
+                            result = handleConsumeDiceRows(nextState, (cmd as any)?.value, (msg) => {
+                                systemLogs.push({
+                                    id: `sys-${Date.now()}`,
+                                    sender: '系统',
+                                    text: msg,
+                                    timestamp: Date.now(),
+                                    type: 'system' as const
+                                });
+                            });
                             handled = true;
                             break;
                         case 'append_log_summary':
@@ -537,9 +562,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         if (state.战斗.是否战斗中 && !nextState.战斗.是否战斗中) {
             nextState.战斗.敌方 = null;
             nextState.战斗.战斗记录 = [];
-            // Clear TavernDB combat extension fields
-            nextState.战斗.地图 = undefined;
-            nextState.战斗.视觉 = undefined;
+            // Preserve last known map/visuals for revisit context; clear only action cache
             nextState.战斗.上一次行动 = undefined;
         }
         nextState = ensureDerivedStats(nextState);

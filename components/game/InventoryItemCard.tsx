@@ -53,10 +53,50 @@ export const getRarityConfig = (quality?: string) => {
   }
 };
 
+const COLOR_ICONS: Record<string, string> = {
+  WEAPON: 'https://api.iconify.design/fluent-emoji-flat:crossed-swords.svg',
+  ARMOR: 'https://api.iconify.design/fluent-emoji-flat:shield.svg',
+  CONSUMABLE: 'https://api.iconify.design/fluent-emoji-flat:alembic.svg',
+  MATERIAL: 'https://api.iconify.design/fluent-emoji-flat:herb.svg',
+  KEY_ITEM: 'https://api.iconify.design/fluent-emoji-flat:package.svg',
+  LOOT: 'https://api.iconify.design/fluent-emoji-flat:coin.svg',
+  DEFAULT: 'https://api.iconify.design/fluent-emoji-flat:package.svg',
+  MAGIC: 'https://api.iconify.design/fluent-emoji-flat:sparkles.svg',
+  SKILL: 'https://api.iconify.design/fluent-emoji-flat:high-voltage.svg'
+};
+
 export const getItemIcon = (item: InventoryItem, size = 24) => {
+  // If item specifically defines an icon
+  if (item.图标) {
+    if (item.图标.startsWith('http') || item.图标.includes(':')) {
+      const iconUrl = item.图标.includes(':') && !item.图标.startsWith('http') 
+        ? `https://api.iconify.design/${item.图标}.svg`
+        : item.图标;
+      return <img src={iconUrl} alt={item.名称} style={{ width: size, height: size }} className="drop-shadow-md object-contain" />;
+    }
+  }
+
   const cat = getItemCategory(item);
   const props = { size, className: "drop-shadow-md" };
   
+  // Try to get high quality color icon from mapping
+  let colorIconUrl = '';
+  if (isWeaponItem(item)) colorIconUrl = COLOR_ICONS.WEAPON;
+  else if (isArmorItem(item)) colorIconUrl = COLOR_ICONS.ARMOR;
+  else colorIconUrl = COLOR_ICONS[cat as keyof typeof COLOR_ICONS] || COLOR_ICONS.DEFAULT;
+
+  if (colorIconUrl) {
+    return (
+      <img 
+        src={colorIconUrl} 
+        alt={item.名称} 
+        style={{ width: size, height: size }} 
+        className="drop-shadow-md object-contain transition-transform duration-300" 
+      />
+    );
+  }
+
+  // Fallback to Lucide-react
   if (isWeaponItem(item)) return <Sword {...props} />;
   if (isArmorItem(item)) return <Shield {...props} />;
   

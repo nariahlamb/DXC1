@@ -64,4 +64,7 @@ export interface CombatState {
   // TavernDB extensions
   地图?: BattleMapRow[]; // Battle map entities
   视觉?: MapVisuals; // Map visual information
+  initiative_order?: string[]; // Initiative order by UNIT_ID
+  current_actor?: string; // Current acting UNIT_ID
+  已提示战斗地图缺失?: boolean; // Internal flag to avoid spammy prompts
 }

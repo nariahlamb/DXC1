@@ -19,6 +19,7 @@ export interface MagicCost {
 export interface MagicSpell {
     id: string;
     名称: string;
+    图标?: string; // 支持 URL 或 Iconify 格式
     咏唱: string;
     类别: '攻击' | '支援' | '治愈' | '强化' | '弱化' | '领域' | '特殊' | string;
     属性?: string;
@@ -43,6 +44,7 @@ export interface SkillCost {
 export interface Skill {
   id: string;
   名称: string;
+  图标?: string; // 支持 URL 或 Iconify 格式
   类别: '主动' | '被动' | '支援' | '特化' | '反转' | string;
   描述?: string;
   效果?: string;

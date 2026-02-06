@@ -53,15 +53,35 @@ export const LootModal: React.FC<LootModalProps> = ({ isOpen, onClose, items, ca
       }
   };
 
-  const getItemIcon = (itemCategory: string) => {
-      switch(itemCategory) {
-          case 'WEAPON': return <Sword size={24} />;
-          case 'ARMOR': return <Shield size={24} />;
-          case 'CONSUMABLE': return <Beaker size={24} />;
-          case 'MATERIAL': return <Leaf size={24} />;
-          case 'KEY_ITEM': return <Box size={24} />;
-          default: return <Gem size={24} />;
-      }
+  const COLOR_ICONS: Record<string, string> = {
+    WEAPON: 'https://api.iconify.design/fluent-emoji-flat:crossed-swords.svg',
+    ARMOR: 'https://api.iconify.design/fluent-emoji-flat:shield.svg',
+    CONSUMABLE: 'https://api.iconify.design/fluent-emoji-flat:alembic.svg',
+    MATERIAL: 'https://api.iconify.design/fluent-emoji-flat:herb.svg',
+    KEY_ITEM: 'https://api.iconify.design/fluent-emoji-flat:package.svg',
+    LOOT: 'https://api.iconify.design/fluent-emoji-flat:coin.svg',
+    DEFAULT: 'https://api.iconify.design/fluent-emoji-flat:package.svg'
+  };
+
+  const getItemIcon = (item: InventoryItem, size = 24) => {
+    if (item.图标) {
+      const iconUrl = item.图标.includes(':') && !item.图标.startsWith('http') 
+          ? `https://api.iconify.design/${item.图标}.svg`
+          : item.图标;
+      return <img src={iconUrl} alt={item.名称} style={{ width: size, height: size }} className="drop-shadow-md object-contain" />;
+    }
+
+    const cat = getItemCategory(item);
+    const iconUrl = COLOR_ICONS[cat as keyof typeof COLOR_ICONS] || COLOR_ICONS.DEFAULT;
+    
+    return (
+      <img 
+        src={iconUrl} 
+        alt={item.名称} 
+        style={{ width: size, height: size }} 
+        className="drop-shadow-md object-contain" 
+      />
+    );
   };
 
   return (
@@ -103,7 +123,7 @@ export const LootModal: React.FC<LootModalProps> = ({ isOpen, onClose, items, ca
                                 style.border,
                                 style.text
                             )}>
-                                 {getItemIcon(category)}
+                                 {getItemIcon(item, 24)}
                             </div>
 
                             <div className="flex-1 min-w-0 relative z-10">

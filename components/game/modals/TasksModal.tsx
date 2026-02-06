@@ -24,6 +24,16 @@ export const TasksModal: React.FC<TasksModalProps> = ({ isOpen, onClose, tasks =
       return true;
   });
 
+  // Auto-select first task when filter changes or modal opens
+  React.useEffect(() => {
+      if (filteredTasks.length > 0 && !selectedTask) {
+          setSelectedTask(filteredTasks[0]);
+      } else if (filteredTasks.length > 0 && selectedTask && !filteredTasks.find(t => t.id === selectedTask.id)) {
+          // If current selected task is not in filtered list, select first one
+          setSelectedTask(filteredTasks[0]);
+      }
+  }, [filter, filteredTasks.length, isOpen]);
+
   const getGradeColor = (grade: string) => {
       switch(grade) {
           case 'SSS':

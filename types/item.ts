@@ -8,6 +8,7 @@ export interface InventoryItem {
   // 类型定义
   类型: 'consumable' | 'material' | 'key_item' | 'weapon' | 'armor' | 'loot'
     | '消耗品' | '材料' | '关键物品' | '钥匙物品' | '武器' | '防具' | '护甲' | '饰品' | '战利品' | '掉落' | '杂项'; 
+  图标?: string; // 支持 URL 或 Iconify 格式
   获取途径?: 'dungeon' | 'public'; 
 
   // 标签与来源
