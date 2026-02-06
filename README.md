@@ -6,6 +6,17 @@ DXC 是一款完全由 AI 驱动的文本冒险游戏系统，以《地错》世
 
 ---
 
+## 🆕 本次更新（2026-02-06）
+
+- **Issue 闭环执行完成**：完成 `DSC-20260206-134100` 发现问题的 8 条 issue（从计划、绑定到执行完成）。
+- **记忆摘要并发稳定性修复**：`hooks/gameLogic/memorySummary.ts` 改为 snapshot 应用策略，补充 in-flight 去重，降低异步覆盖风险。
+- **核心流程容错增强**：`hooks/useGameLogic.ts` 增加 world update Promise reject 的保护处理，并补充自动存档依赖字段（`gameState.角色.等级`）。
+- **类型安全改进**：`components/CharacterCreation.tsx` 移除 `@ts-ignore` 与 `as any`，减少隐式类型绕过。
+- **测试补齐**：新增/增强 `tests/useMemorySummaryManager.test.tsx`、`tests/useGameLogic.legacy-save.test.tsx`、`components/game/modals/SettingsModal.test.tsx`。
+- **验证结果**：`npm test -- tests/useMemorySummaryManager.test.tsx`、`npm test -- tests/useGameLogic.legacy-save.test.tsx`、`npm test -- components/game/modals/SettingsModal.test.tsx`、`npm run build` 均通过（构建存在 chunk size 提示，不影响产物生成）。
+
+---
+
 ## ✨ 核心特性
 
 ### 🎭 叙事与指令严格分离

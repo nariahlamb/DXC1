@@ -6,6 +6,36 @@
 
 ---
 
+## 🆕 本次开发更新（2026-02-06）
+
+### Issue 工作流执行结果
+- 已完成 discovery `DSC-20260206-134100` 对应 8 条 issue 的计划、绑定、执行与收敛。
+- issue 队列已清空，核心修复已进入 `main`。
+
+### 关键实现变更
+- `hooks/gameLogic/memorySummary.ts`
+  - 调整为 snapshot-based apply，避免异步回写覆盖新状态。
+  - 增加 in-flight 去重保护，减少并发重复处理。
+- `hooks/useGameLogic.ts`
+  - 增加 world update Promise rejection 的捕获与容错。
+  - 自动存档依赖补充 `gameState.角色.等级`，修复特定升级场景未触发保存的问题。
+- `components/CharacterCreation.tsx`
+  - 移除 `@ts-ignore` 与 `as any`，对角色创建路径进行显式类型收敛。
+
+### 测试与验证补充
+- 新增/增强测试：
+  - `tests/useMemorySummaryManager.test.tsx`
+  - `tests/useGameLogic.legacy-save.test.tsx`
+  - `components/game/modals/SettingsModal.test.tsx`
+- 已执行验证命令：
+  - `npm test -- tests/useMemorySummaryManager.test.tsx`
+  - `npm test -- tests/useGameLogic.legacy-save.test.tsx`
+  - `npm test -- components/game/modals/SettingsModal.test.tsx`
+  - `npm run build`
+- 结果：测试与构建通过（Vite chunk size warning 仍存在，属提示级别）。
+
+---
+
 ## 📐 架构概览
 
 ### 核心设计原则
