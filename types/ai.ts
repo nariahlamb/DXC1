@@ -1,6 +1,8 @@
 
 export type AIProvider = 'gemini' | 'openai' | 'deepseek' | 'custom';
 
+export type StoryWorkloadMode = 'combined' | 'narrativeOnly';
+
 export interface AIEndpointConfig {
   provider: AIProvider;
   baseUrl: string;
@@ -11,6 +13,7 @@ export interface AIEndpointConfig {
 
 export interface GlobalAISettings {
   mode?: 'unified' | 'separate';
+  storyWorkloadMode?: StoryWorkloadMode;
   unified: AIEndpointConfig;
   services: {
     story: AIEndpointConfig;
