@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { renderHook, act } from '@testing-library/react';
 import { useGameLogic } from '../hooks/useGameLogic';
 import { createNewGameState } from '../utils/dataMapper';
 
@@ -15,5 +15,20 @@ describe('useGameLogic legacy save', () => {
     expect(() => {
       renderHook(() => useGameLogic(buildLegacyState()));
     }).not.toThrow();
+  });
+
+  it('auto-saves when turn >= 1', async () => {
+    const state = createNewGameState('Tester', '男', 'Human');
+    state.回合数 = 1;
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+    renderHook(() => useGameLogic(state));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(setItemSpy).toHaveBeenCalledWith(
+      expect.stringContaining('danmachi_save_auto_1'),
+      expect.any(String)
+    );
+    setItemSpy.mockRestore();
   });
 });
