@@ -436,8 +436,9 @@ export const createNewGameState = (
         待发送: []
     };
 
+    const defaultWorldUpdateInterval = 3;
     const defaultSystemSettings = {
-        更新频率: 'normal' as const,
+        世界更新间隔回合: defaultWorldUpdateInterval,
         通知设置: {
             新闻推送: true,
             传闻更新: true,
@@ -528,7 +529,7 @@ export const createNewGameState = (
             NPC后台跟踪: [],
             派阀格局: { S级: ["芙蕾雅眷族", "洛基眷族"], A级: [], B级至I级: [], 备注: "可根据剧情调整" },
             战争游戏: { 状态: "未开始", 参战眷族: [], 形式: "", 赌注: "", 举办时间: "", 结束时间: "", 结果: "", 备注: "" },
-            下次更新: "第1日 12:00"
+            下次更新回合: 1 + defaultWorldUpdateInterval
         },
         任务: initialTasks,
         技能: [],
@@ -597,13 +598,30 @@ export const mapRawDataToGameState = (raw: RawGameData): GameState => {
    }
    if (!data.系统设置) {
        data.系统设置 = {
-           更新频率: 'normal',
+           世界更新间隔回合: 3,
            通知设置: { 新闻推送: true, 传闻更新: true, 私信通知: true, 论坛动态: true },
            订阅源: ['guild', 'street']
+       };
+   } else if (typeof data.系统设置.世界更新间隔回合 !== 'number') {
+       const legacy = data.系统设置.更新频率;
+       let interval = 3;
+       if (legacy === 'realtime') interval = 1;
+       else if (legacy === 'fast') interval = 2;
+       else if (legacy === 'manual') interval = 0;
+       data.系统设置 = {
+           ...data.系统设置,
+           世界更新间隔回合: interval
        };
    }
    if (data.世界) {
        data.世界 = normalizeWorldState(data.世界, data.游戏时间);
+       if (typeof data.世界.下次更新回合 !== 'number') {
+           const interval = typeof data.系统设置?.世界更新间隔回合 === 'number'
+               ? Math.max(0, Math.floor(data.系统设置.世界更新间隔回合))
+               : 3;
+           const currentTurn = typeof data.回合数 === 'number' ? data.回合数 : 0;
+           data.世界.下次更新回合 = interval > 0 ? currentTurn + interval : undefined;
+       }
    }
    return data;
 };

@@ -216,7 +216,7 @@
 - \`gameState.世界.NPC后台跟踪\`: Array<{ "NPC": String, "当前行动": String, "位置?": String, "进度?": String, "预计完成?": String }>
 - \`gameState.世界.派阀格局\`: { "S级": String[], "A级": String[], "B级至I级": String[], "备注": String }
 - \`gameState.世界.战争游戏\`: { "状态": String, "参战眷族": String[], "形式": String, "赌注": String, "举办时间": String, "结束时间": String, "结果": String, "备注": String }
-- \`gameState.世界.下次更新\`: String（每回合需确认是否已经抵达下次更新时间，若抵达则更具体的日期如：第一日 18:00）
+- \`gameState.世界.下次更新回合\`: Number（每回合需确认是否已经抵达下次更新回合，若抵达则设置新的回合数）
 
 ## 10. 地图系统 (gameState.地图)
 - \`gameState.地图.config\`: { "width": Number, "height": Number }
@@ -294,7 +294,13 @@
   - \`光照\`: "明亮" | "昏暗" | "黑暗" | "其他" (可选)
   - \`天气\`: String (可选)
 
-### 15.4 骰池 (gameState.骰池)
+### 15.4 先攻数据 (gameState.战斗)
+- \`gameState.战斗.initiative_order\`: String[] (UNIT_ID)
+- \`gameState.战斗.current_actor\`: String (UNIT_ID)
+- \`gameState.战斗.unit_names\`: Record<string, string> (可选)
+- 注：先攻字段必须通过 \`set_initiative\` action 写入并验证
+
+### 15.5 骰池 (gameState.骰池)
 - \`gameState.骰池\`: Array<DiceRow>
   - \`id\`: String (唯一ID "Die_...")
   - \`类型\`: "d4" | "d6" | "d8" | "d10" | "d12" | "d20" | "d100" | "其他"
@@ -303,7 +309,7 @@
   - \`时间戳\`: String (可选)
   - \`已使用\`: Boolean (默认false)
 
-### 15.5 可选行动列表 (gameState.可选行动列表)
+### 15.6 可选行动列表 (gameState.可选行动列表)
 - \`gameState.可选行动列表\`: Array<ActionOption>
   - \`id\`: String (唯一ID "Act_...")
   - \`名称\`: String
@@ -314,7 +320,7 @@
   - \`条件\`: String (可选，使用此行动的前置条件)
   - \`优先级\`: Number (可选，用于排序/高亮)
 
-### 15.6 日志摘要 (gameState.日志摘要)
+### 15.7 日志摘要 (gameState.日志摘要)
 - \`gameState.日志摘要\`: Array<LogSummary>
   - \`回合\`: Number
   - \`时间\`: String (游戏时间)

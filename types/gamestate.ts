@@ -92,7 +92,7 @@ export interface GameState {
 }
 
 export interface SystemSettings {
-  更新频率: 'realtime' | 'fast' | 'normal' | 'manual'; // World update frequency
+  世界更新间隔回合: number;
   通知设置: {
     新闻推送: boolean;
     传闻更新: boolean;
@@ -100,6 +100,7 @@ export interface SystemSettings {
     论坛动态: boolean;
   };
   订阅源: string[]; // e.g., ['guild', 'street', 'familia']
+  更新频率?: 'realtime' | 'fast' | 'normal' | 'manual';
 }
 
 export interface SaveSlot {

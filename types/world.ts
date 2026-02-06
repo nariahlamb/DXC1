@@ -257,7 +257,8 @@ export interface WorldState {
   NPC后台跟踪: NpcBackgroundTracking[];
   派阀格局?: FactionTierState;
   战争游戏?: WarGameState;
-  下次更新?: string; // nextUpdate
+  下次更新?: string;
+  下次更新回合?: number;
 }
 
 export interface FamiliaState {

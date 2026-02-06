@@ -2,7 +2,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { GameState, AppSettings, LogEntry, InventoryItem, TavernCommand, ActionOption, PhoneMessage, PhoneThread, PhonePendingMessage, Confidant, MemorySystem, MemoryEntry, SaveSlot, Task, ContextModuleConfig, PhonePost, PhoneAIResponse, ForumPost, ForumReply, SystemSettings } from '../types';
 import { createNewGameState } from '../utils/dataMapper';
-import { advanceGameTimeByMinutes, formatGameTime, gameTimeToMinutes, parseGameTime, parseGameTimeParts, advanceDateString } from './gameLogic/time';
+import { advanceGameTimeByMinutes, formatGameTime, gameTimeToMinutes, advanceDateString } from './gameLogic/time';
 import { ensurePhoneStateBase } from './gameLogic/phoneUtils';
 import { applyDynamicLandmarks } from '../utils/mapDynamic';
 import { ensureDerivedStats, migrateNpcActionsToTracking } from './gameLogic/state';
@@ -17,6 +17,7 @@ import {
     handleSetEncounterRows,
     handleUpsertBattleMapRows,
     handleSetMapVisuals,
+    handleSetInitiative,
     handleConsumeDiceRows,
     handleAppendLogSummary,
     handleAppendLogOutline,
@@ -248,7 +249,8 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     const [error, setError] = useState<string | null>(null);
     const microserviceQueueRef = useRef(createMicroserviceQueue());
     const silentUpdateInFlight = useRef(false);
-    const lastWorldUpdateRef = useRef<string | null>(null);
+    const lastWorldUpdateRef = useRef<number | null>(null);
+    const lastWorldIntervalRef = useRef<number | null>(null);
     const abortControllerRef = useRef<AbortController | null>(null);
     const phoneSummaryInFlight = useRef<Set<string>>(new Set());
     const handleAIInteractionRef = useRef<((...args: any[]) => void) | null>(null);
@@ -480,6 +482,18 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                             });
                             handled = true;
                             break;
+                        case 'set_initiative':
+                            result = handleSetInitiative(nextState, (cmd as any)?.value, (msg) => {
+                                systemLogs.push({
+                                    id: `sys-${Date.now()}`,
+                                    sender: '系统',
+                                    text: msg,
+                                    timestamp: Date.now(),
+                                    type: 'system' as const
+                                });
+                            });
+                            handled = true;
+                            break;
                         case 'consume_dice_rows':
                             result = handleConsumeDiceRows(nextState, (cmd as any)?.value, (msg) => {
                                 systemLogs.push({
@@ -580,18 +594,26 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         if (!hasMagicPhone) return { ok: false, reason: '未携带魔石通讯终端' };
         const phone = state.手机;
         if (!phone) return { ok: false, reason: '终端未接入' };
-        const battery = typeof phone.设备?.电量 === 'number' ? phone.设备.电量 : 0;
-        const signal = typeof phone.设备?.当前信号 === 'number' ? phone.设备.当前信号 : 0;
-        if (battery <= 0) return { ok: false, reason: '终端电量不足' };
-        if (signal <= 0) return { ok: false, reason: '当前无信号' };
+        return { ok: true, reason: '' };
+    };
+    const isPhoneConnected = (state: GameState) => {
+        const hasMagicPhone = (state.背包 || []).some(item => item.名称 === '魔石通讯终端');
+        if (!hasMagicPhone) return { ok: false, reason: '未携带魔石通讯终端' };
+        const phone = state.手机;
+        if (!phone) return { ok: false, reason: '终端未接入' };
         return { ok: true, reason: '' };
     };
 
+    const resolvePhoneConfig = (cfg: AppSettings) => {
+        const phoneCfg = resolveServiceConfig(cfg, 'phone');
+        if (phoneCfg?.apiKey) return phoneCfg;
+        const storyCfg = resolveServiceConfig(cfg, 'story');
+        return storyCfg?.apiKey ? storyCfg : phoneCfg;
+    };
     const isPhoneApiConfigured = (cfg: AppSettings) => {
         const aiCfg = cfg?.aiConfig;
         if (!aiCfg) return false;
-        const resolved = resolveServiceConfig(cfg, 'phone');
-        return !!resolved?.apiKey;
+        return !!resolvePhoneConfig(cfg)?.apiKey;
     };
 
     const isMicroserviceMode = () => {
@@ -911,7 +933,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 isMicroserviceMode: isMicroserviceMode(),
                 isProcessing,
                 gameTime: gameState.游戏时间,
-                nextWorldUpdate: gameState.世界?.下次更新,
+                nextWorldUpdateTurn: gameState.世界?.下次更新回合,
                 services: {
                     world: summarizeConfig('world'),
                     memory: summarizeConfig('memory'),
@@ -1256,7 +1278,8 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             setLastAIThinking(aiResponse.thinking || '');
             const rawCommandsForService = Array.isArray(aiResponse.tavern_commands) ? aiResponse.tavern_commands : [];
 
-            let filteredCommandsForService = aiResponse.phone_sync_plan
+            const phoneSyncEnabled = !!aiResponse.phone_sync_plan && isPhoneApiConfigured(settings);
+            let filteredCommandsForService = phoneSyncEnabled
                 ? rawCommandsForService.filter(cmd => !(typeof cmd?.key === 'string' && cmd.key.startsWith('gameState.手机')))
                 : rawCommandsForService;
 
@@ -1434,8 +1457,8 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         clearPendingCommands();
     };
     const handlePhoneSyncPlan = async (plan: any, baseState: GameState) => {
-        const localCheck = isPhoneLocallyAvailable(baseState);
-        if (!localCheck.ok) return;
+        const connectCheck = isPhoneConnected(baseState);
+        if (!connectCheck.ok) return;
         if (!isPhoneApiConfigured(settings)) return;
         try {
             setIsPhoneProcessing(true);
@@ -1443,7 +1466,12 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             setPhoneProcessingScope('sync');
             const input = `[PHONE_SYNC_PLAN]\n${JSON.stringify(plan)}`;
             const phoneResp = await generatePhoneResponse(input, baseState, settings);
-            if (!phoneResp.allowed) return;
+            if (!phoneResp.allowed) {
+                if (phoneResp.blocked_reason) {
+                    pushPhoneNotification('终端同步失败', phoneResp.blocked_reason);
+                }
+                return;
+            }
             const playerName = baseState.角色?.姓名 || 'Player';
             const nextState = applyPhoneResponseToState(baseState, phoneResp, playerName);
             setGameState(nextState);
@@ -1905,7 +1933,8 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 let nextStateForPhoneSync: GameState | null = null;
                 setGameState(prev => {
                     const rawCommands = Array.isArray(aiResponse.tavern_commands) ? aiResponse.tavern_commands : [];
-                    const commands = aiResponse.phone_sync_plan
+                    const phoneSyncEnabled = !!aiResponse.phone_sync_plan && isPhoneApiConfigured(settings);
+                    const commands = phoneSyncEnabled
                         ? rawCommands.filter(cmd => !(typeof cmd?.key === 'string' && cmd.key.startsWith('gameState.手机')))
                         : rawCommands;
                     const { newState } = processTavernCommands(prev, commands);
@@ -1967,29 +1996,16 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         });
     };
 
-    const calculateNextWorldUpdateTime = (
-        currentGameState: GameState,
-        frequency: GameState['系统设置']['更新频率']
-    ): string | null => {
-        if (frequency === 'manual') return null; // Manual update means no auto '下次更新'
-
-        const currentTime = currentGameState.游戏时间;
-        if (!currentTime) return null;
-
-        let minutesToAdd = 0;
-        switch (frequency) {
-            case 'realtime':
-                minutesToAdd = 30; // 30 game minutes
-                break;
-            case 'fast':
-                minutesToAdd = 2 * 60; // 2 game hours
-                break;
-            case 'normal':
-                minutesToAdd = 8 * 60; // 8 game hours
-                break;
+    const resolveWorldUpdateInterval = (systemSettings?: SystemSettings) => {
+        const direct = systemSettings?.世界更新间隔回合;
+        if (typeof direct === 'number' && Number.isFinite(direct)) {
+            return Math.max(0, Math.floor(direct));
         }
-
-        return advanceGameTimeByMinutes(currentTime, minutesToAdd).time;
+        const legacy = systemSettings?.更新频率;
+        if (legacy === 'realtime') return 1;
+        if (legacy === 'fast') return 2;
+        if (legacy === 'manual') return 0;
+        return 3;
     };
 
     const handleSilentWorldUpdate = async () => {
@@ -1997,34 +2013,87 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     };
 
     useEffect(() => {
-        const nowValue = parseGameTime(gameState.游戏时间);
-        const nextValue = parseGameTime(gameState.世界?.下次更新);
-        if (nowValue === null || nextValue === null) return;
-        const key = gameState.世界?.下次更新 || '';
-        if (nowValue >= nextValue && lastWorldUpdateRef.current !== key) {
-            lastWorldUpdateRef.current = key;
-            pushDebugToast('WORLD', `due: now=${gameState.游戏时间} next=${gameState.世界?.下次更新 || 'unknown'}`);
-            handleSilentWorldUpdate();
+        const systemSettings = gameState.系统设置 || settings.系统设置;
+        const interval = resolveWorldUpdateInterval(systemSettings);
+        const currentTurn = typeof gameState.回合数 === 'number' ? gameState.回合数 : 0;
+        const nextTurn = gameState.世界?.下次更新回合;
+
+        if (lastWorldIntervalRef.current !== interval) {
+            lastWorldIntervalRef.current = interval;
+            lastWorldUpdateRef.current = null;
+            if (!interval || interval <= 0) {
+                if (nextTurn !== null && nextTurn !== undefined) {
+                    setGameState(prev => ({
+                        ...prev,
+                        世界: {
+                            ...prev.世界,
+                            下次更新回合: undefined
+                        }
+                    }));
+                }
+                return;
+            }
+            const desired = currentTurn + interval;
+            if (nextTurn !== desired) {
+                setGameState(prev => ({
+                    ...prev,
+                    世界: {
+                        ...prev.世界,
+                        下次更新回合: desired
+                    }
+                }));
+            }
+            return;
         }
-    }, [gameState.游戏时间, gameState.世界?.下次更新]);
 
-    useEffect(() => {
-        const currentFrequency = settings.系统设置?.更新频率;
-        if (!currentFrequency || !gameState.游戏时间) return;
+        if (!interval || interval <= 0) {
+            if (nextTurn !== null && nextTurn !== undefined) {
+                setGameState(prev => ({
+                    ...prev,
+                    世界: {
+                        ...prev.世界,
+                        下次更新回合: undefined
+                    }
+                }));
+            }
+            return;
+        }
 
-        const newNextUpdateTime = calculateNextWorldUpdateTime(gameState, currentFrequency);
-
-        // Only update if it's actually different from current `下次更新`
-        if (newNextUpdateTime !== (gameState.世界?.下次更新 || null)) {
+        if (typeof nextTurn !== 'number' || !Number.isFinite(nextTurn)) {
+            const desired = currentTurn + interval;
             setGameState(prev => ({
                 ...prev,
                 世界: {
                     ...prev.世界,
-                    下次更新: newNextUpdateTime
+                    下次更新回合: desired
                 }
             }));
+            return;
         }
-    }, [settings.系统设置?.更新频率, gameState.游戏时间]); // Depend on frequency and gameTime
+
+        if (currentTurn >= nextTurn && lastWorldUpdateRef.current !== nextTurn) {
+            lastWorldUpdateRef.current = nextTurn;
+            pushDebugToast('WORLD', `due: turn=${currentTurn} next=${nextTurn}`);
+            handleSilentWorldUpdate();
+            const desired = currentTurn + interval;
+            if (desired !== nextTurn) {
+                setGameState(prev => ({
+                    ...prev,
+                    世界: {
+                        ...prev.世界,
+                        下次更新回合: desired
+                    }
+                }));
+            }
+        }
+    }, [
+        gameState.回合数,
+        gameState.世界?.下次更新回合,
+        gameState.系统设置?.世界更新间隔回合,
+        gameState.系统设置?.更新频率,
+        settings.系统设置?.世界更新间隔回合,
+        settings.系统设置?.更新频率
+    ]);
 
     useEffect(() => {
         if (!gameState.手机?.待发送 || gameState.手机.待发送.length === 0) return;
@@ -2095,7 +2164,8 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         logsForResponse: LogEntry[]
     ) => {
         const rawCommands = Array.isArray(response?.tavern_commands) ? response.tavern_commands : [];
-        const commands = (response as any)?.phone_sync_plan
+        const phoneSyncEnabled = !!(response as any)?.phone_sync_plan && isPhoneApiConfigured(settings);
+        const commands = phoneSyncEnabled
             ? rawCommands.filter(cmd => !(typeof cmd?.key === 'string' && cmd.key.startsWith('gameState.手机')))
             : rawCommands;
         const { newState } = processTavernCommands(state, commands);

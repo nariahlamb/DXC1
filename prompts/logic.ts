@@ -103,7 +103,7 @@ export const P_COT_LOGIC = `<COT预思考协议>
 - 必须在首批 tavern_commands 中**同时**输出：
   - \`set_map_visuals\`：提供完整地图尺寸与视觉信息（需含 地图尺寸.宽度 / 高度，光照/地形/特殊区域可选）。
   - \`upsert_battle_map_rows\`：涵盖全部单位（玩家/队友/敌人/障碍物），每个 UNIT_ID 唯一，坐标必须在地图尺寸内，且所有在场单位都要有坐标。
-  - 先攻数据：提供 \`initiative_order\`（数组，按行动顺序列 UNIT_ID）或 \`current_actor\`（当前行动的 UNIT_ID），缺一不可。
+  - \`set_initiative\`：先攻设置必须以该 tavern_command 输出，payload 包含 \`initiative_order\`（数组，按行动顺序列 UNIT_ID）、\`current_actor\`（当前行动的 UNIT_ID）与 \`unit_names\`（UNIT_ID->名称，可选）。
 - 约束：
   - 禁止重复 UNIT_ID。
   - 坐标越界（超出 0 ≤ x < 宽度，0 ≤ y < 高度）视为错误。
@@ -165,8 +165,8 @@ export const P_COT_LOGIC = `<COT预思考协议>
   - NPC后台跟踪：当 NPC **主动提出要去做事/约定某时完成**，或**玩家委托导致 NPC 离场**时，必须更新 \`gameState.世界.NPC后台跟踪\`（含 NPC/当前行动/预计完成/进度/位置）。完成或回归时删除对应条目。
   - 任务/剧情/契约：按叙事 set 主线/引导/待触发/里程碑与触发条件。
   - 手机与动态：仅在叙事发生时 push gameState.手机.对话/朋友圈/公共帖子。
-  - 世界更新：若 \`gameState.游戏时间\` 达到或超过 \`gameState.世界.下次更新\`，
-    需更新新闻/传闻/神会/追踪条目，并 set 下次更新时间。
+- 世界更新：若 \`gameState.回合数\` 达到或超过 \`gameState.世界.下次更新回合\`，
+  需更新新闻/传闻/神会/追踪条目，并 set 下次更新回合。
   - 数值限制：当前值不得超过最大值。
 - 强制注释：为每一条拟生成的 tavern_commands 在 thinking 内附一句原因。
 

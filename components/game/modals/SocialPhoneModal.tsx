@@ -1021,23 +1021,24 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
                      <div className="space-y-3">
                          <div className="text-xs font-bold text-zinc-500 uppercase tracking-widest">数据更新</div>
                          <div className="bg-zinc-900/50 border border-zinc-800 rounded-lg p-3 flex flex-col gap-3">
-                             <div className="flex justify-between items-center text-sm text-zinc-300">
-                                 <span>自动刷新频率</span>
-                                 <select 
-                                    className="bg-black border border-zinc-700 rounded px-2 py-1 text-xs outline-none focus:border-blue-500"
-                                    value={systemSettings?.更新频率 || 'normal'}
-                                    onChange={(e) => onUpdateSettings?.({ 更新频率: e.target.value })}
-                                 >
-                                     <option value="realtime">实时 (高耗电)</option>
-                                     <option value="fast">快速 (5m)</option>
-                                     <option value="normal">正常 (15m)</option>
-                                     <option value="manual">手动</option>
-                                 </select>
-                             </div>
-                             <div className="text-[10px] text-zinc-500">
-                                 调整刷新频率会影响电池消耗和信息获取速度。
-                             </div>
-                         </div>
+                            <div className="flex justify-between items-center text-sm text-zinc-300">
+                                <span>自动刷新回合</span>
+                                <input
+                                   type="number"
+                                   min={0}
+                                   step={1}
+                                   className="bg-black border border-zinc-700 rounded px-2 py-1 text-xs outline-none focus:border-blue-500 w-20"
+                                   value={typeof systemSettings?.世界更新间隔回合 === 'number' ? systemSettings.世界更新间隔回合 : 3}
+                                   onChange={(e) => {
+                                       const next = Number(e.target.value);
+                                       onUpdateSettings?.({ 世界更新间隔回合: Number.isFinite(next) ? Math.max(0, Math.floor(next)) : 3 });
+                                   }}
+                                />
+                            </div>
+                            <div className="text-[10px] text-zinc-500">
+                                设为 0 表示手动刷新。
+                            </div>
+                        </div>
                      </div>
                  </div>
              </div>

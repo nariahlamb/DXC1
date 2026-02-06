@@ -11,6 +11,7 @@ import {
     InventoryItemTavernDBSchema,
     BattleMapRowUpsertSchema,
     EnemySchema,
+    InitiativeSchema,
     validateSchema
 } from '../../utils/contracts';
 import type { BattleMapRow } from '../../types/combat';
@@ -343,6 +344,40 @@ export function handleUpsertInventory(
             state.背包.push(newItem as any);
         }
     });
+
+    return { success: true };
+}
+
+export function handleSetInitiative(
+    state: GameState,
+    value: unknown,
+    pushSystemMessage?: (msg: string) => void
+): { success: boolean; error?: string } {
+    const validation = validateSchema(InitiativeSchema, value);
+    if (!validation.success) {
+        const msg = (validation as any).error;
+        pushSystemMessage?.(msg);
+        return { success: false, error: msg };
+    }
+
+    const { initiative_order, current_actor, unit_names } = (validation as any).data;
+
+    if (initiative_order && state.战斗?.地图) {
+        const mapIds = new Set(state.战斗.地图.map(row => row.UNIT_ID));
+        const missing = initiative_order.filter(id => !mapIds.has(id));
+        if (missing.length > 0) {
+            pushSystemMessage?.(`initiative_order contains unknown UNIT_ID: ${missing.join(', ')}`);
+        }
+    }
+
+    if (!state.战斗) {
+        state.战斗 = {} as any;
+    }
+    state.战斗.initiative_order = initiative_order;
+    state.战斗.current_actor = current_actor;
+    if (unit_names) {
+        (state.战斗 as any).unit_names = unit_names;
+    }
 
     return { success: true };
 }

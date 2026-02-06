@@ -87,6 +87,9 @@
 □ **地图视觉信息** (set_map_visuals) - 设置战斗地图的视觉描述
   \`{"action":"set_map_visuals", "key":"gameState.战斗.视觉", "value":{"地图尺寸":{"宽度":20,"高度":15},"地形描述":"石质走廊，墙壁潮湿","光照":"昏暗","天气":"雾气弥漫"}}\`
 
+□ **先攻设置** (set_initiative) - 设置战斗先攻与行动顺序
+  \`{"action":"set_initiative", "key":"gameState.战斗", "value":{"initiative_order":["U_Player","U_Goblin_01"],"current_actor":"U_Player","unit_names":{"U_Player":"Bell","U_Goblin_01":"哥布林"}}}\`
+
 □ **骰池消耗** (consume_dice_rows) - 消耗骰池中的骰子 (按id或数量)
   - 按id消耗: \`{"action":"consume_dice_rows", "key":"gameState.骰池", "value":{"ids":["Die_001","Die_002"]}}\`
   - 按数量消耗: \`{"action":"consume_dice_rows", "key":"gameState.骰池", "value":{"count":3}}\`

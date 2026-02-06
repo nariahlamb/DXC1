@@ -181,7 +181,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
       setGameState(prev => ({
           ...prev,
           系统设置: {
-              更新频率: 'normal',
+              世界更新间隔回合: 3,
               通知设置: { 新闻推送: true, 传闻更新: true, 私信通知: true, 论坛动态: true },
               订阅源: [],
               ...(prev.系统设置 || {}),
@@ -290,6 +290,10 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
       draftInput,
       setDraftInput,
       actionOptions: currentOptions,
+      dicePool: gameState.骰池,
+      encounters: gameState.遭遇,
+      logSummaries: gameState.日志摘要,
+      logOutlines: gameState.日志大纲,
       fontSize: settings.fontSize,
       chatLogLimit: settings.chatLogLimit ?? 30,
       enableCombatUI: combatUIEnabled,
@@ -315,6 +319,10 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
       settings.chatLogLimit,
       combatUIEnabled,
       isHellMode,
+      gameState.骰池,
+      gameState.遭遇,
+      gameState.日志摘要,
+      gameState.日志大纲,
   ]);
 
   return (
@@ -685,11 +693,12 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
             onUpdateNotes={(notes) => setGameState(prev => ({ ...prev, 笔记: notes }))}
         />
 
-        <DynamicWorldModal 
-            isOpen={activeModal === 'WORLD'} 
-            onClose={closeModal} 
+        <DynamicWorldModal
+            isOpen={activeModal === 'WORLD'}
+            onClose={closeModal}
             worldState={gameState.世界}
             gameTime={gameState.游戏时间}
+            turnCount={gameState.回合数}
             onSilentWorldUpdate={handleSilentWorldUpdate}
             systemSettings={gameState.系统设置}
             onUpdateSettings={handleUpdateSystemSettings}
@@ -733,4 +742,3 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
     </div>
   );
 };
-

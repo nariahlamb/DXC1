@@ -76,6 +76,14 @@ export const BattleMapRowUpsertSchema = BattleMapRowSchema.partial().extend({
     UNIT_ID: z.string()
 });
 
+// Initiative Contract Schema
+export const InitiativeSchema = z.object({
+    initiative_order: z.array(z.string()).optional(),
+    current_actor: z.string().optional(),
+    unit_names: z.record(z.string(), z.string()).optional()
+});
+
+export type Initiative = z.infer<typeof InitiativeSchema>;
 
 // MapVisuals Contract Schema (战斗.视觉)
 export const MapVisualsSchema = z.object({

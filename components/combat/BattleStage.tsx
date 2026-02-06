@@ -12,6 +12,7 @@ interface BattleStageProps {
   onSelectEnemy: (id: string) => void;
   mapVisuals?: MapVisuals;
   battleMap?: BattleMapRow[];
+  missingMapHint?: boolean;
 }
 
 export const BattleStage: React.FC<BattleStageProps> = ({
@@ -19,11 +20,12 @@ export const BattleStage: React.FC<BattleStageProps> = ({
   selectedId,
   onSelectEnemy,
   mapVisuals,
-  battleMap
+  battleMap,
+  missingMapHint = false
 }) => {
   // Determine if Map View is possible
   const hasMapData = !!(mapVisuals && battleMap && battleMap.length > 0);
-  
+
   // Default to Map View if data exists, otherwise List View
   const [viewMode, setViewMode] = useState<'MAP' | 'CARDS'>(hasMapData ? 'MAP' : 'CARDS');
 
@@ -34,20 +36,20 @@ export const BattleStage: React.FC<BattleStageProps> = ({
   } : {};
 
   return (
-    <div 
+    <div
       className="flex-1 w-full relative overflow-hidden flex flex-col"
       style={viewMode === 'CARDS' ? containerStyle : {}}
     >
       {/* View Toggle (Only if map data exists) */}
       {hasMapData && (
         <div className="absolute top-4 right-4 z-40 flex bg-black/60 border border-white/10 rounded-lg p-0.5 backdrop-blur-md">
-            <button 
+            <button
                 onClick={() => setViewMode('MAP')}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[10px] font-bold uppercase transition-all ${viewMode === 'MAP' ? 'bg-cyan-600/20 text-cyan-400 border border-cyan-500/30 shadow-[0_0_10px_rgba(34,211,238,0.2)]' : 'text-zinc-500 hover:text-zinc-300'}`}
             >
                 <MapIcon size={14} /> Map
             </button>
-            <button 
+            <button
                 onClick={() => setViewMode('CARDS')}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[10px] font-bold uppercase transition-all ${viewMode === 'CARDS' ? 'bg-cyan-600/20 text-cyan-400 border border-cyan-500/30' : 'text-zinc-500 hover:text-zinc-300'}`}
             >
@@ -56,10 +58,16 @@ export const BattleStage: React.FC<BattleStageProps> = ({
         </div>
       )}
 
+      {missingMapHint && !hasMapData && (
+        <div className="absolute top-4 left-4 z-40 bg-amber-900/30 border border-amber-700/40 rounded-sm px-3 py-2 text-[11px] text-amber-200 max-w-xs">
+          尚未收到战斗地图/视觉数据，当前显示卡片列表。
+        </div>
+      )}
+
       {/* Main Content Area */}
       <div className="flex-1 w-full h-full relative">
         {viewMode === 'MAP' && hasMapData ? (
-             <TacticalGrid 
+             <TacticalGrid
                 mapVisuals={mapVisuals}
                 battleMap={battleMap!}
                 selectedId={selectedId}
@@ -68,15 +76,15 @@ export const BattleStage: React.FC<BattleStageProps> = ({
         ) : (
             <div className="w-full h-full overflow-y-auto overflow-x-hidden custom-scrollbar p-4 md:p-8 flex items-center justify-center">
                  <LayoutGroup>
-                    <motion.div 
-                        layout 
+                    <motion.div
+                        layout
                         className="w-full max-w-5xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6"
                     >
                         <AnimatePresence>
                             {enemies.map((enemy) => (
-                            <UnitCard 
-                                key={enemy.id} 
-                                unit={enemy} 
+                            <UnitCard
+                                key={enemy.id}
+                                unit={enemy}
                                 isSelected={enemy.id === selectedId}
                                 onSelect={onSelectEnemy}
                             />

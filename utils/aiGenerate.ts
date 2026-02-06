@@ -109,7 +109,9 @@ export const generatePhoneResponse = async (
 ): Promise<PhoneAIResponse> => {
     const systemPrompt = assemblePhonePrompt(input, gameState, settings);
     const userContent = `Phone Input: "${input}"\n请仅输出JSON。`;
-    const config = resolveServiceConfig(settings, 'phone');
+    const phoneConfig = resolveServiceConfig(settings, 'phone');
+    const storyConfig = !phoneConfig?.apiKey ? resolveServiceConfig(settings, 'story') : null;
+    const config = storyConfig?.apiKey ? storyConfig : phoneConfig;
 
     let rawText = "";
     try {

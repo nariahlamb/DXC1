@@ -19,6 +19,13 @@
 - **SchemaDocs UI**：`components/game/modals/schemaDocs.ts` 展示最新字段与示例。
 - **CombatPanel 视觉**：地图视觉（尺寸/地形/光照/天气）已接线到战斗面板。
 
+## ✅ 战斗/DND/地图可视化补完（2026-02）
+- CombatPanel 与 CenterPanel 已展示骰池、可选行动、遭遇、日志摘要/大纲
+- 战斗地图缺失提示；先攻已接入 BattleTimeline
+- ActionOptions 支持结构化对象，enableActionOptions 默认开启
+- prompts 强制 set_initiative，commands/schema/logic 已更新
+- 验证：进入战斗检查地图/先攻面板；运行 `npx tsc --noEmit`
+
 1. **叙事/指令严格分离**
    - AI 输出必须包含 `logs`（叙事）和 `tavern_commands`（状态更新）
    - 两者互不干扰，确保剧情流畅与数据一致性

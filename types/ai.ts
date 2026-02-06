@@ -158,7 +158,7 @@ export interface AppSettings {
   contextConfig: ContextConfig;
   writingConfig: WritingConfig;
   系统设置?: {
-    更新频率: 'realtime' | 'fast' | 'normal' | 'manual';
+    世界更新间隔回合: number;
     通知设置: {
       新闻推送: boolean;
       传闻更新: boolean;
@@ -166,6 +166,7 @@ export interface AppSettings {
       论坛动态: boolean;
     };
     订阅源: string[];
+    更新频率?: 'realtime' | 'fast' | 'normal' | 'manual';
   };
 }
 
@@ -176,8 +177,24 @@ export interface TavernCommand {
     value: any;
 }
 
-// SIMPLIFIED: ActionOption is now just a string
-export type ActionOption = string;
+// ActionOption can be a simple string (legacy) or a structured Tavern action option
+export type ActionOption =
+  | string
+  | {
+      id?: string;
+      名称: string;
+      描述?: string;
+      类型?: string;
+      消耗?: {
+        体力?: number;
+        精神?: number;
+        法利?: number;
+        物品?: string;
+      };
+      效果?: string;
+      条件?: string;
+      优先级?: number;
+    };
 
 export interface AIResponse {
   logs: { sender: string; text: string }[]; // Logs carries ALL narrative and dialogue

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Globe, Crown, Mic2, AlertTriangle, Scroll, Clock, Radar, ListChecks, Swords, Flag, Settings, Activity, RefreshCw } from 'lucide-react';
 import { NewsItem, RumorItem, WorldState, SystemSettings } from '../../../types';
 import { normalizeWorldState } from '../../../utils/normalizers';
+import { parseGameTime } from '../../../hooks/gameLogic/time';
 import { ModalWrapper } from '../../ui/ModalWrapper';
 import clsx from 'clsx';
 
@@ -11,6 +12,7 @@ interface DynamicWorldModalProps {
   worldState?: WorldState;
   npcStates?: any[];
   gameTime?: string;
+  turnCount?: number;
   onSilentWorldUpdate?: () => void;
   systemSettings?: SystemSettings;
   onUpdateSettings?: (settings: any) => void;
@@ -18,23 +20,12 @@ interface DynamicWorldModalProps {
 
 type WorldTab = 'GUILD' | 'DENATUS' | 'RUMORS' | 'TRACKING' | 'FACTIONS' | 'WAR_GAME';
 
-const parseGameTime = (input?: string) => {
-    if (!input) return null;
-    const dayMatch = input.match(/第(\d+)日/);
-    const timeMatch = input.match(/(\d{1,2}):(\d{2})/);
-    if (!dayMatch || !timeMatch) return null;
-    const day = parseInt(dayMatch[1], 10);
-    const hour = parseInt(timeMatch[1], 10);
-    const minute = parseInt(timeMatch[2], 10);
-    if ([day, hour, minute].some(n => Number.isNaN(n))) return null;
-    return day * 24 * 60 + hour * 60 + minute;
-};
-
 export const DynamicWorldModal: React.FC<DynamicWorldModalProps> = ({ 
     isOpen, 
     onClose,
     worldState,
     gameTime,
+    turnCount,
     onSilentWorldUpdate,
     systemSettings,
     onUpdateSettings
@@ -55,7 +46,7 @@ export const DynamicWorldModal: React.FC<DynamicWorldModalProps> = ({
       NPC后台跟踪: [],
       派阀格局: { S级: [], A级: [], B级至I级: [], 备注: "未设定" },
       战争游戏: { 状态: "未开始", 参战眷族: [], 形式: "", 赌注: "", 举办时间: "", 结束时间: "", 结果: "", 备注: "" },
-      下次更新: "未知"
+      下次更新回合: undefined
   };
 
   const normalizedWorld = normalizeWorldState(safeWorldState, gameTime) || safeWorldState;
@@ -64,9 +55,9 @@ export const DynamicWorldModal: React.FC<DynamicWorldModalProps> = ({
       return new Map<string, RumorItem>(list.map(item => [String(item.id), item]));
   }, [normalizedWorld.街头传闻]);
 
-  const nowValue = parseGameTime(gameTime);
-  const nextValue = parseGameTime(normalizedWorld.下次更新);
-  const isUpdateDue = nowValue !== null && nextValue !== null ? nowValue >= nextValue : false;
+  const currentTurn = typeof turnCount === 'number' ? turnCount : 0;
+  const nextTurn = typeof normalizedWorld.下次更新回合 === 'number' ? normalizedWorld.下次更新回合 : null;
+  const isUpdateDue = nextTurn !== null ? currentTurn >= nextTurn : false;
 
   const TAB_CONFIG: { id: WorldTab; label: string; icon: React.ReactNode }[] = [
       { id: 'GUILD', label: '公会公告', icon: <Scroll size={18}/> },
@@ -91,7 +82,7 @@ export const DynamicWorldModal: React.FC<DynamicWorldModalProps> = ({
                 <div className="hidden md:flex flex-col items-end mr-4 leading-tight">
                     <div className="flex items-center gap-2 text-[10px] text-content-muted font-mono">
                          <span className={clsx("w-1.5 h-1.5 rounded-full animate-pulse", isUpdateDue ? "bg-accent-green shadow-[0_0_5px_lime]" : "bg-accent-blue")}/>
-                         NEXT UPDATE: {normalizedWorld.下次更新 || "CALCULATING..."}
+                         NEXT UPDATE: {nextTurn !== null ? `TURN #${nextTurn}` : "CALCULATING..."}
                     </div>
                 </div>
                  {/* Update Trigger */}
@@ -148,7 +139,7 @@ export const DynamicWorldModal: React.FC<DynamicWorldModalProps> = ({
                         <span className="text-xs text-content-secondary font-mono">ONLINE</span>
                     </div>
                     <div className="text-[10px] text-content-muted font-mono">
-                        FREQ: {systemSettings?.更新频率?.toUpperCase() || "NORMAL"}
+                        INTERVAL: {typeof systemSettings?.世界更新间隔回合 === 'number' ? systemSettings.世界更新间隔回合 : 3} TURNS
                     </div>
                 </div>
             </div>
@@ -198,7 +189,9 @@ export const DynamicWorldModal: React.FC<DynamicWorldModalProps> = ({
 
 // --- Sub Panels ---
 
-const SettingsPanelContent = ({ systemSettings, onUpdateSettings }: { systemSettings?: SystemSettings, onUpdateSettings?: (s: any) => void }) => (
+const SettingsPanelContent = ({ systemSettings, onUpdateSettings }: { systemSettings?: SystemSettings, onUpdateSettings?: (s: any) => void }) => {
+    const intervalValue = typeof systemSettings?.世界更新间隔回合 === 'number' ? systemSettings.世界更新间隔回合 : 3;
+    return (
     <div className="animate-in slide-in-from-right-4 duration-300 space-y-6">
         <div className="flex items-center gap-3 mb-6 pb-4 border-b border-white/10">
             <div className="p-2 bg-blue-500/10 rounded-lg text-blue-400"><Settings size={24}/></div>
@@ -211,26 +204,24 @@ const SettingsPanelContent = ({ systemSettings, onUpdateSettings }: { systemSett
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
              <div className="bg-surface-base/50 border border-white/5 p-5 rounded-lg space-y-4">
                 <h4 className="text-sm font-bold text-content-primary uppercase tracking-wider flex items-center gap-2">
-                    <Clock size={16} className="text-accent-blue"/> 同步频率
+                    <Clock size={16} className="text-accent-blue"/> 更新间隔（回合）
                 </h4>
-                <div className="flex flex-wrap gap-2">
-                    {['realtime', 'fast', 'normal', 'manual'].map(mode => (
-                        <button
-                            key={mode}
-                            onClick={() => onUpdateSettings?.({ 更新频率: mode })}
-                            className={clsx(
-                                "flex-1 py-2 px-3 text-xs font-bold uppercase rounded-sm border transition-all",
-                                systemSettings?.更新频率 === mode
-                                    ? "bg-accent-blue/20 border-accent-blue/50 text-accent-blue shadow-[0_0_10px_rgba(34,211,238,0.1)]"
-                                    : "bg-black/20 border-white/5 text-content-muted hover:bg-white/5"
-                            )}
-                        >
-                            {mode === 'realtime' ? '实时' : mode === 'fast' ? '急速' : mode === 'normal' ? '常规' : '手动'}
-                        </button>
-                    ))}
+                <div className="flex items-center justify-between gap-4">
+                    <span className="text-xs text-content-secondary">世界情报刷新间隔</span>
+                    <input
+                        type="number"
+                        min={0}
+                        step={1}
+                        className="w-20 bg-black/30 border border-white/10 rounded px-2 py-1 text-xs text-content-primary outline-none focus:border-accent-blue"
+                        value={intervalValue}
+                        onChange={(e) => {
+                            const next = Number(e.target.value);
+                            onUpdateSettings?.({ 世界更新间隔回合: Number.isFinite(next) ? Math.max(0, Math.floor(next)) : intervalValue });
+                        }}
+                    />
                 </div>
                 <p className="text-[10px] text-content-muted leading-relaxed">
-                    * 实时模式会增加 Token 消耗，但能即时捕获世界变更。
+                    * 设为 0 表示手动刷新。
                 </p>
              </div>
 
@@ -256,7 +247,8 @@ const SettingsPanelContent = ({ systemSettings, onUpdateSettings }: { systemSett
              </div>
         </div>
     </div>
-);
+    );
+};
 
 const NewsCard = ({ item, linkedRumor }: { item: NewsItem; linkedRumor?: RumorItem }) => {
     const level = item.重要度 || 'normal';

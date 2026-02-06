@@ -260,7 +260,7 @@ export const constructTaskContext = (tasks: Task[], params: any): string => {
 };
 
 export const constructWorldContext = (world: any, params: any): string => {
-    const gameTime = params?.gameTime || world?.当前时间 || world?.下次更新;
+    const gameTime = params?.gameTime || world?.当前时间;
     const news = normalizeNewsItems(world?.头条新闻, gameTime).map(item => ({
         标题: item.标题,
         时间戳: item.时间戳,
@@ -281,7 +281,7 @@ export const constructWorldContext = (world: any, params: any): string => {
            `NPC后台跟踪: ${JSON.stringify(world.NPC后台跟踪 || [])}\n` +
            `派阀格局: ${JSON.stringify(world.派阀格局 || {}, null, 0)}\n` +
            `战争游戏: ${JSON.stringify(world.战争游戏 || {}, null, 0)}\n` +
-           `下次更新: ${world.下次更新 || "待定"}`;
+           `下次更新回合: ${typeof world.下次更新回合 === 'number' ? world.下次更新回合 : "待定"}`;
 };
 
 const parseGameTimeLabel = (timestamp?: string) => {

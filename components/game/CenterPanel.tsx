@@ -2,6 +2,7 @@
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { compressImage } from '../../utils/imageCompression';
 import { LogEntry, CombatState, CharacterStats, Skill, MagicSpell, InventoryItem, Confidant, ActionOption } from '../../types';
+import { DicePool, EncounterRow, LogSummary, LogOutline, TavernActionOption } from '../../types/extended';
 import { MessageSquare, Sword, Eye, Loader2, ChevronRight, MousePointer2, Terminal, Layers, ChevronUp, Info, Search, Grid } from 'lucide-react';
 import { CombatPanel } from './CombatPanel';
 import { LogEntryItem } from './center/LogEntry';
@@ -35,8 +36,13 @@ interface CenterPanelProps {
   draftInput?: string;
   setDraftInput?: (val: string) => void;
 
-  actionOptions?: ActionOption[];
-  fontSize?: 'small' | 'medium' | 'large'; 
+  actionOptions?: (ActionOption | TavernActionOption)[];
+  onActionOptionSelect?: (text: string) => void;
+  dicePool?: DicePool;
+  encounters?: EncounterRow[];
+  logSummaries?: LogSummary[];
+  logOutlines?: LogOutline[];
+  fontSize?: 'small' | 'medium' | 'large';
   chatLogLimit?: number | null;
   className?: string;
   enableCombatUI?: boolean;
@@ -73,7 +79,13 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
     setDraftInput,
 
     actionOptions = [],
+    onActionOptionSelect,
+    dicePool,
+    encounters,
+    logSummaries,
+    logOutlines,
     fontSize = 'medium',
+
     chatLogLimit = 30,
     className = '',
     enableCombatUI = true,
@@ -149,13 +161,34 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
   const marqueeTextClass = 'text-slate-200';
   const marqueeDuplicateClass = 'text-slate-200/50';
   const showCombatShortcut = combatState.是否战斗中 && enableCombatUI && !isProcessing;
-  const showQuickActions = !isProcessing && !combatState.是否战斗中 && actionOptions.length > 0;
+  const structuredOptions = actionOptions.filter(opt => typeof opt !== 'string') as TavernActionOption[];
+  const quickActionStrings = actionOptions
+      .map(opt => (typeof opt === 'string' ? opt : opt.名称))
+      .filter((opt): opt is string => typeof opt === 'string' && opt.trim().length > 0);
+  const showQuickActions = !isProcessing && !combatState.是否战斗中 && quickActionStrings.length > 0;
   const hasCommandQueue = commandQueue.length > 0;
-  const logPaddingClass = (showQuickActions || showCombatShortcut)
+  const hasMetaPanels = !!(dicePool?.length || encounters?.length || logSummaries?.length || logOutlines?.length || structuredOptions.length);
+  const renderCost = (opt: TavernActionOption) => {
+      const cost = opt.消耗;
+      if (!cost) return opt.类型 || '';
+      const parts = [] as string[];
+      if (cost.体力) parts.push(`体力${cost.体力}`);
+      if (cost.精神) parts.push(`精神${cost.精神}`);
+      if (cost.法利) parts.push(`法利${cost.法利}`);
+      if (cost.物品) parts.push(`物品:${cost.物品}`);
+      return [opt.类型, parts.join(' / ')].filter(Boolean).join(' · ');
+  };
+  const handleActionOptionSelect = (text: string) => {
+      if (onActionOptionSelect) {
+          onActionOptionSelect(text);
+      } else if (setDraftInput) {
+          setDraftInput(text);
+      }
+  };
+  const logPaddingClass = (showQuickActions || showCombatShortcut || hasMetaPanels)
       ? (hasCommandQueue ? 'pb-24 md:pb-52' : 'pb-16 md:pb-40')
       : (hasCommandQueue ? 'pb-20 md:pb-32' : 'pb-6 md:pb-16');
   const actionDockOffset = hasCommandQueue ? 'bottom-[8rem] md:bottom-[130px]' : 'bottom-[4.5rem] md:bottom-[80px]';
-
   const turnIndices = logs
       .map(l => (typeof l.turnIndex === 'number' ? l.turnIndex : null))
       .filter((t): t is number => t !== null);
@@ -392,15 +425,21 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                   </button>
               </div>
 
-              <CombatPanel 
-                  combatState={combatState} 
-                  playerStats={playerStats} 
+              <CombatPanel
+                  combatState={combatState}
+                  playerStats={playerStats}
                   skills={skills}
                   magic={magic}
                   inventory={inventory || []}
+                  dicePool={dicePool}
+                  actionOptions={actionOptions}
+                  encounters={encounters}
+                  logSummaries={logSummaries}
+                  logOutlines={logOutlines}
+                  onActionOptionSelect={handleActionOptionSelect}
                   onPlayerAction={(action, payload) => {
                       onPlayerAction(action, payload);
-                      setShowCombatUI(false); 
+                      setShowCombatUI(false);
                   }}
               />
           </div>
@@ -615,7 +654,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
         <div ref={endRef} />
       </div>
 
-      {(showCombatShortcut || showQuickActions) && (
+      {(showCombatShortcut || showQuickActions || hasMetaPanels) && (
           <div className={`absolute ${actionDockOffset} left-0 w-full z-50 pointer-events-none`}>
               <div className="w-full flex flex-col justify-end gap-3 pointer-events-auto">
                   {showCombatShortcut && (
@@ -630,19 +669,85 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                       </div>
                   )}
 
+                  {hasMetaPanels && (
+                      <div className="px-4">
+                          <div className="bg-black/60 border border-hestia-blue-500/20 rounded-lg p-3 shadow-xl">
+                              <div className="text-[11px] uppercase tracking-wide text-hestia-blue-300 mb-2">战斗情报</div>
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                  {dicePool && dicePool.length > 0 && (
+                                      <div className="bg-black/40 border border-hestia-blue-500/10 rounded px-2 py-2">
+                                          <div className="text-[10px] text-hestia-blue-300 mb-1">骰池</div>
+                                          {dicePool.map(row => (
+                                              <div key={row.id} className="text-[10px] text-zinc-200 flex justify-between">
+                                                  <span>{row.类型?.toUpperCase()} {row.数值}</span>
+                                                  {row.已使用 && <span className="text-amber-300">已使用</span>}
+                                              </div>
+                                          ))}
+                                      </div>
+                                  )}
+                                  {encounters && encounters.length > 0 && (
+                                      <div className="bg-black/40 border border-hestia-blue-500/10 rounded px-2 py-2">
+                                          <div className="text-[10px] text-hestia-blue-300 mb-1">遭遇</div>
+                                          {encounters.map(row => (
+                                              <div key={row.id} className="text-[10px] text-zinc-200">{row.名称} · {row.类型}</div>
+                                          ))}
+                                      </div>
+                                  )}
+                                  {logSummaries && logSummaries.length > 0 && (
+                                      <div className="bg-black/40 border border-hestia-blue-500/10 rounded px-2 py-2">
+                                          <div className="text-[10px] text-hestia-blue-300 mb-1">日志摘要</div>
+                                          {logSummaries.map((row, idx) => (
+                                              <div key={idx} className="text-[10px] text-zinc-300">回合 {row.回合}: {row.摘要}</div>
+                                          ))}
+                                      </div>
+                                  )}
+                                  {logOutlines && logOutlines.length > 0 && (
+                                      <div className="bg-black/40 border border-hestia-blue-500/10 rounded px-2 py-2">
+                                          <div className="text-[10px] text-hestia-blue-300 mb-1">日志大纲</div>
+                                          {logOutlines.map((row, idx) => (
+                                              <div key={idx} className="text-[10px] text-zinc-300">{row.标题}</div>
+                                          ))}
+                                      </div>
+                                  )}
+                                  {structuredOptions.length > 0 && (
+                                      <div className="bg-black/40 border border-hestia-blue-500/10 rounded px-2 py-2 md:col-span-2">
+                                          <div className="text-[10px] text-hestia-blue-300 mb-1">可选行动</div>
+                                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                              {structuredOptions.map((opt, idx) => (
+                                                  <button
+                                                      key={opt.id || `${opt.名称}-${idx}`}
+                                                      type="button"
+                                                      onClick={() => {
+                                                          const text = opt.描述 || opt.名称;
+                                                          handleActionOptionSelect(text);
+                                                      }}
+                                                      className="text-left bg-black/50 border border-hestia-blue-500/10 hover:border-hestia-blue-400/60 hover:bg-hestia-blue-950/40 rounded px-2 py-2 transition-colors"
+                                                  >
+                                                      <div className="text-[11px] text-zinc-100 font-semibold">{opt.名称}</div>
+                                                      {renderCost(opt) && <div className="text-[10px] text-hestia-blue-300 mt-0.5">{renderCost(opt)}</div>}
+                                                      {opt.描述 && <div className="text-[10px] text-zinc-400 mt-0.5">{opt.描述}</div>}
+                                                  </button>
+                                              ))}
+                                          </div>
+                                      </div>
+                                  )}
+                              </div>
+                          </div>
+                      </div>
+                  )}
                   {showQuickActions && (
                       <>
                           <div
                               ref={actionScrollRef}
                               className="flex gap-3 overflow-x-auto px-4 pb-3 custom-scrollbar snap-x touch-pan-x items-end w-full max-w-full"
                           >
-                              {actionOptions.map((opt, idx) => {
+                              {quickActionStrings.map((opt, idx) => {
                                   const shouldMarquee = opt.length > 12;
                                   return (
                                   <button
                                       key={idx}
                                       onClick={() => {
-                                          if (setDraftInput) setDraftInput(opt);
+                                          handleActionOptionSelect(opt);
                                       }}
                                       className={`flex-shrink-0 snap-start text-left min-w-[140px] max-w-[220px] group transition-all transform active:scale-95 bg-black/40 border border-slate-700/50 hover:border-hestia-blue-400 backdrop-blur-md rounded-lg p-3 relative overflow-hidden shadow-lg`}
                                   >
