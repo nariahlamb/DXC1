@@ -61,6 +61,7 @@ export const MapModal: React.FC<MapModalProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const layoutContainerRef = useRef<HTMLDivElement>(null);
+  const hasAutoInitRef = useRef(false);
 
   // Initial Data
   const mapData = {
@@ -223,11 +224,17 @@ export const MapModal: React.FC<MapModalProps> = ({
 
   const selectMidById = (id: string) => {
       const mid = midLocations.find(m => m.id === id) || null;
+      const selectedSmall = selectedSmallId ? smallLocations.find(s => s.id === selectedSmallId) || null : null;
+      const keepSmall = !!selectedSmall && selectedSmall.parentId === id;
       setSelectedMidId(id);
       setSelectedMacroId(mid?.parentId || selectedMacroId || null);
-      setSelectedSmallId(null);
       setActiveMid(mid);
-      setActiveSmall(null);
+      if (keepSmall) {
+          if (selectedSmall && selectedSmall !== activeSmall) setActiveSmall(selectedSmall);
+      } else {
+          setSelectedSmallId(null);
+          setActiveSmall(null);
+      }
       setViewingFloor(0);
       setViewMode('mid');
       if (mid?.layout) {
@@ -303,12 +310,35 @@ export const MapModal: React.FC<MapModalProps> = ({
   };
 
   useEffect(() => {
-      if (isOpen) {
+      if (!isOpen) {
+          hasAutoInitRef.current = false;
+          return;
+      }
+      if (!hasAutoInitRef.current) {
           setViewingFloor(floor);
           resolveAutoView();
           setTimeout(() => centerOnPlayer(), 100);
+          hasAutoInitRef.current = true;
       }
-  }, [isOpen, floor, location, worldMap]);
+  }, [isOpen, floor]);
+
+  useEffect(() => {
+      if (!isOpen) return;
+      if (viewingFloor !== 0) return;
+      if (viewMode === 'small') {
+          const targetSmallId = selectedSmallId || activeSmall?.id || null;
+          const nextSmall = targetSmallId ? smallLocations.find(s => s.id === targetSmallId) || null : null;
+          if (nextSmall !== activeSmall) setActiveSmall(nextSmall);
+          if (nextSmall?.parentId) {
+              const nextMid = midLocations.find(m => m.id === nextSmall.parentId) || null;
+              if (nextMid !== activeMid) setActiveMid(nextMid);
+          }
+      } else if (viewMode === 'mid') {
+          const targetMidId = selectedMidId || activeMid?.id || null;
+          const nextMid = targetMidId ? midLocations.find(m => m.id === targetMidId) || null : null;
+          if (nextMid !== activeMid) setActiveMid(nextMid);
+      }
+  }, [isOpen, viewingFloor, viewMode, selectedSmallId, selectedMidId, worldMap]);
 
   // Intentionally avoid auto-switching map view on updates.
 
@@ -554,7 +584,8 @@ export const MapModal: React.FC<MapModalProps> = ({
     const isSurface = viewingFloor === 0;
 
     const pickDefaultMidId = () => {
-        if (selectedMidId) return selectedMidId;
+        const selectedMid = selectedMidId ? midLocations.find(m => m.id === selectedMidId) || null : null;
+        if (selectedMid) return selectedMidId;
         const pool = selectedMacroId
             ? midLocations.filter(m => m.parentId === selectedMacroId)
             : midLocations;
@@ -564,12 +595,13 @@ export const MapModal: React.FC<MapModalProps> = ({
         return (matchWithStructure || matchByName || anyWithStructure || pool[0])?.id || null;
     };
     const pickDefaultSmallId = () => {
-        if (selectedSmallId) return selectedSmallId;
         const pool = selectedMidId
             ? smallLocations.filter(s => s.parentId === selectedMidId)
             : activeMid?.id
                 ? smallLocations.filter(s => s.parentId === activeMid.id)
                 : smallLocations;
+        const selectedSmall = selectedSmallId ? pool.find(s => s.id === selectedSmallId) || null : null;
+        if (selectedSmall) return selectedSmallId;
         const matchWithStructure = pool.find(s => s.mapStructure && matchLocationName(location, s.name));
         const matchByName = pool.find(s => matchLocationName(location, s.name));
         const anyWithStructure = pool.find(s => s.mapStructure);
