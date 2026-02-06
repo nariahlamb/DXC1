@@ -1,11 +1,14 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Map as MapIcon, ChevronDown, X, Locate, Plus, Minus, Target, RotateCcw, Layers, Eye, EyeOff } from 'lucide-react';
-import { WorldMapData, GeoPoint, Confidant, MapMidLocation, MapSmallLocation } from '../../../types';
+import { WorldMapData, GeoPoint, Confidant, MapMidLocation, MapSmallLocation, MapSmallLayout } from '../../../types';
 import { computeZoomAnchor } from '../../../utils/mapMath';
 import { ModalWrapper } from '../../ui/ModalWrapper';
 import { LocalMapSVG } from '../map/LocalMapSVG';
+import { MapStructureSVG } from '../map/MapStructureSVG';
 import { useMapInteraction } from '../map/hooks/useMapInteraction';
 import { useMapRender } from '../map/hooks/useMapRender';
+import { parseMapStructure } from '../../../utils/mapStructure';
+import { createEmptyWorldMap, resolveDailyMapViewState, matchLocationName } from '../../../utils/mapViewModel';
 
 interface MapModalProps {
   isOpen: boolean;
@@ -60,12 +63,20 @@ export const MapModal: React.FC<MapModalProps> = ({
   const layoutContainerRef = useRef<HTMLDivElement>(null);
 
   // Initial Data
-  const mapData = worldMap || { 
-      config: { width: 10000, height: 10000 },
-      factions: [], territories: [], terrain: [], routes: [], surfaceLocations: [], dungeonStructure: [] 
+  const mapData = {
+      ...createEmptyWorldMap(),
+      ...(worldMap || {})
   };
 
+  const mapStructure = useMemo(() => {
+      if (viewingFloor !== 0) return null;
+      if (viewMode === 'small' && activeSmall) return parseMapStructure(activeSmall.mapStructure ?? null);
+      if (viewMode === 'mid' && activeMid) return parseMapStructure(activeMid.mapStructure ?? null);
+      return null;
+  }, [viewingFloor, viewMode, activeSmall, activeMid]);
+
   const isLayoutView = viewingFloor === 0 && (
+      !!mapStructure ||
       (viewMode === 'small' && !!activeSmall?.layout) ||
       (viewMode === 'mid' && !!activeMid?.layout)
   );
@@ -74,41 +85,14 @@ export const MapModal: React.FC<MapModalProps> = ({
   const midLocations = mapData.midLocations || [];
   const smallLocations = mapData.smallLocations || [];
 
-  const matchByName = (needle?: string, name?: string) => {
-      if (!needle || !name) return false;
-      return needle.includes(name) || name.includes(needle);
-  };
-
   const resolveAutoView = () => {
-      if (floor !== 0) {
-          setViewMode('macro');
-          setActiveMid(null);
-          setActiveSmall(null);
-          setSelectedMidId(null);
-          setSelectedSmallId(null);
-          return;
-      }
-      const smallMatch = smallLocations.find(s => matchByName(location, s.name)) || null;
-      const midMatch = midLocations.find(m => matchByName(location, m.name)) || null;
-      if (smallMatch) {
-          setViewMode('small');
-          setActiveSmall(smallMatch);
-          setActiveMid(midMatch);
-          setSelectedSmallId(smallMatch.id);
-          setSelectedMidId(smallMatch.parentId || midMatch?.id || null);
-      } else if (midMatch) {
-          setViewMode('mid');
-          setActiveMid(midMatch);
-          setActiveSmall(null);
-          setSelectedMidId(midMatch.id);
-          setSelectedSmallId(null);
-      } else {
-          setViewMode('macro');
-          setActiveMid(null);
-          setActiveSmall(null);
-          setSelectedMidId(null);
-          setSelectedSmallId(null);
-      }
+      const resolved = resolveDailyMapViewState(mapData, location, floor);
+      setViewMode(resolved.viewMode);
+      setActiveMid(resolved.activeMid);
+      setActiveSmall(resolved.activeSmall);
+      setSelectedMacroId(resolved.selectedMacroId);
+      setSelectedMidId(resolved.selectedMidId);
+      setSelectedSmallId(resolved.selectedSmallId);
   };
 
   const getLayoutMeta = () => {
@@ -125,6 +109,11 @@ export const MapModal: React.FC<MapModalProps> = ({
   const getLayoutSize = (layout: MapSmallLocation["layout"], area?: { width?: number; height?: number }) => ({
       width: area?.width ?? layout.width,
       height: area?.height ?? layout.height
+  });
+
+  const getStructureSize = (area?: { width?: number; height?: number }) => ({
+      width: area?.width ?? mapStructure?.mapSize.width ?? 800,
+      height: area?.height ?? mapStructure?.mapSize.height ?? 600
   });
 
   const toLocalPoint = (
@@ -176,6 +165,13 @@ export const MapModal: React.FC<MapModalProps> = ({
       centerLayoutOnPoint(target.x, target.y, layoutWidth, layoutHeight);
   };
 
+  const centerOnStructure = (area?: { center?: GeoPoint; width?: number; height?: number }) => {
+      if (!mapStructure) return;
+      const { width: layoutWidth, height: layoutHeight } = getStructureSize(area);
+      const target = { x: layoutWidth / 2, y: layoutHeight / 2 };
+      centerLayoutOnPoint(target.x, target.y, layoutWidth, layoutHeight);
+  };
+
   const fitLayoutToScreen = (layout: MapSmallLocation["layout"], area?: { width?: number; height?: number }) => {
       const container = layoutContainerRef.current;
       if (!container) return;
@@ -187,6 +183,19 @@ export const MapModal: React.FC<MapModalProps> = ({
       setLayoutOffset({
           x: (container.clientWidth - layoutWidth * unit * safeScale) / 2,
           y: (container.clientHeight - layoutHeight * unit * safeScale) / 2
+      });
+  };
+
+  const fitStructureToScreen = (area?: { width?: number; height?: number }) => {
+      const container = layoutContainerRef.current;
+      if (!container) return;
+      const { width: layoutWidth, height: layoutHeight } = getStructureSize(area);
+      const targetScale = Math.min(container.clientWidth / layoutWidth, container.clientHeight / layoutHeight) * 0.9;
+      const safeScale = Math.max(0.3, Math.min(targetScale, 5.0));
+      setLayoutScale(safeScale);
+      setLayoutOffset({
+          x: (container.clientWidth - layoutWidth * safeScale) / 2,
+          y: (container.clientHeight - layoutHeight * safeScale) / 2
       });
   };
 
@@ -301,6 +310,8 @@ export const MapModal: React.FC<MapModalProps> = ({
       }
   }, [isOpen, floor, location, worldMap]);
 
+  // Intentionally avoid auto-switching map view on updates.
+
   useEffect(() => {
       if (!isOpen) return;
       if (viewingFloor !== 0) return;
@@ -321,22 +332,6 @@ export const MapModal: React.FC<MapModalProps> = ({
       if (activeMid?.id) setSelectedMidId(activeMid.id);
       if (activeSmall?.id) setSelectedSmallId(activeSmall.id);
   }, [isOpen, macroLocations.length, activeMid, activeSmall, selectedMacroId]);
-
-  useMapRender({
-      enabled: isOpen && !isLayoutView,
-      canvasRef,
-      containerRef,
-      mapData,
-      floor: viewingFloor,
-      scale,
-      offset,
-      showTerritories,
-      showNPCs,
-      showPlayer: viewingFloor === floor || viewingFloor === 0,
-      showLabels: true,
-      currentPos,
-      confidants
-  });
 
   useEffect(() => {
       if (isLayoutView) {
@@ -368,6 +363,22 @@ export const MapModal: React.FC<MapModalProps> = ({
       setScale: setLayoutScale,
       offset: layoutOffset,
       setOffset: setLayoutOffset
+  });
+
+  useMapRender({
+      enabled: isOpen && !isLayoutView,
+      canvasRef,
+      containerRef,
+      mapData,
+      floor: viewingFloor,
+      scale,
+      offset,
+      showTerritories,
+      showNPCs,
+      showPlayer: viewingFloor === floor || viewingFloor === 0,
+      showLabels: true,
+      currentPos,
+      confidants
   });
 
   if (!isOpen) return null;
@@ -434,7 +445,7 @@ export const MapModal: React.FC<MapModalProps> = ({
   // --- Render Components ---
 
   const renderSurfaceMap = () => (
-      <div 
+      <div
           ref={containerRef}
           className="flex-1 bg-[#050505] relative overflow-hidden cursor-move"
           onMouseDown={mapInteraction.handleMouseDown}
@@ -446,10 +457,10 @@ export const MapModal: React.FC<MapModalProps> = ({
           onTouchEnd={mapInteraction.handleTouchEnd}
       >
           {/* Subtle Grid Background */}
-           <div className="absolute inset-0 opacity-[0.03]" style={{ 
-               backgroundImage: `linear-gradient(#333 1px, transparent 1px), linear-gradient(90deg, #333 1px, transparent 1px)`,
-               backgroundSize: '40px 40px'
-           }}></div>
+          <div className="absolute inset-0 opacity-[0.03]" style={{
+              backgroundImage: `linear-gradient(#333 1px, transparent 1px), linear-gradient(90deg, #333 1px, transparent 1px)`,
+              backgroundSize: '40px 40px'
+          }}></div>
           <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />
       </div>
   );
@@ -460,23 +471,26 @@ export const MapModal: React.FC<MapModalProps> = ({
       area?: { center?: GeoPoint; width?: number; height?: number },
       baseCenter?: GeoPoint
   ) => {
-      if (!layout) {
+      if (!layout && !mapStructure) {
           return (
               <div className="flex-1 bg-[#050505] flex items-center justify-center text-zinc-500 text-sm">
                   未找到地点布局数据
               </div>
           );
       }
-      const unit = 14;
-      const layoutWidth = area?.width ?? layout.width;
-      const layoutHeight = area?.height ?? layout.height;
+      const unit = layout ? 14 : 1;
+      const size = layout ? getLayoutSize(layout, area) : getStructureSize(area);
+      const layoutWidth = size.width;
+      const layoutHeight = size.height;
       const center = area?.center || baseCenter;
       const toLocal = (point?: GeoPoint) => toLocalPoint(point, center, layoutWidth, layoutHeight);
-      const playerLocal = toLocal(currentPos);
-      const npcLocals = confidants
-          .filter(c => c.坐标)
-          .map(c => ({ name: c.姓名, local: toLocal(c.坐标 as GeoPoint) }))
-          .filter(c => c.local);
+      const playerLocal = layout ? toLocal(currentPos) : null;
+      const npcLocals = layout
+          ? confidants
+              .filter(c => c.坐标)
+              .map(c => ({ name: c.姓名, local: toLocal(c.坐标 as GeoPoint) }))
+              .filter(c => c.local)
+          : [];
       return (
           <div
               ref={layoutContainerRef}
@@ -489,11 +503,11 @@ export const MapModal: React.FC<MapModalProps> = ({
               onTouchMove={layoutInteraction.handleTouchMove}
               onTouchEnd={layoutInteraction.handleTouchEnd}
           >
-               <div className="absolute inset-0 opacity-[0.03]" style={{ 
+               <div className="absolute inset-0 opacity-[0.03]" style={{
                    backgroundImage: `linear-gradient(#333 1px, transparent 1px), linear-gradient(90deg, #333 1px, transparent 1px)`,
                    backgroundSize: '20px 20px'
                }}></div>
-              
+
               <div className="p-6 flex flex-col items-center gap-4 relative z-10">
                   <div
                       className="relative"
@@ -502,24 +516,33 @@ export const MapModal: React.FC<MapModalProps> = ({
                           transformOrigin: '0 0'
                       }}
                   >
-                      <LocalMapSVG
-                          layout={layout}
-                          layoutWidth={layoutWidth}
-                          layoutHeight={layoutHeight}
-                          unit={unit}
-                          player={playerLocal ? { x: playerLocal.x, y: playerLocal.y, label: 'YOU' } : undefined}
-                          npcs={npcLocals.map(npc => ({ name: npc.name, x: npc.local!.x, y: npc.local!.y }))}
-                      />
+                      {mapStructure ? (
+                          <MapStructureSVG data={mapStructure} />
+                      ) : layout ? (
+                          <LocalMapSVG
+                              layout={layout}
+                              layoutWidth={layoutWidth}
+                              layoutHeight={layoutHeight}
+                              unit={unit}
+                              player={playerLocal ? { x: playerLocal.x, y: playerLocal.y, label: 'YOU' } : undefined}
+                              npcs={npcLocals.map(npc => ({ name: npc.name, x: npc.local!.x, y: npc.local!.y }))}
+                          />
+                      ) : null}
                   </div>
               </div>
-              
+
               {/* Bottom Layout Info Bar */}
               <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-4 bg-black/60 border border-white/10 px-4 py-2 rounded-full backdrop-blur-md text-[11px] text-zinc-400">
-                  <span>{title}</span>
+                  <span>{mapStructure?.mapName ? `STRUCTURE · ${mapStructure.mapName}` : title}</span>
                   <div className="h-3 w-px bg-white/10" />
                   <span>{layoutWidth}m × {layoutHeight}m</span>
                   <div className="h-3 w-px bg-white/10" />
-                  <button onClick={() => fitLayoutToScreen(layout, area)} className="hover:text-blue-400 transition-colors">适配屏幕</button>
+                  <button
+                    onClick={() => (mapStructure ? fitStructureToScreen(area) : layout ? fitLayoutToScreen(layout, area) : undefined)}
+                    className="hover:text-blue-400 transition-colors"
+                  >
+                    适配屏幕
+                  </button>
               </div>
           </div>
       );
@@ -532,13 +555,25 @@ export const MapModal: React.FC<MapModalProps> = ({
 
     const pickDefaultMidId = () => {
         if (selectedMidId) return selectedMidId;
-        const fromMacro = selectedMacroId ? midLocations.find(m => m.parentId === selectedMacroId) : null;
-        return fromMacro?.id || midLocations[0]?.id || null;
+        const pool = selectedMacroId
+            ? midLocations.filter(m => m.parentId === selectedMacroId)
+            : midLocations;
+        const matchWithStructure = pool.find(m => m.mapStructure && matchLocationName(location, m.name));
+        const matchByName = pool.find(m => matchLocationName(location, m.name));
+        const anyWithStructure = pool.find(m => m.mapStructure);
+        return (matchWithStructure || matchByName || anyWithStructure || pool[0])?.id || null;
     };
     const pickDefaultSmallId = () => {
         if (selectedSmallId) return selectedSmallId;
-        const fromMid = selectedMidId ? smallLocations.find(s => s.parentId === selectedMidId) : null;
-        return fromMid?.id || smallLocations[0]?.id || null;
+        const pool = selectedMidId
+            ? smallLocations.filter(s => s.parentId === selectedMidId)
+            : activeMid?.id
+                ? smallLocations.filter(s => s.parentId === activeMid.id)
+                : smallLocations;
+        const matchWithStructure = pool.find(s => s.mapStructure && matchLocationName(location, s.name));
+        const matchByName = pool.find(s => matchLocationName(location, s.name));
+        const anyWithStructure = pool.find(s => s.mapStructure);
+        return (matchWithStructure || matchByName || anyWithStructure || pool[0])?.id || null;
     };
     const enterMidView = () => {
         const id = pickDefaultMidId();
@@ -780,7 +815,7 @@ export const MapModal: React.FC<MapModalProps> = ({
         {/* Map View */}
         {viewingFloor === 0 && viewMode === 'small' && activeSmall
             ? renderLayoutView(activeSmall.layout, `LAYOUT · ${activeSmall.name}`, activeSmall.area, activeSmall.coordinates)
-            : viewingFloor === 0 && viewMode === 'mid' && activeMid?.layout
+            : viewingFloor === 0 && viewMode === 'mid' && activeMid
                 ? renderLayoutView(activeMid.layout, `LAYOUT · ${activeMid.name}`, activeMid.area, activeMid.coordinates)
                 : renderSurfaceMap()}
 

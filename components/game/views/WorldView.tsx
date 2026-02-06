@@ -51,22 +51,6 @@ const MapComponent: React.FC<WorldViewProps> = ({
       }
   }, []);
 
-  useMapRender({
-      enabled: true,
-      canvasRef,
-      containerRef,
-      mapData,
-      floor: viewingFloor,
-      scale,
-      offset,
-      showTerritories,
-      showNPCs,
-      showPlayer: viewingFloor === floor || viewingFloor === 0,
-      showLabels: true,
-      currentPos,
-      confidants
-  });
-
   const mapInteraction = useMapInteraction({
       enabled: true,
       containerRef,
@@ -320,3 +304,18 @@ export const WorldView: React.FC<WorldViewProps> = (props) => {
     </div>
   );
 };
+  useMapRender({
+      enabled: true,
+      canvasRef,
+      containerRef,
+      mapData,
+      floor: viewingFloor,
+      scale,
+      offset,
+      showTerritories,
+      showNPCs,
+      showPlayer: viewingFloor === floor || viewingFloor === 0,
+      showLabels: true,
+      currentPos,
+      confidants
+  });

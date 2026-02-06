@@ -1,10 +1,13 @@
 ﻿
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Target, Plus, Minus, Layers, Eye, EyeOff, Map as MapIcon, Info, X, ChevronDown, ListTodo, BookOpen, Clock, GitBranch, ScrollText } from 'lucide-react';
 import { WorldMapData, GeoPoint, Confidant, MapMidLocation, MapSmallLocation, Task, StoryState } from '../../types';
 import { LocalMapSVG } from '../game/map/LocalMapSVG';
+import { MapStructureSVG } from '../game/map/MapStructureSVG';
 import { useMapRender } from '../game/map/hooks/useMapRender';
+import { parseMapStructure } from '../../utils/mapStructure';
 import { computeZoomAnchor } from '../../utils/mapMath';
+import { createEmptyWorldMap, resolveDailyMapViewState } from '../../utils/mapViewModel';
 
 interface MobileMapViewProps {
   worldMap: WorldMapData;
@@ -186,23 +189,90 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
   const layoutContainerRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef({ x: 0, y: 0 });
 
-  // Map Logic Helpers (Minimally copied for brevity, assume similar implementation to before but wrapped)
-  const mapData = props.worldMap || { config: { width: 10000, height: 10000 }, factions: [], territories: [], terrain: [], routes: [], surfaceLocations: [], dungeonStructure: [], macroLocations: [], midLocations: [], smallLocations: [] };
-  const isLayoutView = viewingFloor === 0 && ((viewMode === 'small' && !!activeSmall?.layout) || (viewMode === 'mid' && !!activeMid?.layout));
+  const mapData = {
+      ...createEmptyWorldMap(),
+      ...(props.worldMap || {})
+  };
+  const macroLocations = mapData.macroLocations || [];
+  const midLocations = mapData.midLocations || [];
+  const smallLocations = mapData.smallLocations || [];
+  const mapStructure = useMemo(() => {
+      if (viewingFloor !== 0) return null;
+      if (viewMode === 'small' && activeSmall) return parseMapStructure(activeSmall.mapStructure ?? null);
+      if (viewMode === 'mid' && activeMid) return parseMapStructure(activeMid.mapStructure ?? null);
+      return null;
+  }, [viewingFloor, viewMode, activeSmall, activeMid]);
+  const isLayoutView = viewingFloor === 0 && (
+      !!mapStructure ||
+      (viewMode === 'small' && !!activeSmall?.layout) ||
+      (viewMode === 'mid' && !!activeMid?.layout)
+  );
+  const activeLayout = (activeSmall || activeMid)?.layout;
+  const safeLayout = activeLayout
+      ? {
+          ...activeLayout,
+          rooms: Array.isArray(activeLayout.rooms) ? activeLayout.rooms : [],
+          furniture: Array.isArray(activeLayout.furniture) ? activeLayout.furniture : [],
+          entrances: Array.isArray(activeLayout.entrances) ? activeLayout.entrances : []
+      }
+      : null;
 
-  // Re-implement core map effects only
+  const applyResolvedDailyView = (floorValue: number, locationName?: string) => {
+      const resolved = resolveDailyMapViewState(mapData, locationName, floorValue);
+      setViewMode(resolved.viewMode);
+      setActiveMid(resolved.activeMid);
+      setActiveSmall(resolved.activeSmall);
+      setSelectedMacroId(resolved.selectedMacroId);
+      setSelectedMidId(resolved.selectedMidId);
+      setSelectedSmallId(resolved.selectedSmallId);
+  };
+
+  const selectMacroById = (id: string) => {
+      const macro = macroLocations.find(item => item.id === id);
+      setSelectedMacroId(id);
+      setSelectedMidId(null);
+      setSelectedSmallId(null);
+      setActiveMid(null);
+      setActiveSmall(null);
+      setViewMode('macro');
+      if (!containerRef.current || !macro) return;
+      const { clientWidth, clientHeight } = containerRef.current;
+      const center = macro.area?.center || macro.coordinates;
+      setOffset({ x: -center.x * scale + clientWidth / 2, y: -center.y * scale + clientHeight / 2 });
+  };
+
+  const selectMidById = (id: string) => {
+      const mid = midLocations.find(item => item.id === id) || null;
+      setSelectedMidId(id);
+      setSelectedMacroId(mid?.parentId || selectedMacroId || null);
+      setSelectedSmallId(null);
+      setActiveMid(mid);
+      setActiveSmall(null);
+      setViewMode('mid');
+  };
+
+  const selectSmallById = (id: string) => {
+      const small = smallLocations.find(item => item.id === id) || null;
+      if (!small) return;
+      const mid = midLocations.find(item => item.id === small.parentId) || null;
+      setSelectedSmallId(id);
+      setSelectedMidId(small.parentId || null);
+      setSelectedMacroId(mid?.parentId || selectedMacroId || null);
+      setActiveMid(mid);
+      setActiveSmall(small);
+      setViewMode('small');
+  };
+
   useEffect(() => {
       setViewingFloor(props.floor);
-      // Auto-view resolve logic...
-      if (props.floor !== 0) { setViewMode('macro'); setActiveMid(null); setActiveSmall(null); }
-      // Center player
+      applyResolvedDailyView(props.floor, props.location);
       setTimeout(() => {
           if (containerRef.current) {
               const { clientWidth, clientHeight } = containerRef.current;
-              setOffset({ x: -props.currentPos.x * 0.35 + clientWidth / 2, y: -props.currentPos.y * 0.35 + clientHeight / 2 });
+              setOffset({ x: -props.currentPos.x * scale + clientWidth / 2, y: -props.currentPos.y * scale + clientHeight / 2 });
           }
       }, 100);
-  }, [props.floor, props.location]);
+  }, [props.floor, props.location, props.worldMap]);
 
   useMapRender({
       enabled: activeTab === 'MAP' && !isLayoutView,
@@ -219,6 +289,27 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
       currentPos: props.currentPos,
       confidants: props.confidants
   });
+
+  useEffect(() => {
+      if (!selectedMacroId && macroLocations.length > 0) {
+          setSelectedMacroId(macroLocations[0].id);
+      }
+  }, [selectedMacroId, macroLocations]);
+
+  const uniqueById = <T extends { id: string }>(items: T[]) => {
+      const map = new Map<string, T>();
+      items.forEach(item => {
+          if (!map.has(item.id)) map.set(item.id, item);
+      });
+      return Array.from(map.values());
+  };
+
+  const midCandidates = uniqueById(midLocations.filter(mid => !selectedMacroId || mid.parentId === selectedMacroId));
+  const smallCandidates = uniqueById(smallLocations.filter(small => {
+      if (selectedMidId) return small.parentId === selectedMidId;
+      if (activeMid?.id) return small.parentId === activeMid.id;
+      return false;
+  }));
 
   // Touch Handlers
   const handleTouchStart = (e: React.TouchEvent) => {
@@ -285,12 +376,20 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
                                 onTouchMove={handleTouchMove}
                                 onTouchEnd={handleTouchEnd}
                             >
-                                <LocalMapSVG
-                                    layout={(activeSmall || activeMid)?.layout!}
-                                    layoutWidth={800}
-                                    layoutHeight={600}
-                                    unit={10}
-                                />
+                                {mapStructure ? (
+                                    <MapStructureSVG data={mapStructure} className="w-full h-full" />
+                                ) : safeLayout ? (
+                                    <LocalMapSVG
+                                        layout={safeLayout}
+                                        layoutWidth={safeLayout.width || 800}
+                                        layoutHeight={safeLayout.height || 600}
+                                        unit={10}
+                                    />
+                                ) : (
+                                    <div className="w-full h-full flex items-center justify-center text-zinc-500 text-xs">
+                                        未找到地点布局数据
+                                    </div>
+                                )}
                             </div>
                         </div>
                     ) : (
@@ -305,20 +404,113 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
                         </div>
                     )}
 
-                    {/* Simple Layer/Floor Controls */}
-                    <div className="absolute top-4 left-4 flex gap-2">
-                        <button onClick={() => setShowFloorSelect(!showFloorSelect)} className="bg-black/60 backdrop-blur text-white px-3 py-1 rounded-full text-xs border border-white/10 flex items-center gap-2">
-                            {viewingFloor === 0 ? "欧拉丽" : `地下${viewingFloor}层`} <ChevronDown size={12}/>
-                        </button>
-                    </div>
-                    {showFloorSelect && (
-                        <div className="absolute top-12 left-4 bg-zinc-900 border border-zinc-700 rounded w-32 max-h-48 overflow-y-auto z-50">
-                            <button onClick={() => {setViewingFloor(0); setShowFloorSelect(false);}} className="w-full text-left px-3 py-2 text-xs text-white border-b border-white/5">欧拉丽</button>
-                            {[1,2,3,4,5].map(f => (
-                                <button key={f} onClick={() => {setViewingFloor(f); setShowFloorSelect(false);}} className="w-full text-left px-3 py-2 text-xs text-zinc-400 border-b border-white/5">地下{f}层</button>
-                            ))}
+                    <div className="absolute top-4 left-4 right-4 z-30 space-y-2">
+                        <div className="flex items-center gap-2">
+                            <button
+                                onClick={() => setShowFloorSelect(!showFloorSelect)}
+                                className="bg-black/60 backdrop-blur text-white px-3 py-1 rounded-full text-xs border border-white/10 flex items-center gap-2"
+                            >
+                                {viewingFloor === 0 ? "欧拉丽" : `地下${viewingFloor}层`} <ChevronDown size={12} />
+                            </button>
+                            {viewingFloor === 0 && (
+                                <div className="flex bg-black/60 border border-white/10 rounded-full p-0.5">
+                                    <button
+                                        onClick={() => setViewMode('macro')}
+                                        className={`px-2 py-1 text-[10px] rounded-full transition-colors ${viewMode === 'macro' ? 'bg-blue-600 text-white' : 'text-zinc-400'}`}
+                                    >
+                                        中视图
+                                    </button>
+                                    <button
+                                        onClick={() => activeMid && setViewMode('mid')}
+                                        disabled={!activeMid}
+                                        className={`px-2 py-1 text-[10px] rounded-full transition-colors ${viewMode === 'mid' ? 'bg-blue-600 text-white' : 'text-zinc-400 disabled:opacity-40'}`}
+                                    >
+                                        区域
+                                    </button>
+                                    <button
+                                        onClick={() => activeSmall && setViewMode('small')}
+                                        disabled={!activeSmall}
+                                        className={`px-2 py-1 text-[10px] rounded-full transition-colors ${viewMode === 'small' ? 'bg-blue-600 text-white' : 'text-zinc-400 disabled:opacity-40'}`}
+                                    >
+                                        小视图
+                                    </button>
+                                </div>
+                            )}
                         </div>
-                    )}
+
+                        {showFloorSelect && (
+                            <div className="bg-zinc-900 border border-zinc-700 rounded w-32 max-h-48 overflow-y-auto">
+                                <button
+                                    onClick={() => {
+                                        setViewingFloor(0);
+                                        applyResolvedDailyView(0, props.location);
+                                        setShowFloorSelect(false);
+                                    }}
+                                    className="w-full text-left px-3 py-2 text-xs text-white border-b border-white/5"
+                                >
+                                    欧拉丽
+                                </button>
+                                {[1, 2, 3, 4, 5].map(f => (
+                                    <button
+                                        key={f}
+                                        onClick={() => {
+                                            setViewingFloor(f);
+                                            applyResolvedDailyView(f, props.location);
+                                            setShowFloorSelect(false);
+                                        }}
+                                        className="w-full text-left px-3 py-2 text-xs text-zinc-400 border-b border-white/5"
+                                    >
+                                        地下{f}层
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+
+                        {viewingFloor === 0 && (
+                            <div className="bg-black/50 border border-white/10 rounded-lg p-2 backdrop-blur-sm">
+                                <div className="text-[10px] text-zinc-400 mb-1 uppercase tracking-wide">地图聚焦</div>
+                                {viewMode === 'macro' && (
+                                    <div className="flex gap-1 overflow-x-auto custom-scrollbar pb-1">
+                                        {macroLocations.slice(0, 8).map(macro => (
+                                            <button
+                                                key={macro.id}
+                                                onClick={() => selectMacroById(macro.id)}
+                                                className={`px-2 py-1 text-[11px] rounded border transition-colors ${selectedMacroId === macro.id ? 'bg-blue-600/30 text-blue-200 border-blue-500/50' : 'bg-black/30 text-zinc-300 border-white/10'}`}
+                                            >
+                                                {macro.name}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                                {viewMode === 'mid' && (
+                                    <div className="flex gap-1 overflow-x-auto custom-scrollbar pb-1">
+                                        {midCandidates.slice(0, 10).map(mid => (
+                                            <button
+                                                key={mid.id}
+                                                onClick={() => selectMidById(mid.id)}
+                                                className={`px-2 py-1 text-[11px] rounded border transition-colors ${selectedMidId === mid.id ? 'bg-violet-600/30 text-violet-200 border-violet-500/50' : 'bg-black/30 text-zinc-300 border-white/10'}`}
+                                            >
+                                                {mid.name}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                                {viewMode === 'small' && (
+                                    <div className="flex gap-1 overflow-x-auto custom-scrollbar pb-1">
+                                        {smallCandidates.slice(0, 10).map(small => (
+                                            <button
+                                                key={small.id}
+                                                onClick={() => selectSmallById(small.id)}
+                                                className={`px-2 py-1 text-[11px] rounded border transition-colors ${selectedSmallId === small.id ? 'bg-emerald-600/30 text-emerald-200 border-emerald-500/50' : 'bg-black/30 text-zinc-300 border-white/10'}`}
+                                            >
+                                                {small.name}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
                 </div>
             )}
             {activeTab === 'QUESTS' && <TasksComponent tasks={props.tasks || []} onDeleteTask={props.onDeleteTask} />}

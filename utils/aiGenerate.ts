@@ -176,6 +176,70 @@ export const generatePhoneResponse = async (
     }
 };
 
+const MAP_SCHEMA_INSTRUCTION = `
+【地图生成特别指令】
+请根据当前场景生成详细的战术地图数据。严格遵守以下 JSON Schema 格式，并将其放入 JSON 响应的 \`tavern_commands\` 数组中。
+
+【探索场景（非战斗）必须使用 command: \`upsert_exploration_map\`】
+{
+  "command": "upsert_exploration_map",
+  "value": {
+      "LocationName": "<当前场景名>",
+      "MapStructureJSON": {
+          "mapName": "string",
+          "mapSize": { "width": 800, "height": 600 },
+          "rooms": [
+            {
+              "id": "room_1",
+              "name": "入口大厅",
+              "type": "entrance/corridor/room/hall/secret_room/boss",
+              "shape": "rectangular/circular/irregular/cave_blob",
+              "x": 100, "y": 100, "width": 200, "height": 120,
+              "description": "描述...",
+              "color": "#hex"
+            }
+          ],
+          "doors": [
+            {
+              "x": 300, "y": 160,
+              "type": "open/door/secret_door/barred",
+              "orientation": "horizontal/vertical",
+              "connects": ["room_1", "room_2"]
+            }
+          ],
+          "features": [
+            { "x": 150, "y": 150, "type": "column/statue/chest/trap/fountain/table" }
+          ]
+      }
+  }
+}
+*注意：MapStructureJSON 可以是对象或 JSON 字符串。*
+
+【探索地图生成规则（必须遵守）】
+1. 至少包含 8-12 个区域（房间 + 走廊），必须有入口与 Boss/核心区域。
+2. 走廊(corridor)本身就是长条形房间，禁止用抽象线条表示路径。
+3. 房间与走廊的坐标需紧密拼接，边缘贴合，形成连通整体。
+4. 门与通道必须位于共享墙壁处（doors 连接 rooms 的 id）。
+5. 布局允许不规则，但坐标必须在 mapSize 范围内。
+
+【战斗场景必须使用 command: \`set_map_visuals\`】
+{
+  "command": "set_map_visuals",
+  "value": {
+      "SceneName": "<当前场景名>",
+      "VisualJSON": {
+          "mapName": "string",
+          "dimensions": { "width": 20, "height": 20 },
+          "ground": "stone/grass/wood...",
+          "terrain_objects": [
+            { "type": "wall/tree/rock...", "x": 5, "y": 5, "w": 1, "h": 1, "color": "#hex" }
+          ]
+      }
+  }
+}
+*注意：VisualJSON 必须是对象。*
+`;
+
 export const generateWorldInfoResponse = async (
     input: string,
     gameState: GameState,
@@ -184,7 +248,18 @@ export const generateWorldInfoResponse = async (
     onStream?: (chunk: string) => void
 ): Promise<AIResponse> => {
     const systemPrompt = assembleFullPrompt(input, gameState, settings, []);
-    const userContent = `World Update Input: "${input}"\n请仅输出JSON。`;
+    let userContent = `World Update Input: "${input}"\n请仅输出JSON。`;
+    
+    // Inject Map Schema if requested
+    if (input.includes('Tactical Map') || input.includes('Visual Layout') || input.includes('地图数据') || input.includes('战术地图')) {
+        userContent = `SYSTEM_COMMAND_OVERRIDE: The user requires a technical data update (Map Generation).
+DO NOT generate any 'World News', 'Rumors', or narrative descriptions.
+YOU MUST RETURN ONLY THE JSON COMMAND.
+
+User Request: "${input}"
+
+${MAP_SCHEMA_INSTRUCTION}`;
+    }
     const config = resolveServiceConfig(settings, 'world');
 
     let rawText = "";
