@@ -23,6 +23,7 @@ export interface GlobalAISettings {
     npcSync: AIEndpointConfig;
     npcBrain: AIEndpointConfig;
     phone: AIEndpointConfig;
+    state: AIEndpointConfig;
   };
   useServiceOverrides?: boolean;
   serviceOverridesEnabled?: {
@@ -33,6 +34,7 @@ export interface GlobalAISettings {
     npcSync?: boolean;
     npcBrain?: boolean;
     phone?: boolean;
+    state?: boolean;
   };
   multiStageThinking?: boolean;
   nativeThinkingChain?: boolean;

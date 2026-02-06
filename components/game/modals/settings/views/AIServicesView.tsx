@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import type { AppSettings, GlobalAISettings } from '../../../../../types';
 import { AIConfigForm } from '../ui/AIConfigForm';
 
-type AIServiceKey = 'story' | 'memory' | 'social' | 'world' | 'npcSync' | 'npcBrain' | 'phone';
+type AIServiceKey = 'story' | 'memory' | 'social' | 'world' | 'npcSync' | 'npcBrain' | 'phone' | 'state';
 
 const SERVICE_TAB_LABELS: Record<AIServiceKey, string> = {
   story: '主叙事',
@@ -11,7 +11,8 @@ const SERVICE_TAB_LABELS: Record<AIServiceKey, string> = {
   world: '世界模拟',
   npcSync: 'NPC数据同步',
   npcBrain: 'NPC行动决策',
-  phone: '智能终端'
+  phone: '智能终端',
+  state: '状态更新'
 };
 
 type AIServicesViewProps = {
@@ -24,6 +25,7 @@ export const AIServicesView: React.FC<AIServicesViewProps> = ({ formData, setFor
   const [activeService, setActiveService] = useState<AIServiceKey>('story');
   const aiConfig = formData.aiConfig;
   const mode = aiConfig.mode ?? 'unified';
+  const storyWorkloadMode = aiConfig.storyWorkloadMode ?? 'combined';
 
   const updateConfig = (next: GlobalAISettings) => {
     setFormData(prev => ({ ...prev, aiConfig: next }));
@@ -44,9 +46,14 @@ export const AIServicesView: React.FC<AIServicesViewProps> = ({ formData, setFor
         world: enableOverrides,
         npcSync: enableOverrides,
         npcBrain: enableOverrides,
-        phone: enableOverrides
+        phone: enableOverrides,
+        state: enableOverrides
       }
     });
+  };
+
+  const setStoryWorkloadMode = (next: 'combined' | 'narrativeOnly') => {
+    updateConfig({ ...aiConfig, storyWorkloadMode: next });
   };
 
   const updateUnified = (nextConfig: GlobalAISettings['unified']) => {
@@ -96,6 +103,24 @@ export const AIServicesView: React.FC<AIServicesViewProps> = ({ formData, setFor
             />
           ) : (
             <div className="space-y-4">
+              <div className="space-y-2">
+                <div className="text-[10px] text-zinc-500">主叙事负载</div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setStoryWorkloadMode('combined')}
+                    className={`px-3 py-1 text-[10px] font-medium rounded-full whitespace-nowrap transition-colors border ${storyWorkloadMode === 'combined' ? 'bg-zinc-100 text-black border-zinc-100' : 'bg-transparent text-zinc-500 border-zinc-700'}`}
+                  >
+                    叙事+指令
+                  </button>
+                  <button
+                    onClick={() => setStoryWorkloadMode('narrativeOnly')}
+                    className={`px-3 py-1 text-[10px] font-medium rounded-full whitespace-nowrap transition-colors border ${storyWorkloadMode === 'narrativeOnly' ? 'bg-zinc-100 text-black border-zinc-100' : 'bg-transparent text-zinc-500 border-zinc-700'}`}
+                  >
+                    仅叙事
+                  </button>
+                </div>
+              </div>
+
               <div className="flex gap-2 overflow-x-auto custom-scrollbar pb-1">
                 {(Object.keys(SERVICE_TAB_LABELS) as AIServiceKey[]).map(tab => (
                   <button

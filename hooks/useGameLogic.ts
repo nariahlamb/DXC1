@@ -6,7 +6,7 @@ import { advanceGameTimeByMinutes, formatGameTime, gameTimeToMinutes, advanceDat
 import { ensurePhoneStateBase } from './gameLogic/phoneUtils';
 import { applyDynamicLandmarks } from '../utils/mapDynamic';
 import { ensureDerivedStats, migrateNpcActionsToTracking } from './gameLogic/state';
-import { generateDungeonMasterResponse, generatePhoneResponse, generateWorldInfoResponse, DEFAULT_PROMPT_MODULES, DEFAULT_MEMORY_CONFIG, dispatchAIRequest, extractThinkingBlocks, parseAIResponseText, mergeThinkingSegments, resolveServiceConfig, generateServiceCommands } from '../utils/ai';
+import { generateDungeonMasterResponse, generatePhoneResponse, generateWorldInfoResponse, DEFAULT_PROMPT_MODULES, DEFAULT_MEMORY_CONFIG, dispatchAIRequest, extractThinkingBlocks, parseAIResponseText, mergeThinkingSegments, resolveServiceConfig, generateServiceCommands, buildNpcSimulationSnapshots, buildIntersectionHintBlock } from '../utils/ai';
 import { Difficulty } from '../types/enums';
 import { normalizePhoneState } from '../utils/normalizers';
 import { createMicroserviceQueue } from '../utils/microserviceQueue';
@@ -39,7 +39,8 @@ const DEFAULT_SERVICE_CONFIG = {
     world: { provider: 'gemini' as const, baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
     npcSync: { provider: 'gemini' as const, baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
     npcBrain: { provider: 'gemini' as const, baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
-    phone: { provider: 'gemini' as const, baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false }
+    phone: { provider: 'gemini' as const, baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
+    state: { provider: 'gemini' as const, baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false }
 };
 
 const DEFAULT_CONTEXT_MODULES: ContextModuleConfig[] = [
@@ -72,6 +73,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     contextConfig: { modules: DEFAULT_CONTEXT_MODULES },
     aiConfig: {
         mode: 'unified',
+        storyWorkloadMode: 'combined',
         nativeThinkingChain: true,
         unified: { ...DEFAULT_AI_CONFIG },
         services: {
@@ -82,6 +84,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
             npcSync: { ...DEFAULT_SERVICE_CONFIG.npcSync },
             npcBrain: { ...DEFAULT_SERVICE_CONFIG.npcBrain },
             phone: { ...DEFAULT_SERVICE_CONFIG.phone },
+            state: { ...DEFAULT_SERVICE_CONFIG.state },
         },
         useServiceOverrides: false,
         serviceOverridesEnabled: {
@@ -89,7 +92,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
             world: false,
             npcSync: false,
             npcBrain: false,
-            phone: false
+            phone: false,
+            state: false
         },
         multiStageThinking: false
     },
@@ -637,6 +641,8 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             return false;
         }
     };
+    
+    const shouldBackgroundMemorySummary = () => settings.aiConfig?.mode === 'separate' && isServiceConfigured('memory');
 
     const buildServiceInput = (
         serviceKey: string,
@@ -703,7 +709,13 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         } else {
             payload.社交 = socialBrief;
         }
-        return JSON.stringify(payload, null, 2);
+        const payloadText = JSON.stringify(payload, null, 2);
+        if (serviceKey === 'npcBrain') {
+            const snapshots = buildNpcSimulationSnapshots(state);
+            const intersectionBlock = buildIntersectionHintBlock(meta.playerInput, snapshots, state.游戏时间);
+            if (intersectionBlock) return `${payloadText}\n\n${intersectionBlock}`;
+        }
+        return payloadText;
     };
 
     const enqueueMicroserviceTask = (serviceKey: string, input: string, stateSnapshot: GameState, priority: number) => {
@@ -1200,7 +1212,8 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         const baseState = stateOverride || gameState;
 
         if (!skipMemoryCheck) {
-            if (memorySummaryState) {
+            const allowBackgroundSummary = shouldBackgroundMemorySummary();
+            if (memorySummaryState && !allowBackgroundSummary) {
                 setTimeout(() => setDraftInput(input), 0);
                 return;
             }
@@ -1210,10 +1223,16 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     'MEMORY',
                     `${summaryRequest.type} trigger: entries=${Array.isArray(summaryRequest.entries) ? summaryRequest.entries.length : 0}`
                 );
-                setPendingInteraction({ input, contextType, commandsOverride, stateOverride, logInputOverride });
-                setMemorySummaryState(summaryRequest);
-                setTimeout(() => setDraftInput(input), 0);
-                return;
+                if (allowBackgroundSummary) {
+                    if (!memorySummaryState) {
+                        setMemorySummaryState(summaryRequest);
+                    }
+                } else {
+                    setPendingInteraction({ input, contextType, commandsOverride, stateOverride, logInputOverride });
+                    setMemorySummaryState(summaryRequest);
+                    setTimeout(() => setDraftInput(input), 0);
+                    return;
+                }
             }
         }
 
@@ -1930,13 +1949,27 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         const runUpdate = async () => {
             pushDebugToast('WORLD', `update start: ${reason || 'silent'}`);
             try {
-                const aiResponse = await generateWorldInfoResponse(
-                    input,
-                    baseState,
-                    settings,
-                    undefined,
-                    undefined
-                );
+                const useWorldService = isMicroserviceMode()
+                    && (settings.aiConfig?.mode === 'separate' || settings.aiConfig?.serviceOverridesEnabled?.world);
+                let aiResponse: any;
+                if (useWorldService && isServiceConfigured('world')) {
+                    const result = await generateServiceCommands('world', input, baseState, settings);
+                    aiResponse = {
+                        tavern_commands: result.tavern_commands,
+                        logs: [],
+                        shortTerm: '',
+                        rawResponse: result.rawResponse,
+                        repairNote: result.repairNote
+                    };
+                } else {
+                    aiResponse = await generateWorldInfoResponse(
+                        input,
+                        baseState,
+                        settings,
+                        undefined,
+                        undefined
+                    );
+                }
                 let nextStateForPhoneSync: GameState | null = null;
                 setGameState(prev => {
                     const rawCommands = Array.isArray(aiResponse.tavern_commands) ? aiResponse.tavern_commands : [];

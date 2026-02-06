@@ -35,6 +35,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     promptModules: DEFAULT_PROMPT_MODULES,
     aiConfig: {
         mode: 'unified',
+        storyWorkloadMode: 'combined',
         nativeThinkingChain: true,
         unified: { provider: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com', apiKey: '', modelId: 'gemini-3-flash-preview', forceJsonOutput: false },
         services: {
@@ -45,6 +46,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
             npcSync: { provider: 'gemini', baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
             npcBrain: { provider: 'gemini', baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
             phone: { provider: 'gemini', baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
+            state: { provider: 'gemini', baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
         },
         useServiceOverrides: false,
         serviceOverridesEnabled: {
@@ -52,7 +54,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
             world: false,
             npcSync: false,
             npcBrain: false,
-            phone: false
+            phone: false,
+            state: false
         },
         multiStageThinking: false
     },

@@ -56,7 +56,8 @@ const mergeAiConfig = (parsed: any, defaultSettings: AppSettings) => {
                 world: true,
                 npcSync: true,
                 npcBrain: true,
-                phone: true
+                phone: true,
+                state: true
             }
         };
     }
