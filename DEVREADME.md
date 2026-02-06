@@ -34,6 +34,20 @@
   - `npm run build`
 - 结果：测试与构建通过（Vite chunk size warning 仍存在，属提示级别）。
 
+### 🔧 增量修复（本会话）
+- `components/ui/ModalWrapper.tsx`
+  - 提升通用弹窗层级为 `z-[120]`，修复右侧模块打开时被顶部栏遮挡。
+- `hooks/gameLogic/state.ts`、`hooks/useGameLogic.ts`
+  - 对 `是否在场` 与 `当前状态` 增加双向归一化与同步写入，兼容旧/新字段来源。
+- `components/game/modals/social/ContactsView.tsx`、`components/game/modals/SocialPhoneModal.tsx`
+  - “周围的人”与联系人有效性判定兼容 `是否在场 === true` 或 `当前状态 === '在场'`。
+- `hooks/useGameLogic.ts`
+  - 在 `narrativeOnly` 微服务流程中放行必要社交指令：`push gameState.社交`、`upsert_npc`，以及在场/位置字段更新，避免新增 NPC 被错误过滤。
+- `utils/ipCharacterEnrichment.ts`
+  - 新增首轮交互 IP 资料补全：优先用当前配置 AI 提取著名角色的服装/常用物品/武器，并回填 `角色` 与 `背包`；失败时走静态兜底与缓存。
+- `utils/aiGenerate.ts`
+  - 增加流式 `data: [DONE]` 空响应检测与一次性重试，避免“仅系统补全日志、正文缺失”。
+
 ---
 
 ## 📐 架构概览

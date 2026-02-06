@@ -1292,9 +1292,6 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             })();
 
             const shouldRunIpEnrichment = contextType === 'ACTION' && (baseState.回合数 || 1) <= 1;
-            const ipProfilePromise = shouldRunIpEnrichment
-                ? fetchFamousIpProfileWithAI(baseState.角色?.姓名 || '', settings, abortController.signal)
-                : Promise.resolve(null);
 
             const aiResponse = await generateDungeonMasterResponse(
                 input,
@@ -1305,7 +1302,10 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 abortController.signal,
                 onStreamChunk
             );
-            const firstTurnIpProfile = await ipProfilePromise;
+
+            const firstTurnIpProfile = shouldRunIpEnrichment
+                ? await fetchFamousIpProfileWithAI(baseState.角色?.姓名 || '', settings, abortController.signal)
+                : null;
             
             let nextStateForPhoneSync: GameState | null = null;
             setLastAIThinking(aiResponse.thinking || '');
@@ -1316,15 +1316,20 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 ? rawCommandsForService.filter(cmd => !(typeof cmd?.key === 'string' && cmd.key.startsWith('gameState.手机')))
                 : rawCommandsForService;
 
-            // A-011 FIX: In Microservice Mode, strip Main AI's World/Social commands to prevent clobbering/double-work.
-            // Main AI handles Narrative (Logs), Inventory, Player Stats.
-            // Microservices handle World, Social, NPC Tracking.
+            // A-011 FIX: In Microservice Mode, strip most World/Social writes to avoid clobbering.
+            // Keep a narrow allowlist for NPC presence bootstrap from main narrative.
             if (isMicroserviceMode()) {
                 filteredCommandsForService = filteredCommandsForService.filter(cmd => {
                     const k = String(cmd?.key || '');
+                    const action = String(cmd?.action ?? cmd?.type ?? cmd?.command ?? '').toLowerCase();
                     if (k.startsWith('gameState.世界')) return false;
-                    if (k.startsWith('gameState.社交')) return false;
                     if (k.includes('NPC后台跟踪')) return false;
+                    if (k.startsWith('gameState.社交')) {
+                        const isSocialRootPush = (k === 'gameState.社交' || k === 'gameState.社交[]') && action === 'push';
+                        const isSocialUpsert = action === 'upsert_npc';
+                        const isPresenceFieldSet = /^gameState\.社交\[\d+\]\.(是否在场|当前状态|位置详情|坐标)$/.test(k) && action === 'set';
+                        return isSocialRootPush || isSocialUpsert || isPresenceFieldSet;
+                    }
                     return true;
                 });
             }

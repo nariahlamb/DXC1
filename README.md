@@ -15,6 +15,13 @@ DXC 是一款完全由 AI 驱动的文本冒险游戏系统，以《地错》世
 - **测试补齐**：新增/增强 `tests/useMemorySummaryManager.test.tsx`、`tests/useGameLogic.legacy-save.test.tsx`、`components/game/modals/SettingsModal.test.tsx`。
 - **验证结果**：`npm test -- tests/useMemorySummaryManager.test.tsx`、`npm test -- tests/useGameLogic.legacy-save.test.tsx`、`npm test -- components/game/modals/SettingsModal.test.tsx`、`npm run build` 均通过（构建存在 chunk size 提示，不影响产物生成）。
 
+### 🔧 增量修复（本会话）
+- **弹窗遮挡修复**：统一提升通用弹窗层级，避免右侧模块打开后被顶部栏遮罩遮挡（`components/ui/ModalWrapper.tsx`）。
+- **在场状态兼容**：补齐 `是否在场` 与 `当前状态` 的双向兼容与归一化，修复“对话 NPC 不显示在周围的人”问题（`hooks/gameLogic/state.ts`、`hooks/useGameLogic.ts`、`components/game/modals/social/ContactsView.tsx`）。
+- **社交指令放行策略**：微服务模式下保留必要社交白名单（新增 NPC、在场/位置字段），避免主叙事新增 NPC 被错误过滤（`hooks/useGameLogic.ts`）。
+- **首轮角色 IP 补全**：新增首轮自动补全能力，优先通过当前 AI 服务提取著名 IP 的服装/常用物品/武器，并回填角色与背包（`utils/ipCharacterEnrichment.ts`）。
+- **流式 DONE 容错**：主叙事 JSON 请求增加 `data: [DONE]` 空响应兜底重试，减少“只出系统日志、正文丢失”的异常（`utils/aiGenerate.ts`）。
+
 ---
 
 ## ✨ 核心特性

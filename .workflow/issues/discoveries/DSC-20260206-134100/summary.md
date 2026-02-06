@@ -37,3 +37,14 @@
 - 运行 /issue:plan 为生成的问题制定修复计划
 - 使用 ccw view 查看 discovery 详情并分派优先级
 - 优先处理 async-state 与 world update 相关 high 风险项
+
+
+## Closure Update (2026-02-06)
+- 状态：已闭环。
+- 本轮补充修复：
+  - 右侧弹窗被顶部遮罩遮挡（提升 Modal 层级）。
+  - “周围的人”在场判定兼容 `是否在场` 与 `当前状态`。
+  - `narrativeOnly` 下社交指令白名单放行（新增 NPC / 在场与位置字段）。
+  - 首轮著名 IP 角色资料补全（AI 提取 + 兜底）。
+  - 流式 `data: [DONE]` 空响应重试，避免正文缺失。
+- 交付：`README.md`、`DEVREADME.md` 同步更新。

@@ -5,6 +5,17 @@ import { assembleFullPrompt, assemblePhonePrompt } from "./aiPrompt";
 import { extractThinkingBlocks, mergeThinkingSegments } from "./aiThinking";
 import { parseAIResponseText } from "./aiJson";
 
+const isDoneMarkerOnlyResponse = (rawText: string) => {
+    const normalized = (rawText || '').trim();
+    if (!normalized) return false;
+    const lines = normalized
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(Boolean);
+    if (lines.length === 0) return false;
+    return lines.every(line => /^(data:\s*)?\[done\]$/i.test(line));
+};
+
 export const generateMemorySummary = async (
     logsToSummarize: LogEntry[],
     type: 'S2M' | 'M2L',
@@ -51,16 +62,29 @@ export const generateDungeonMasterResponse = async (
 
     let rawText = "";
     try {
+        const storyConfig = resolveServiceConfig(settings, 'story');
         const streamCallback = settings.enableStreaming ? onStream : undefined;
         rawText = await dispatchAIRequest(
-            resolveServiceConfig(settings, 'story'),
+            storyConfig,
             systemPrompt,
             userContent,
             streamCallback,
             { responseFormat: 'json', signal }
         );
 
-        if (!rawText || !rawText.trim()) throw new Error("AI returned empty response.");
+        // Some OpenAI-compatible gateways may occasionally return only "data: [DONE]".
+        // Retry once without stream callback to fetch full JSON payload.
+        if (isDoneMarkerOnlyResponse(rawText)) {
+            rawText = await dispatchAIRequest(
+                storyConfig,
+                systemPrompt,
+                userContent,
+                undefined,
+                { responseFormat: 'json', signal }
+            );
+        }
+
+        if (!rawText || !rawText.trim() || isDoneMarkerOnlyResponse(rawText)) throw new Error("AI returned empty response.");
 
         const extractedThinking = extractThinkingBlocks(rawText).thinking;
         const parsedResult = parseAIResponseText(rawText);
