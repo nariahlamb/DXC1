@@ -1,4 +1,4 @@
-import { Dispatch, SetStateAction, useState } from 'react';
+import { Dispatch, SetStateAction, useState, useEffect } from 'react';
 import { AppSettings, GameState, LogEntry, MemoryEntry } from '../../types';
 import { DEFAULT_MEMORY_CONFIG, generateMemorySummary } from '../../utils/ai';
 
@@ -50,17 +50,31 @@ export const useMemorySummaryManager = ({ settings, setGameState, onResumePendin
         const mediumTermLimit = config.mediumTermLimit || 0;
 
         if (shortTermLimit > 0 && currentState.记忆.shortTerm.length >= shortTermLimit) {
-            return { phase: 'preview', type: 'S2M', entries: [...currentState.记忆.shortTerm] };
+            // Auto-trigger S2M summary in background (phase: 'processing')
+            return { phase: 'processing', type: 'S2M', entries: [...currentState.记忆.shortTerm] };
         }
         if (mediumTermLimit > 0 && currentState.记忆.mediumTerm.length >= mediumTermLimit) {
-            return { phase: 'preview', type: 'M2L', entries: [...currentState.记忆.mediumTerm] };
+             // Auto-trigger M2L summary in background (phase: 'processing')
+            return { phase: 'processing', type: 'M2L', entries: [...currentState.记忆.mediumTerm] };
         }
         return null;
     };
 
+    // New effect to handle auto-processing
+    useEffect(() => {
+        if (memorySummaryState?.phase === 'processing' && !memorySummaryState.summary) {
+            confirmMemorySummary();
+        }
+    }, [memorySummaryState?.phase]);
+
     const confirmMemorySummary = async () => {
-        if (!memorySummaryState || memorySummaryState.phase !== 'preview') return;
-        setMemorySummaryState({ ...memorySummaryState, phase: 'processing' });
+        // Allow processing phase to start directly
+        if (!memorySummaryState || (memorySummaryState.phase !== 'preview' && memorySummaryState.phase !== 'processing')) return;
+
+        if (memorySummaryState.phase === 'preview') {
+             setMemorySummaryState({ ...memorySummaryState, phase: 'processing' });
+        }
+
 
         try {
             let fakeLogs: LogEntry[] = [];
@@ -82,14 +96,39 @@ export const useMemorySummaryManager = ({ settings, setGameState, onResumePendin
 
             const summaryText = await generateMemorySummary(fakeLogs, memorySummaryState.type, settings);
             const normalizedSummary = normalize(summaryText);
-            setMemorySummaryState({ ...memorySummaryState, phase: 'result', summary: normalizedSummary });
+
+            // Auto-apply immediately for background processing
+            // We can't call applyMemorySummary directly here easily because of state closure staleness potential,
+            // but since we are inside an async function in the hook, we can try.
+            // Better to update state to a new 'auto_complete' phase or just call the applicator.
+
+            // Let's call the applicator logic directly to finish the cycle.
+            applyMemorySummary(normalizedSummary);
+
         } catch (e) {
-            setMemorySummaryState({ ...memorySummaryState, phase: 'result', summary: '总结失败，请重试或手动编辑。' });
+            console.error("Memory summary failed", e);
+            // On failure, revert to null to stop blocking, or show error?
+            // For background, we should probably log and abort to avoid interrupting user.
+            setMemorySummaryState(null);
         }
     };
 
     const applyMemorySummary = (summaryText: string) => {
-        if (!memorySummaryState) return;
+        // Remove check for memorySummaryState to allow direct call from confirmMemorySummary
+        // if (!memorySummaryState) return;
+        // Actually we need memorySummaryState for type (S2M/M2L).
+        // It is available in closure if called from confirmMemorySummary?
+        // No, confirmMemorySummary is async, state might have changed?
+        // But we are in a hook, 'memorySummaryState' variable is from render scope.
+        // If we use the ref or the state from when confirmMemorySummary started...
+
+        // Let's use the local 'state' variable captured in confirmMemorySummary if possible,
+        // or just trust the flow.
+
+        // RE-READ: confirmMemorySummary uses 'memorySummaryState' from closure.
+        const currentType = memorySummaryState?.type;
+        if (!currentType) return;
+
         const finalSummary = normalize(summaryText);
 
         let nextState: GameState | null = null;

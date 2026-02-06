@@ -61,7 +61,7 @@ export const MobileTopNav: React.FC<MobileTopNavProps> = ({ time, location, loca
         : 'hover:text-white/80';
 
     return (
-        <div className="h-[calc(3rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] panel-metal bg-noise shadow-[0_2px_8px_rgba(0,0,0,0.3)] flex items-center justify-between px-4 shrink-0 z-50 overflow-hidden relative border-b border-white/5">
+        <div className="h-[calc(3rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] panel-metal bg-noise shadow-[0_2px_8px_rgba(0,0,0,0.3)] flex items-center justify-between px-safe-4 shrink-0 z-50 overflow-hidden relative border-b border-white/5">
             {/* Top gold line */}
             <div className="absolute top-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent via-guild-gold to-transparent opacity-40" />
 

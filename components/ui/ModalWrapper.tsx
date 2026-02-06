@@ -4,8 +4,18 @@ import { X } from 'lucide-react';
 import clsx from 'clsx';
 import { gsap } from 'gsap';
 
+// Unified modal sizing system - shared with BaseModal
 export type ModalSize = 's' | 'm' | 'l' | 'xl' | 'full';
 export type ModalTheme = 'default' | 'guild' | 'social' | 'monitor' | 'contract';
+
+// Unified size map: consistent widths and dvh heights across all modals
+export const modalSizeClasses: Record<ModalSize, string> = {
+    s: 'w-full max-w-[95vw] sm:w-[420px] h-[85dvh] sm:h-[750px] max-h-[90dvh]',
+    m: 'w-[95vw] sm:w-[800px] h-[80dvh] sm:h-[700px] max-h-[85dvh]',
+    l: 'w-[95vw] sm:w-[90vw] h-[85dvh] max-h-[90dvh]',
+    xl: 'w-[95vw] h-[90dvh] max-w-[1600px]',
+    full: 'w-full h-dvh rounded-none max-w-none',
+};
 
 interface ModalWrapperProps {
     isOpen: boolean;
@@ -42,10 +52,20 @@ export const ModalWrapper: React.FC<ModalWrapperProps> = ({
 
     useEffect(() => {
         if (isOpen) {
+            // Lock body scroll
+            const originalOverflow = document.body.style.overflow;
+            const originalPaddingRight = document.body.style.paddingRight;
+            const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
+
+            document.body.style.overflow = 'hidden';
+            if (scrollbarWidth > 0) {
+                document.body.style.paddingRight = `${scrollbarWidth}px`;
+            }
+
             // Enter animation
             if (backdropRef.current) {
-                gsap.fromTo(backdropRef.current, 
-                    { opacity: 0 }, 
+                gsap.fromTo(backdropRef.current,
+                    { opacity: 0 },
                     { opacity: 1, duration: 0.3, ease: 'power2.out' }
                 );
             }
@@ -55,6 +75,12 @@ export const ModalWrapper: React.FC<ModalWrapperProps> = ({
                     { scale: 1, opacity: 1, y: 0, duration: 0.4, ease: 'back.out(1.2)' }
                 );
             }
+
+            return () => {
+                // Restore body scroll
+                document.body.style.overflow = originalOverflow;
+                document.body.style.paddingRight = originalPaddingRight;
+            };
         }
     }, [isOpen]);
 
@@ -101,14 +127,8 @@ export const ModalWrapper: React.FC<ModalWrapperProps> = ({
 
     const currentTheme = themeStyles[theme];
 
-    // Size Configurations
-    const sizeClasses = {
-        s: 'w-[420px] h-[750px] max-h-[90vh]',
-        m: 'w-[800px] min-h-[500px] max-h-[85vh]',
-        l: 'w-[90vw] h-[85vh]',
-        xl: 'w-[95vw] h-[90vh] max-w-[1600px]', // Added XL size
-        full: 'w-full h-full'
-    };
+    // Get size classes from the unified size map
+    const sizeClass = modalSizeClasses[size as ModalSize] || modalSizeClasses.m;
 
     return (
         <div
@@ -132,7 +152,7 @@ export const ModalWrapper: React.FC<ModalWrapperProps> = ({
                     'rounded-2xl', // Softer corners
                     currentTheme.border,
                     currentTheme.glow,
-                    sizeClasses[size as keyof typeof sizeClasses] || sizeClasses.m,
+                    sizeClass,
                     className
                 )}
             >

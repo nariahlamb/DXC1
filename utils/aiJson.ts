@@ -124,8 +124,43 @@ export const parseAIResponseText = (
 export const extractServiceCommands = (rawText: string): { tavern_commands: any[]; rawResponse: string; repairNote?: string } => {
     const parsed = parseAIResponseText(rawText);
     const response = parsed.response as any;
+
+    if (response && Array.isArray(response.tavern_commands)) {
+        return {
+            tavern_commands: response.tavern_commands,
+            rawResponse: rawText,
+            ...(parsed.repairNote ? { repairNote: parsed.repairNote } : {})
+        };
+    }
+
+    // Fallback: Regex search for tavern_commands array if main parse failed
+    // This helps when AI outputs multiple JSON blocks (e.g. Thinking + Result)
+    try {
+        const match = rawText.match(/"tavern_commands"\s*:\s*(\[[^\]]*\])/);
+        if (match) {
+            // Need to handle potential nested brackets in command content (though rare for simple commands)
+            // Ideally we'd use a bracket balancer, but for now try the simple regex match
+            // or extract the substring and try to parse it.
+            const candidates = rawText.split('"tavern_commands"');
+            if (candidates.length > 1) {
+                const potentialJson = '{ "tavern_commands"' + candidates[1];
+                const balanced = balanceJsonBraces(potentialJson);
+                const fallbackParsed = JSON.parse(balanced.text);
+                if (Array.isArray(fallbackParsed.tavern_commands)) {
+                    return {
+                        tavern_commands: fallbackParsed.tavern_commands,
+                        rawResponse: rawText,
+                        repairNote: "Regex/Fallback Reconstruction"
+                    };
+                }
+            }
+        }
+    } catch (e) {
+        // Fallback failed, return empty
+    }
+
     return {
-        tavern_commands: Array.isArray(response?.tavern_commands) ? response.tavern_commands : [],
+        tavern_commands: [],
         rawResponse: rawText,
         ...(parsed.repairNote ? { repairNote: parsed.repairNote } : {})
     };

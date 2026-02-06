@@ -51,10 +51,13 @@ export const buildServiceContext = (serviceKey: string, gameState: GameState) =>
         };
     }
     if (serviceKey === 'npcBrain') {
+        const fullTracking = gameState.世界?.NPC后台跟踪 || [];
+        // Limit to last 20 entries to prevent context bloat
+        const recentTracking = fullTracking.slice(-20);
         return {
             ...base,
             社交: socialBrief,
-            NPC后台跟踪: gameState.世界?.NPC后台跟踪 || [],
+            NPC后台跟踪: recentTracking,
             任务: gameState.任务 || [],
             剧情: gameState.剧情 || {}
         };
@@ -92,12 +95,17 @@ export const buildServicePrompt = (serviceKey: string, input: string, gameState:
     const roleRule = SERVICE_ROLE_RULES[serviceKey] || '职责：通用后台任务。';
     const context = buildServiceContext(serviceKey, gameState);
     const promptModules = settings.promptModules || [];
-    const worldModules = promptModules
-        .filter(m => m.group === '世界观设定' && m.isActive)
-        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-        .map(m => m.content)
-        .join('\n\n');
-    const worldview = worldModules ? `[世界观设定]\n${worldModules}` : '';
+    // Only include essential world modules for services, or even better, NONE if they don't need it.
+    // Services mostly need context (where am I, who is here) rather than lore (history of Orario).
+    // Let's include only 'System' (Data Struct) and maybe 'World Foundation' if strictly needed.
+    // Actually, simply removing the massive join is safer.
+    // If specific services need specific lore, we should inject only that.
+
+    // For now, let's limit to just the system/data structure if available, or empty.
+    // The SERVICE_BASE_PROMPT already defines the output format.
+    // We'll keep it empty to save context, relying on 'context' object.
+    const worldview = '';
+
     return [
         SERVICE_BASE_PROMPT,
         `服务标识: ${serviceKey}`,

@@ -133,8 +133,8 @@ const generateLegacyId = () => Date.now().toString(36) + Math.random().toString(
 
 const createStorageSnapshot = (state: GameState): GameState => {
     // Deep clone to ensure all nested objects like Map, Memory, Loot are preserved
-    const copy = JSON.parse(JSON.stringify(state));
-    
+    const copy = structuredClone(state);
+
     // Clean logs to save space
     if (copy.日志) {
         copy.日志 = copy.日志.map((l: any) => {
@@ -142,7 +142,7 @@ const createStorageSnapshot = (state: GameState): GameState => {
             return cleanLog as LogEntry;
         });
     }
-    
+
     // Ensure all critical subsections exist
     if (!copy.地图) copy.地图 = state.地图; // Fallback if deep clone missed something weird (unlikely with JSON.parse)
     if (!copy.战利品) copy.战利品 = [];
@@ -244,6 +244,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     const [draftInput, setDraftInput] = useState<string>('');
     const [snapshotState, setSnapshotState] = useState<GameState | null>(null);
     const [phoneNotifications, setPhoneNotifications] = useState<{ id: string; title: string; message: string }[]>([]);
+    const [error, setError] = useState<string | null>(null);
     const microserviceQueueRef = useRef(createMicroserviceQueue());
     const silentUpdateInFlight = useRef(false);
     const lastWorldUpdateRef = useRef<string | null>(null);
@@ -425,7 +426,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     };
 
     const processTavernCommands = (state: GameState, commands: TavernCommand[]): { newState: GameState, logs: LogEntry[] } => {
-        let nextState = JSON.parse(JSON.stringify(state));
+        let nextState = structuredClone(state);
         const systemLogs: LogEntry[] = [];
         if (Array.isArray(commands)) {
             commands.forEach(cmd => {
@@ -674,8 +675,23 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     pushDebugToast('MS', `${serviceKey} empty`);
                     return;
                 }
-                setGameState(prev => processTavernCommands(prev, result.tavern_commands).newState);
-                pushDebugToast('MS', `${serviceKey} applied=${result.tavern_commands.length}`);
+
+                // Security: Filter commands based on service role to prevent state clobbering
+                const validCommands = result.tavern_commands.filter((cmd: any) => {
+                    const k = String(cmd?.key || '');
+                    if (serviceKey === 'npcSync' && (k.includes('好感度') || k.includes('记忆') || k.includes('关系'))) return false;
+                    if (serviceKey === 'social' && (k.includes('世界') || k.includes('战斗') || k.includes('背包'))) return false;
+                    if (serviceKey === 'world' && (k.includes('好感度') || k.includes('角色') || k.includes('背包'))) return false;
+                    return true;
+                });
+
+                if (validCommands.length === 0) {
+                     pushDebugToast('MS', `${serviceKey} filtered (0 valid)`);
+                     return;
+                }
+
+                setGameState(prev => processTavernCommands(prev, validCommands).newState);
+                pushDebugToast('MS', `${serviceKey} applied=${validCommands.length}`);
             } catch (e) {
                 const message = e instanceof Error ? e.message : 'unknown error';
                 setDebugLast('__DXC_MS_LAST', {
@@ -1149,7 +1165,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             }
         }
 
-        if (!stateOverride) setSnapshotState(JSON.parse(JSON.stringify(gameState)));
+        if (!stateOverride) setSnapshotState(structuredClone(gameState));
         const turnIndex = (baseState.回合数 || 1);
         
         if (abortControllerRef.current) {
@@ -1184,17 +1200,30 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         
         try {
 
-            const onStreamChunk = (chunk: string) => {
-                const { thinking } = extractThinkingBlocks(chunk);
-                setLastAIResponse(chunk);
-                if (thinking) setLastAIThinking(thinking);
-            };
+            const onStreamChunk = (() => {
+                if (!settings.enableStreaming) return undefined;
+                let lastEmitted = '';
+                let lastTime = 0;
+                const intervalMs = 80;
+                const minChars = 128;
+                return (chunk: string) => {
+                    const now = Date.now();
+                    const delta = chunk.length - lastEmitted.length;
+                    const shouldEmit = (now - lastTime) >= intervalMs || delta >= minChars;
+                    if (!shouldEmit) return;
+                    lastEmitted = chunk;
+                    lastTime = now;
+                    const { thinking } = extractThinkingBlocks(chunk);
+                    setLastAIResponse(chunk);
+                    if (thinking) setLastAIThinking(thinking);
+                };
+            })();
 
             const aiResponse = await generateDungeonMasterResponse(
-                input, 
-                stateWithUserLog, 
-                settings, 
-                "", 
+                input,
+                stateWithUserLog,
+                settings,
+                "",
                 commandsOverride || [],
                 abortController.signal,
                 onStreamChunk
@@ -1203,9 +1232,24 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             let nextStateForPhoneSync: GameState | null = null;
             setLastAIThinking(aiResponse.thinking || '');
             const rawCommandsForService = Array.isArray(aiResponse.tavern_commands) ? aiResponse.tavern_commands : [];
-            const filteredCommandsForService = aiResponse.phone_sync_plan
+
+            let filteredCommandsForService = aiResponse.phone_sync_plan
                 ? rawCommandsForService.filter(cmd => !(typeof cmd?.key === 'string' && cmd.key.startsWith('gameState.手机')))
                 : rawCommandsForService;
+
+            // A-011 FIX: In Microservice Mode, strip Main AI's World/Social commands to prevent clobbering/double-work.
+            // Main AI handles Narrative (Logs), Inventory, Player Stats.
+            // Microservices handle World, Social, NPC Tracking.
+            if (isMicroserviceMode()) {
+                filteredCommandsForService = filteredCommandsForService.filter(cmd => {
+                    const k = String(cmd?.key || '');
+                    if (k.startsWith('gameState.世界')) return false;
+                    if (k.startsWith('gameState.社交')) return false;
+                    if (k.includes('NPC后台跟踪')) return false;
+                    return true;
+                });
+            }
+
             const responseLogsForService = Array.isArray(aiResponse.logs) ? aiResponse.logs : [];
             const narrativeForService = aiResponse.narrative || '';
             const logsForService = responseLogsForService.length > 0
@@ -2184,6 +2228,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         handleAIInteraction, stopInteraction, handlePlayerAction, handlePlayerInput, handleSendMessage, handleCreateMoment, handleCreatePublicPost, handleReplyForumPost, handleLikeForumPost, handleCreateThread, handleMarkThreadRead, handleSilentWorldUpdate, handleWaitForPhoneReply, saveSettings, manualSave, loadGame, updateConfidant, updateMemory,
         handleReroll, handleEditLog, handleDeleteLog, handleEditUserLog, handleUpdateLogText, handleUserRewrite, handleDeleteTask,
         handleEditPhoneMessage, handleDeletePhoneMessage,
-        phoneNotifications
+        phoneNotifications,
+        error, setError
     };
 };

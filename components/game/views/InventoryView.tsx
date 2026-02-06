@@ -73,9 +73,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                      <div className="flex items-center gap-3">
                         <div className="relative flex-1">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-content-muted" size={14} />
-                            <input 
-                                type="text" 
-                                placeholder="Search inventory..." 
+                            <input
+                                type="text"
+                                placeholder="搜索物品..."
                                 value={searchTerm}
                                 onChange={e => setSearchTerm(e.target.value)}
                                 className="w-full bg-surface-base/50 border border-white/10 rounded-lg pl-9 pr-3 py-2 text-xs text-content-primary focus:border-accent-blue/50 outline-none transition-all placeholder:text-content-muted/50"
@@ -123,7 +123,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                      ) : (
                          <div className="absolute inset-0 flex flex-col items-center justify-center text-content-muted opacity-40">
                             <Package size={64} strokeWidth={1} className="mb-4" />
-                            <span className="text-xs font-bold uppercase tracking-[0.2em]">Inventory Empty</span>
+                            <span className="text-xs font-bold uppercase tracking-[0.2em]">背包为空</span>
                          </div>
                      )}
                  </div>
@@ -133,11 +133,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                      <div className="flex gap-6">
                         <span className="flex items-center gap-2">
                             <span className="w-1.5 h-1.5 rounded-full bg-accent-gold" />
-                            <span>VALIS: 0</span>
+                            <span>法利: 0</span>
                         </span>
                         <span className="flex items-center gap-2">
                             <span className={clsx("w-1.5 h-1.5 rounded-full", items.length > 90 ? "bg-accent-red" : "bg-accent-green")} />
-                            <span>CAPACITY: {items.length} / 100</span>
+                            <span>容量: {items.length} / 100</span>
                         </span>
                      </div>
                  </div>
@@ -181,16 +181,16 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                                  <div className="flex items-center gap-2 text-xs font-bold text-content-muted uppercase tracking-wider">
                                      <span>{getTypeLabel(selectedItem.类型)}</span>
                                      <span className="opacity-30">•</span>
-                                     <span>Tier {getQualityRank(selectedItem.品质)}</span>
+                                     <span>{getQualityLabel(selectedItem.品质)}</span>
                                  </div>
                              </div>
 
                              {/* Stats Block */}
                              {(selectedItem.攻击力 || selectedItem.防御力 || selectedItem.恢复量) && (
                                  <div className="grid grid-cols-2 gap-3">
-                                    {selectedItem.攻击力 && <StatBox label="ATK" value={`+${selectedItem.攻击力}`} type="atk" />}
-                                    {selectedItem.防御力 && <StatBox label="DEF" value={`+${selectedItem.防御力}`} type="def" />}
-                                    {selectedItem.恢复量 && <StatBox label="HEAL" value={`${selectedItem.恢复量}`} type="heal" />}
+                                    {selectedItem.攻击力 && <StatBox label="攻击" value={`+${selectedItem.攻击力}`} type="atk" />}
+                                    {selectedItem.防御力 && <StatBox label="防御" value={`+${selectedItem.防御力}`} type="def" />}
+                                    {selectedItem.恢复量 && <StatBox label="恢复" value={`${selectedItem.恢复量}`} type="heal" />}
                                  </div>
                              )}
 
@@ -205,7 +205,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                              {selectedItem.魔剑 && (
                                  <div className="p-4 rounded-lg bg-purple-900/10 border border-purple-500/20 space-y-2">
                                      <div className="flex items-center gap-2 text-xs font-bold text-purple-400 uppercase tracking-wider">
-                                         <Sparkles size={12} /> Enchantment
+                                         <Sparkles size={12} /> 附魔
                                      </div>
                                      <div className="font-bold text-sm text-purple-200">{selectedItem.魔剑.魔法名称}</div>
                                      <div className="text-xs text-purple-300/70 leading-relaxed">{selectedItem.魔剑.备注}</div>
@@ -217,16 +217,16 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                                  {(isWeaponItem(selectedItem) || isArmorItem(selectedItem)) ? (
                                      selectedItem.已装备 ? (
                                         <BaseButton variant="danger" className="w-full" onClick={() => onUnequipItem(getDefaultEquipSlot(selectedItem), selectedItem.名称, selectedItem.id)}>
-                                            UNEQUIP
+                                            卸下
                                         </BaseButton>
                                      ) : (
                                         <BaseButton variant="solid" className="w-full" onClick={() => onEquipItem(selectedItem)}>
-                                            EQUIP
+                                            装备
                                         </BaseButton>
                                      )
                                  ) : getItemCategory(selectedItem) === 'CONSUMABLE' ? (
                                      <BaseButton variant="glass" className="w-full" onClick={() => onUseItem(selectedItem)}>
-                                         USE ITEM
+                                         使用
                                      </BaseButton>
                                  ) : null}
                              </div>
@@ -235,7 +235,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                  ) : (
                      <div className="flex-1 flex flex-col items-center justify-center text-content-muted opacity-30 p-10 text-center space-y-4">
                          <Filter size={48} strokeWidth={1} />
-                         <p className="text-xs font-bold uppercase tracking-widest">Select an item to view details</p>
+                         <p className="text-xs font-bold uppercase tracking-widest">选择物品查看详情</p>
                      </div>
                  )}
             </div>

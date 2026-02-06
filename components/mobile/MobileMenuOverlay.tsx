@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
 import { X, ClipboardList, Zap, Settings, Globe, Shield, BookOpen, Scroll, Flag, Gem, Brain, Radar, Swords, Archive, HardDrive, StickyNote, Database, Smartphone, ChevronRight, LayoutGrid, User, Briefcase, Navigation, Map as MapIcon } from 'lucide-react';
 
 interface MobileMenuOverlayProps {
@@ -30,10 +30,61 @@ interface MobileMenuOverlayProps {
     };
 }
 
+// Swipe configuration
+const SWIPE_THRESHOLD = 100; // px - minimum distance to trigger dismiss
+const SWIPE_VELOCITY_THRESHOLD = 0.5; // px/ms - velocity to trigger dismiss
+const SWIPE_SENSITIVITY = 1; // multiplier for swipe distance
+
 export const MobileMenuOverlay: React.FC<MobileMenuOverlayProps> = ({ isOpen, onClose, actions, hasPhone = true }) => {
     if (!isOpen) return null;
 
     const [expandedSection, setExpandedSection] = useState<string | null>('ADVENTURE');
+    const [swipeOffset, setSwipeOffset] = useState(0);
+    const [isDragging, setIsDragging] = useState(false);
+
+    const touchStartY = useRef(0);
+    const touchStartTime = useRef(0);
+    const menuRef = useRef<HTMLDivElement>(null);
+
+    const handleTouchStart = useCallback((e: React.TouchEvent) => {
+        touchStartY.current = e.touches[0].clientY;
+        touchStartTime.current = Date.now();
+        setIsDragging(true);
+    }, []);
+
+    const handleTouchMove = useCallback((e: React.TouchEvent) => {
+        if (!isDragging) return;
+
+        const currentY = e.touches[0].clientY;
+        const deltaY = currentY - touchStartY.current;
+
+        // Only allow swiping down (positive deltaY)
+        if (deltaY > 0) {
+            // Apply sensitivity multiplier and clamp to prevent excessive movement
+            const offset = Math.min(deltaY * SWIPE_SENSITIVITY, window.innerHeight * 0.5);
+            setSwipeOffset(offset);
+        }
+    }, [isDragging]);
+
+    const handleTouchEnd = useCallback(() => {
+        if (!isDragging) return;
+
+        setIsDragging(false);
+        const swipeDuration = Date.now() - touchStartTime.current;
+        const velocity = swipeOffset / swipeDuration;
+
+        // Dismiss if swiped past threshold OR if velocity is high enough
+        const shouldDismiss = swipeOffset > SWIPE_THRESHOLD || velocity > SWIPE_VELOCITY_THRESHOLD;
+
+        if (shouldDismiss) {
+            // Animate out before closing
+            setSwipeOffset(window.innerHeight);
+            setTimeout(onClose, 200);
+        } else {
+            // Spring back to original position
+            setSwipeOffset(0);
+        }
+    }, [isDragging, swipeOffset, onClose]);
 
     const toggleSection = (section: string) => {
         setExpandedSection(prev => prev === section ? null : section);
@@ -82,7 +133,7 @@ export const MobileMenuOverlay: React.FC<MobileMenuOverlayProps> = ({ isOpen, on
                     </span>
                     <ChevronRight size={16} className={`transition-transform duration-300 ${isExpanded ? 'rotate-90 text-guild-gold' : 'text-slate-600'}`} />
                 </button>
-                <div className={`overflow-hidden transition-all duration-300 ease-in-out ${isExpanded ? 'max-h-[500px] opacity-100' : 'max-h-0 opacity-0'}`}>
+                <div className={`overflow-hidden transition-all duration-300 ease-in-out ${isExpanded ? 'max-h-[50dvh] opacity-100' : 'max-h-0 opacity-0'}`}>
                     <div className="pb-2">
                          {children}
                     </div>
@@ -97,7 +148,23 @@ export const MobileMenuOverlay: React.FC<MobileMenuOverlayProps> = ({ isOpen, on
             <div className="absolute inset-0 bg-black/80 backdrop-blur-sm transition-opacity" onClick={onClose} />
 
             {/* Menu Sheet */}
-            <div className="relative bg-[#0a0c10] w-full h-[80vh] md:h-auto md:max-h-[85vh] md:rounded-t-3xl border-t border-white/10 shadow-2xl overflow-hidden flex flex-col animate-in slide-in-from-bottom-24 duration-300 ease-out">
+            <div
+                ref={menuRef}
+                onClick={(e) => e.stopPropagation()} // Prevent click-through
+                onTouchStart={handleTouchStart}
+                onTouchMove={handleTouchMove}
+                onTouchEnd={handleTouchEnd}
+                style={{
+                    transform: `translateY(${swipeOffset}px)`,
+                    transition: isDragging ? 'none' : 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+                    touchAction: 'pan-y',
+                }}
+                className="relative bg-[#0a0c10] w-full h-[80vh] md:h-auto md:max-h-[85vh] md:rounded-t-3xl border-t border-white/10 shadow-2xl overflow-hidden flex flex-col animate-in slide-in-from-bottom-24 duration-300 ease-out"
+            >
+                {/* Drag Handle Indicator */}
+                <div className="w-full flex justify-center pt-3 pb-1 pointer-events-none">
+                    <div className="w-10 h-1 rounded-full bg-white/20" />
+                </div>
 
                 {/* Header */}
                 <div className="flex justify-between items-center px-6 py-4 border-b border-white/5 bg-[#0e1217] shrink-0">

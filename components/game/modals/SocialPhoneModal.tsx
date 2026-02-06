@@ -1063,15 +1063,17 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
                 type="text"
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-                placeholder={editingMessageId ? '编辑内容...' : `发送给 ${activeThread.标题}...`}
-                className="flex-1 bg-black/50 border border-zinc-700 px-3 py-2 text-xs text-zinc-200 outline-none focus:border-blue-500 rounded-sm placeholder:text-zinc-600"
+                onKeyDown={(e) => e.key === 'Enter' && !isActiveThreadProcessing && handleSend()}
+                placeholder={isActiveThreadProcessing ? 'AI处理中...' : (editingMessageId ? '编辑内容...' : `发送给 ${activeThread.标题}...`)}
+                disabled={isActiveThreadProcessing}
+                className={`flex-1 bg-black/50 border px-3 py-2 text-xs outline-none rounded-sm placeholder:text-zinc-600 transition-colors ${isActiveThreadProcessing ? 'border-zinc-800 text-zinc-500 cursor-not-allowed' : 'border-zinc-700 text-zinc-200 focus:border-blue-500'}`}
               />
               <button
                 onClick={handleSend}
-                className="bg-blue-600 text-white px-3 py-2 font-bold uppercase hover:bg-blue-500 transition-colors rounded-sm"
+                disabled={isActiveThreadProcessing || !inputText.trim()}
+                className={`px-3 py-2 font-bold uppercase transition-colors rounded-sm ${isActiveThreadProcessing ? 'bg-zinc-700 text-zinc-500 cursor-not-allowed' : 'bg-blue-600 text-white hover:bg-blue-500'}`}
               >
-                {editingMessageId ? '保存' : <Send size={16} />}
+                {isActiveThreadProcessing ? <Loader2 size={16} className="animate-spin" /> : (editingMessageId ? '保存' : <Send size={16} />)}
               </button>
             </div>
           </div>

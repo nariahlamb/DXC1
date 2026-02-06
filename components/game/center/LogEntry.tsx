@@ -121,12 +121,12 @@ const NpcNode = ({ content, children, senderName, confidants, textSizeClass, ren
     );
 };
 
-export const LogEntryItem: React.FC<LogEntryProps> = ({ 
-    log, 
-    isLatest, 
-    playerStats, 
-    confidants, 
-    onEditClick, 
+export const LogEntryItem = React.memo<LogEntryProps>(({
+    log,
+    isLatest,
+    playerStats,
+    confidants,
+    onEditClick,
     onDelete,
     onEditUserLog,
     aiActionAnchor = false,
@@ -305,4 +305,6 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
             </NpcNode>
         </>
     );
-};
+});
+
+LogEntryItem.displayName = 'LogEntryItem';

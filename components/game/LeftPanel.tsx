@@ -21,9 +21,9 @@ const CollapsibleSection = ({ title, children, defaultOpen = true, icon }: { tit
         }}>
             <button
                 onClick={() => setIsOpen(!isOpen)}
-                className="w-full flex items-center justify-between p-3 hover:bg-white/5 transition-all"
+                className="w-full flex items-center justify-between p-3 md:p-3 hover:bg-white/5 transition-all"
             >
-                <div className="flex items-center gap-2 text-[11px] font-display font-bold text-bronze-300 tracking-widest">
+                <div className="flex items-center gap-2 text-xs md:text-[11px] font-display font-bold text-bronze-300 tracking-widest">
                     {icon}
                     {title}
                 </div>
@@ -47,17 +47,17 @@ const BodyPartRow = ({ label, data }: { label: string, data: BodyPartStats }) =>
     else colorClass = 'bg-green-500';
 
     return (
-        <div className="flex items-center gap-2 text-[10px] font-bold text-zinc-400">
+        <div className="flex items-center gap-2 text-xs md:text-[10px] font-bold text-zinc-400 leading-relaxed">
             <span className="w-10 text-right shrink-0">{label}</span>
-            <div className="flex-1 h-2 bg-black/40 border border-white/5 relative overflow-hidden rounded-sm">
+            <div className="flex-1 h-3 md:h-2 bg-black/40 border border-white/5 relative overflow-hidden rounded-sm">
                 <div
                     className={`h-full ${colorClass} transition-all duration-500`}
                     style={{ width: `${percent}%` }}
                 />
             </div>
             <div className="w-14 text-right font-mono leading-tight">
-                <div className="text-[9px] text-zinc-200">{Math.max(0, 当前)}/{Math.max(0, 最大)}</div>
-                <div className="text-[9px] text-zinc-500">{Math.round(percent)}%</div>
+                <div className="text-[10px] md:text-[9px] text-zinc-200">{Math.max(0, 当前)}/{Math.max(0, 最大)}</div>
+        <div className="text-[10px] md:text-[9px] text-zinc-400">{Math.round(percent)}%</div>
             </div>
         </div>
     );
@@ -67,13 +67,13 @@ const SimpleEquipSlot = ({ label, slotKey, stats, icon }: { label: string, slotK
     const itemName = stats.装备 ? stats.装备[slotKey] : null;
 
     return (
-        <div className="flex items-center gap-3 p-2 border-b border-white/5 hover:bg-white/5 transition-colors">
-            <div className="text-zinc-500">{icon}</div>
+        <div className="flex items-center gap-3 p-3 md:p-2 border-b border-white/5 hover:bg-white/5 transition-colors">
+            <div className="text-zinc-400">{icon}</div>
             <div className="flex-1 min-w-0 overflow-hidden">
                 <div className="flex justify-between items-center">
-                    <span className="text-[9px] text-zinc-500 font-bold tracking-wider">{label}</span>
+                    <span className="text-xs md:text-[9px] text-zinc-400 font-bold tracking-wider">{label}</span>
                 </div>
-                <div className={`text-xs truncate ${itemName ? 'text-zinc-200' : 'text-zinc-600 italic'}`}>
+                <div className={`text-sm md:text-xs truncate ${itemName ? 'text-zinc-200' : 'text-zinc-600 italic'}`}>
                     {itemName || "未装备"}
                 </div>
             </div>
@@ -112,12 +112,12 @@ const StatusBadge = ({ entry, variant }: { entry: StatusEffect | string; variant
                 </div>
                 {status.效果 && (
                     <div className="text-[10px] text-zinc-200 mb-1">
-                        <span className="text-zinc-500">效果: </span>{status.效果}
+                        <span className="text-zinc-400">效果: </span>{status.效果}
                     </div>
                 )}
                 {status.结束时间 && (
                     <div className="text-[10px] text-zinc-200">
-                        <span className="text-zinc-500">结束: </span>{status.结束时间}
+                        <span className="text-zinc-400">结束: </span>{status.结束时间}
                     </div>
                 )}
             </div>
@@ -130,22 +130,23 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({ stats, className = '', isH
   const showPhysiology = isNormalPlus && !!stats.身体部位;
 
   return (
-    <div className={`w-full lg:w-[20%] lg:min-w-[280px] lg:max-w-[340px] h-full relative flex flex-col p-0 overflow-hidden bg-[#0a0c10] border-r border-white/5 ${className}`}>
-      {/* Background Decor - Tech Grid */}
-      <div className="absolute inset-0 opacity-5 pointer-events-none" 
-           style={{ backgroundImage: 'linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px)', backgroundSize: '100px 100px' }} />
+    <div className={`w-full lg:w-[22%] lg:min-w-[260px] lg:max-w-[320px] h-full relative flex flex-col p-0 overflow-hidden bg-[#0a0c10] border-r border-white/5 ${className}`}>
+      {/* Background Decor - Tech Grid */
+      /* Optimized for Hestia Blue theme consistency */}
+      <div className="absolute inset-0 opacity-5 pointer-events-none"
+           style={{ backgroundImage: 'linear-gradient(rgba(37, 99, 235, 0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(37, 99, 235, 0.05) 1px, transparent 1px)', backgroundSize: '100px 100px' }} />
 
 
       {/* --- Top Card: Avatar & Familia --- */}
-      <div className="relative p-5 pb-6 bg-[#0e1217] border-b border-white/5">
+      <div className="relative p-4 pb-5 bg-[#0e1217] border-b border-white/5">
          <div className="flex gap-4">
              {/* Portrait Frame - Tech Diamond */}
-              <div className="w-20 h-20 shrink-0 relative group z-10">
+              <div className="w-16 h-16 md:w-20 md:h-20 shrink-0 relative group z-10">
                   {/* Guild Rank Badge - Minimal */}
-                  <div className="absolute -top-2 -left-2 w-6 h-6 text-[10px] font-display font-bold text-slate-100 flex items-center justify-center z-30 bg-blue-600 tech-clip-l">
+                  <div className="absolute -top-2 -left-2 w-6 h-6 text-[10px] font-display font-bold text-slate-100 flex items-center justify-center z-30 bg-blue-600 tech-clip-l shadow-lg shadow-blue-900/50">
                       {stats.公会评级 || 'I'}
                   </div>
-                  
+
                   <div className="w-full h-full relative overflow-hidden tech-clip-r border-2 border-slate-700 group-hover:border-cyan-500 transition-colors">
                       <img
                         src={stats.头像 || "https://picsum.photos/200/200"}
@@ -153,7 +154,7 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({ stats, className = '', isH
                         className="w-full h-full object-cover grayscale-[30%] group-hover:grayscale-0 transition-all duration-500"
                       />
                   </div>
-                  
+
                   {/* Race Badge - Minimal */}
                   <div className="absolute -bottom-2 -right-2 text-slate-300 text-[9px] font-bold px-2 py-0.5 z-30 bg-slate-800 border border-slate-600">
                       {stats.种族}
@@ -163,22 +164,22 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({ stats, className = '', isH
              {/* Name & Title */}
              <div className="flex-1 min-w-0 flex flex-col justify-end">
                 <div className="flex items-center gap-2 mb-1">
-                    <span className="text-[9px] text-slate-500 uppercase tracking-widest">FAMILIA</span>
+                    <span className="text-[9px] text-slate-500 uppercase tracking-widest">眷族</span>
                     <span className="text-xs text-blue-400 font-bold truncate">{stats.所属眷族}</span>
                 </div>
-                <h2 className="text-xl font-display text-slate-100 tracking-wide truncate mt-0">
+                <h2 className="text-lg md:text-xl font-display text-slate-100 tracking-wide truncate mt-0">
                     {stats.姓名}
                 </h2>
-                <div className="text-xs font-mono text-slate-500 truncate">
-                    ID: {stats.称号 || 'UNKNOWN'}
+                <div className="text-[10px] md:text-xs font-mono text-slate-500 truncate">
+                    称号: {stats.称号 || 'UNKNOWN'}
                 </div>
              </div>
          </div>
 
          {/* Level Badge - Vertical on Right */}
-         <div className="absolute top-0 right-0 h-full w-8 flex flex-col items-center justify-center bg-slate-900/50 border-l border-white/5">
-             <div className="text-[9px] font-mono text-slate-500 rotate-90 mb-2">LV</div>
-             <div className="text-2xl font-display text-slate-300">{stats.等级}</div>
+         <div className="absolute top-0 right-0 h-full w-8 flex flex-col items-center justify-center bg-slate-900/50 border-l border-white/5 hover:bg-slate-900/80 transition-colors">
+             <div className="text-[9px] font-mono text-slate-500 rotate-90 mb-2">等级</div>
+             <div className="text-xl md:text-2xl font-display text-slate-300 group-hover:text-white transition-colors">{stats.等级}</div>
          </div>
       </div>
 
@@ -213,9 +214,9 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({ stats, className = '', isH
 
               {/* Fatigue Bar */}
               <div className="relative pt-1">
-                  <div className="flex justify-between text-[9px] font-bold text-zinc-500 mb-0.5 tracking-wider">
+                  <div className="flex justify-between text-[9px] font-bold text-zinc-400 mb-0.5 tracking-wider">
                       <span className="flex items-center gap-1"><AlertTriangle size={10} /> 疲劳度</span>
-                      <span className="font-mono text-zinc-400">{stats.疲劳度 || 0}%</span>
+                      <span className="font-mono text-zinc-300">{stats.疲劳度 || 0}%</span>
                   </div>
                   <div className="h-1 w-full bg-zinc-900 border border-zinc-800 rounded-full overflow-hidden">
                       <div
@@ -281,10 +282,10 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({ stats, className = '', isH
                 <div className="bg-slate-900/80 border border-slate-700/50 p-3 flex justify-between items-center rounded-sm relative overflow-hidden">
                     {/* Decor Line */}
                     <div className="absolute left-0 top-0 bottom-0 w-1 bg-amber-500/50" />
-                    
+
                     <div className="flex items-center gap-2 pl-2">
-                        <span className="text-[10px] text-amber-500/80 font-mono tracking-wider uppercase">Feats</span>
-                        <span className="text-xs text-slate-300 font-display font-bold">伟业点数</span>
+                        <span className="text-[10px] text-amber-500/80 font-mono tracking-wider uppercase">伟业</span>
+                        <span className="text-xs text-slate-300 font-display font-bold">EXP</span>
                     </div>
                     <div className="flex items-center gap-2">
                          <span className="text-amber-400 font-mono font-bold text-sm">{stats.伟业}</span>
@@ -301,14 +302,14 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({ stats, className = '', isH
 
                   <div className="flex justify-between items-center mb-1">
                       <div className="flex items-center gap-2">
-                            <span className="text-[10px] text-cyan-500/80 font-mono tracking-wider uppercase">Slots</span>
-                            <span className="text-xs text-slate-300 font-display font-bold">魔法栏位</span>
+                            <span className="text-[10px] text-cyan-500/80 font-mono tracking-wider uppercase">魔法</span>
+                            <span className="text-xs text-slate-300 font-display font-bold">SLOTS</span>
                       </div>
                       <div className="flex items-center gap-1">
                            {/* Visual Slots representation could go here, keeping text for now */}
                            <span className="text-cyan-400 font-mono font-bold">{stats.魔法栏位?.已使用 ?? 0}</span>
-                           <span className="text-slate-600">/</span>
-                           <span className="text-slate-500 font-mono">{stats.魔法栏位?.上限 ?? 0}</span>
+                           <span className="text-slate-500">/</span>
+                           <span className="text-slate-400 font-mono">{stats.魔法栏位?.上限 ?? 0}</span>
                       </div>
                   </div>
                   
@@ -324,7 +325,7 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({ stats, className = '', isH
 
                   {(stats.魔法栏位?.扩展来源 && stats.魔法栏位.扩展来源.length > 0) && (
                       <div className="text-[9px] text-slate-500 mt-2 font-mono truncate">
-                          SRC: <span className="text-slate-400">{stats.魔法栏位.扩展来源.join(', ')}</span>
+                          来源: <span className="text-slate-400">{stats.魔法栏位.扩展来源.join(', ')}</span>
                       </div>
                   )}
                </div>
@@ -340,7 +341,7 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({ stats, className = '', isH
                                   <span className="text-sm font-bold truncate">{da.名称 || "Unknown"}</span>
                                   <span className="font-mono text-amber-500 font-bold">{da.等级 || 'I'}</span>
                               </div>
-                              <div className="text-[10px] text-zinc-500 mt-1">
+                              <div className="text-[10px] text-zinc-400 mt-1">
                                   类型: {da.类型 || '未分类'}
                               </div>
                               {da.效果 && (
@@ -349,7 +350,7 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({ stats, className = '', isH
                                   </div>
                               )}
                               {da.解锁条件 && (
-                                  <div className="text-[9px] text-zinc-500 mt-1">
+                                  <div className="text-[9px] text-zinc-400 mt-1">
                                       解锁条件: {da.解锁条件}
                                   </div>
                               )}

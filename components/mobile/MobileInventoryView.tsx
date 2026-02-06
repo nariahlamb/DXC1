@@ -17,7 +17,7 @@ interface MobileInventoryViewProps {
 
 export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
     items,
-    equipment,
+    equipment: _equipment, // Intentionally unused - equipped status comes from items prop
     onEquipItem,
     onUnequipItem,
     onUseItem
@@ -25,31 +25,11 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
   const [activeTab, setActiveTab] = useState<string>('ALL');
   const [selectedItem, setSelectedItem] = useState<InventoryItem | null>(null);
 
-  // Merge equipped logic
+  // Use items directly from props - equipped status is already set by parent
+  // The equipment prop is kept for API compatibility but not used for derivation
   const allItems = useMemo(() => {
-      const safeItems = Array.isArray(items) ? items : [];
-      const safeEquipment = equipment || {};
-
-      const equippedList: InventoryItem[] = [];
-      Object.entries(safeEquipment).forEach(([slot, itemName]) => {
-          if (itemName) {
-              const existsInInventory = safeItems.some(i => i.名称 === itemName);
-              if (!existsInInventory) {
-                  equippedList.push({
-                      id: `equipped-${slot}`,
-                      名称: itemName as string,
-                      描述: '当前已装备',
-                      数量: 1,
-                      类型: slot === '主手' || slot === '副手' ? 'weapon' : 'armor',
-                      品质: 'Common',
-                      已装备: true,
-                      装备槽位: slot
-                  });
-              }
-          }
-      });
-      return [...safeItems, ...equippedList];
-  }, [items, equipment]);
+      return Array.isArray(items) ? items : [];
+  }, [items]);
 
   const TAB_LABELS: Record<string, string> = {
       'ALL': '全部',
@@ -88,16 +68,16 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
     <div className="w-full h-full relative flex flex-col bg-surface-base animate-in fade-in duration-300 overflow-hidden">
         
         {/* Top Category Filter (Horizontal Scroll) */}
-        <div className="h-12 bg-surface-glass backdrop-blur-md border-b border-white/5 flex items-center px-2 gap-2 overflow-x-auto no-scrollbar shrink-0 z-10">
+        <div className="h-14 bg-surface-glass backdrop-blur-md border-b border-white/5 flex items-center px-3 gap-3 overflow-x-auto no-scrollbar shrink-0 z-10 mask-fade-right">
             {categories.map(cat => (
                 <button
                     key={cat}
                     onClick={() => setActiveTab(cat)}
                     className={clsx(
-                        "px-4 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-wider whitespace-nowrap transition-all border",
+                        "px-5 py-2 rounded-full text-[11px] font-bold uppercase tracking-wider whitespace-nowrap transition-all border shadow-sm active:scale-95",
                         activeTab === cat
-                            ? "bg-accent-blue/20 text-accent-blue border-accent-blue/50"
-                            : "bg-surface-base text-content-muted border-white/5"
+                            ? "bg-accent-blue/20 text-accent-blue border-accent-blue/50 shadow-[0_0_10px_rgba(37,99,235,0.2)]"
+                            : "bg-surface-base text-content-muted border-white/5 hover:bg-white/5"
                     )}
                 >
                     {TAB_LABELS[cat] || cat}
@@ -106,23 +86,24 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
         </div>
 
         {/* Item List (Grid) */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-3 pb-24">
-            <div className="grid grid-cols-1 gap-2">
+        <div className="flex-1 overflow-y-auto custom-scrollbar p-3 pb-safe">
+            <div className="grid grid-cols-1 gap-2.5 pb-24">
                 {filteredItems.map((item) => (
-                    <InventoryItemCard 
+                    <InventoryItemCard
                         key={item.id}
                         item={item}
                         isSelected={selectedItem?.id === item.id}
                         onClick={() => setSelectedItem(item)}
                         variant="compact"
-                        className="h-16"
+                        className="h-auto min-h-[72px] py-2.5 touch-manipulation active:scale-[0.99] transition-transform" // Optimized for touch
                     />
                 ))}
-                
+
                 {filteredItems.length === 0 && (
-                     <div className="flex flex-col items-center justify-center py-20 opacity-30 text-content-muted">
-                        <Package size={48} className="mb-4" strokeWidth={1} />
-                        <span className="text-xs font-bold uppercase tracking-widest">Inventory Empty</span>
+                     <div className="flex flex-col items-center justify-center py-32 opacity-30 text-content-muted">
+                        <Package size={64} className="mb-6 stroke-1 text-slate-500" />
+                        <span className="text-sm font-bold uppercase tracking-widest text-slate-400">Inventory Empty</span>
+                        <span className="text-xs text-slate-600 mt-2">No items in this category</span>
                     </div>
                 )}
             </div>

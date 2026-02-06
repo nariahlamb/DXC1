@@ -296,7 +296,7 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
                     ) : (
                         <div
                             ref={containerRef}
-                            className="w-full h-full bg-[#050a14]"
+                            className="w-full h-full bg-[#050a14] touch-none"
                             onTouchStart={handleTouchStart}
                             onTouchMove={handleTouchMove}
                             onTouchEnd={handleTouchEnd}

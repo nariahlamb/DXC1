@@ -99,6 +99,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   initialView
 }) => {
   const [currentView, setCurrentView] = useState<SettingsView>(initialView || 'VISUALS'); // Default to Visuals for better UX
+  const [showSidebar, setShowSidebar] = useState(true);
   const [formData, setFormData] = useState<AppSettings>(settings);
   const [avatarPreview, setAvatarPreview] = useState(avatarUrl);
 
@@ -121,6 +122,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       tokens: 0, chars: 0, bytes: 0
   });
   const [logSearch, setLogSearch] = useState('');
+  const deferredLogSearch = React.useDeferredValue(logSearch);
   const [libraryMode, setLibraryMode] = useState<'UI' | 'JSON'>('UI');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -135,6 +137,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           setFormData(settings);
           setAvatarPreview(avatarUrl);
           loadSaveSlots();
+          setShowSidebar(true);
       }
   }, [isOpen, settings, avatarUrl]);
 
@@ -1032,15 +1035,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   );
 
   const renderFullLogsView = () => {
-      const keyword = logSearch.trim().toLowerCase();
-      const visibleLogs = gameState.日志.filter(log => {
-          if (!keyword) return true;
-          return `${log.sender} ${log.text}`.toLowerCase().includes(keyword);
-      });
+      const keyword = deferredLogSearch.trim().toLowerCase();
+      const visibleLogs = React.useMemo(() => {
+          if (!keyword) return gameState.日志;
+          return gameState.日志.filter(log => `${log.sender} ${log.text}`.toLowerCase().includes(keyword));
+      }, [keyword, gameState.日志]);
       return (
           <div className="h-full flex flex-col animate-in fade-in duration-300">
               <SectionHeader title="完整对话流" icon={<List />} description="查看和搜索历史对话记录" />
-              
+
               <div className="mb-4">
                   <div className="relative">
                       <input
@@ -1191,24 +1194,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     >
         <div className="flex h-full min-h-0">
             {/* Sidebar */}
-            <div className="w-64 flex-shrink-0 border-r border-white/5 bg-surface-base/50 p-4 space-y-2 overflow-y-auto custom-scrollbar">
+            <div className={`
+                md:w-64 md:flex-shrink-0 md:border-r md:block border-white/5 bg-surface-base/50 p-4 space-y-2 overflow-y-auto custom-scrollbar
+                ${showSidebar ? 'w-full block' : 'hidden'}
+            `}>
                 <div className="text-xs font-bold text-content-muted uppercase tracking-widest px-4 py-2 mt-2 mb-1">Core Modules</div>
-                <SettingsTab icon={<Cpu size={18}/>} label="AI 服务终端" active={currentView === 'AI_SERVICES'} onClick={() => setCurrentView('AI_SERVICES')} />
-                <SettingsTab icon={<Eye size={18}/>} label="视觉与交互" active={currentView === 'VISUALS'} onClick={() => setCurrentView('VISUALS')} />
-                <SettingsTab icon={<HardDrive size={18}/>} label="存档管理" active={currentView === 'DATA'} onClick={() => setCurrentView('DATA')} />
-                
+                <SettingsTab icon={<Cpu size={18}/>} label="AI 服务终端" active={currentView === 'AI_SERVICES'} onClick={() => { setCurrentView('AI_SERVICES'); setShowSidebar(false); }} />
+                <SettingsTab icon={<Eye size={18}/>} label="视觉与交互" active={currentView === 'VISUALS'} onClick={() => { setCurrentView('VISUALS'); setShowSidebar(false); }} />
+                <SettingsTab icon={<HardDrive size={18}/>} label="存档管理" active={currentView === 'DATA'} onClick={() => { setCurrentView('DATA'); setShowSidebar(false); }} />
+
                 <div className="text-xs font-bold text-content-muted uppercase tracking-widest px-4 py-2 mt-6 mb-1">Advanced</div>
-                <SettingsTab icon={<User size={18}/>} label="提示词工程" active={currentView === 'PROMPTS'} onClick={() => setCurrentView('PROMPTS')} />
-                <SettingsTab icon={<LayoutList size={18}/>} label="上下文组装" active={currentView === 'AI_CONTEXT'} onClick={() => setCurrentView('AI_CONTEXT')} />
-                <SettingsTab icon={<History size={18}/>} label="记忆配置" active={currentView === 'MEMORY'} onClick={() => setCurrentView('MEMORY')} />
-                
+                <SettingsTab icon={<User size={18}/>} label="提示词工程" active={currentView === 'PROMPTS'} onClick={() => { setCurrentView('PROMPTS'); setShowSidebar(false); }} />
+                <SettingsTab icon={<LayoutList size={18}/>} label="上下文组装" active={currentView === 'AI_CONTEXT'} onClick={() => { setCurrentView('AI_CONTEXT'); setShowSidebar(false); }} />
+                <SettingsTab icon={<History size={18}/>} label="记忆配置" active={currentView === 'MEMORY'} onClick={() => { setCurrentView('MEMORY'); setShowSidebar(false); }} />
+
                 <div className="text-xs font-bold text-content-muted uppercase tracking-widest px-4 py-2 mt-6 mb-1">Developer</div>
-                <SettingsTab icon={<FileJson size={18}/>} label="变量调试" active={currentView === 'VARIABLES'} onClick={() => setCurrentView('VARIABLES')} />
-                <SettingsTab icon={<FileJson size={18}/>} label="数据结构" active={currentView === 'SCHEMA'} onClick={() => setCurrentView('SCHEMA')} />
-                <SettingsTab icon={<FileJson size={18}/>} label="资料库" active={currentView === 'LIBRARY'} onClick={() => setCurrentView('LIBRARY')} />
-                <SettingsTab icon={<List size={18}/>} label="完整日志" active={currentView === 'FULL_LOGS'} onClick={() => setCurrentView('FULL_LOGS')} />
-                <SettingsTab icon={<Server size={18}/>} label="存储维护" active={currentView === 'STORAGE'} onClick={() => setCurrentView('STORAGE')} />
-                
+                <SettingsTab icon={<FileJson size={18}/>} label="变量调试" active={currentView === 'VARIABLES'} onClick={() => { setCurrentView('VARIABLES'); setShowSidebar(false); }} />
+                <SettingsTab icon={<FileJson size={18}/>} label="数据结构" active={currentView === 'SCHEMA'} onClick={() => { setCurrentView('SCHEMA'); setShowSidebar(false); }} />
+                <SettingsTab icon={<FileJson size={18}/>} label="资料库" active={currentView === 'LIBRARY'} onClick={() => { setCurrentView('LIBRARY'); setShowSidebar(false); }} />
+                <SettingsTab icon={<List size={18}/>} label="完整日志" active={currentView === 'FULL_LOGS'} onClick={() => { setCurrentView('FULL_LOGS'); setShowSidebar(false); }} />
+                <SettingsTab icon={<Server size={18}/>} label="存储维护" active={currentView === 'STORAGE'} onClick={() => { setCurrentView('STORAGE'); setShowSidebar(false); }} />
+
                 <div className="mt-8 pt-4 border-t border-white/5">
                     <SettingsTab icon={<X size={18}/>} label="退出游戏" active={false} danger onClick={() => {
                         if (confirm("返回标题将结束当前游戏进度，未保存的内容将丢失。确定继续？")) {
@@ -1219,7 +1225,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
 
             {/* Content Panel */}
-            <div className="flex-1 bg-surface-glass overflow-hidden flex flex-col">
+            <div className={`
+                md:flex-1 md:flex bg-surface-glass overflow-hidden flex-col
+                ${!showSidebar ? 'flex-1 flex' : 'hidden'}
+            `}>
+                {/* Mobile Back Button */}
+                <div className="md:hidden p-2 border-b border-white/5 bg-surface-base/50">
+                    <button
+                        onClick={() => setShowSidebar(true)}
+                        className="flex items-center gap-2 text-content-secondary hover:text-content-primary px-2 py-2 w-full active:scale-95 transition-transform"
+                    >
+                         <ArrowLeft size={18} />
+                         <span className="text-sm font-bold uppercase">返回菜单</span>
+                    </button>
+                </div>
                 <div className="flex-1 overflow-y-auto custom-scrollbar p-8">
                     {/* Only render active view content to save resources */}
                     {currentView === 'VISUALS' && renderVisualsView()}

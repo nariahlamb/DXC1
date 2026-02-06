@@ -72,12 +72,12 @@ export const TopNav: React.FC<TopNavProps> = ({
   const combatMeta = getCombatModeMeta(enableCombatUI);
 
   return (
-    <div className="w-full relative z-50 shrink-0 px-4 pt-4 pb-2">
+    <div className="w-full relative z-[60] shrink-0 px-4 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3">
         <div className="
-            relative w-full h-20 
+            relative w-full h-[72px]
             bg-surface-glass backdrop-blur-xl
             border border-white/5 rounded-2xl
-            flex items-center justify-between px-6
+            flex items-center justify-between px-5 md:px-6
             shadow-[0_8px_32px_rgba(0,0,0,0.3)]
         ">
             {/* Left: Time & Environment */}
@@ -88,7 +88,7 @@ export const TopNav: React.FC<TopNavProps> = ({
                         <Clock size={18} />
                     </div>
                     <div>
-                        <div className="text-[10px] font-bold uppercase tracking-widest text-content-muted mb-0.5">Time</div>
+                        <div className="text-[10px] font-bold uppercase tracking-widest text-content-muted mb-0.5">时间</div>
                         <div className="flex items-baseline gap-2">
                             <span className="text-lg font-display font-bold text-content-primary tracking-wide tabular-nums">{timeStr}</span>
                             <span className="text-xs text-content-secondary font-medium">{dayStr}</span>
@@ -123,7 +123,7 @@ export const TopNav: React.FC<TopNavProps> = ({
                     )}
                     <div className="flex items-center gap-1">
                         <Layers size={10} />
-                        <span>{floor > 0 ? `B${floor}` : 'Surface'}</span>
+                        <span>{floor > 0 ? `地下${floor}层` : '地表'}</span>
                     </div>
                     <span className="opacity-30">|</span>
                     <div className="flex items-center gap-1">
@@ -151,7 +151,7 @@ export const TopNav: React.FC<TopNavProps> = ({
                     variant="ghost"
                     size="icon"
                     onClick={toggleFullscreen}
-                    title="Toggle Fullscreen"
+                    title="全屏切换"
                     className="rounded-full w-9 h-9"
                 >
                     {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}

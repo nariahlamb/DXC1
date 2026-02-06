@@ -1,5 +1,5 @@
 
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, Suspense, lazy } from 'react';
 import { GameState, Difficulty, InventoryItem, Confidant } from '../types';
 import { Briefcase, ClipboardList, Navigation, Smartphone } from 'lucide-react';
 import { TopNav } from './game/TopNav';
@@ -17,25 +17,25 @@ import { CharacterView } from './game/views/CharacterView';
 import { WorldView } from './game/views/WorldView';
 
 // Modals
-import { InventoryModal } from './game/modals/InventoryModal';
-import { SettingsModal } from './game/modals/SettingsModal';
-import { SaveManagerModal } from './game/modals/SaveManagerModal';
-import { EquipmentModal } from './game/modals/EquipmentModal';
-import { SocialPhoneModal } from './game/modals/SocialPhoneModal';
-import { TasksModal } from './game/modals/TasksModal';
-import { SkillsModal } from './game/modals/SkillsModal';
-import { StoryModal } from './game/modals/StoryModal';
-import { ContractModal } from './game/modals/ContractModal';
-import { LootModal } from './game/modals/LootModal';
-import { LootVaultModal } from './game/modals/LootVaultModal';
-import { FamiliaModal } from './game/modals/FamiliaModal';
-import { PresentCharactersModal } from './game/modals/PresentCharactersModal';
-import { PartyModal } from './game/modals/PartyModal';
-import { MapModal } from './game/modals/MapModal';
-import { MemoryModal } from './game/modals/MemoryModal';
-import { DynamicWorldModal } from './game/modals/DynamicWorldModal';
-import { MemorySummaryModal } from './game/modals/MemorySummaryModal';
-import { NotesModal } from './game/modals/NotesModal';
+const InventoryModal = lazy(() => import('./game/modals/InventoryModal').then(m => ({ default: m.InventoryModal })));
+const SettingsModal = lazy(() => import('./game/modals/SettingsModal').then(m => ({ default: m.SettingsModal })));
+const SaveManagerModal = lazy(() => import('./game/modals/SaveManagerModal').then(m => ({ default: m.SaveManagerModal })));
+const EquipmentModal = lazy(() => import('./game/modals/EquipmentModal').then(m => ({ default: m.EquipmentModal })));
+const SocialPhoneModal = lazy(() => import('./game/modals/SocialPhoneModal').then(m => ({ default: m.SocialPhoneModal })));
+const TasksModal = lazy(() => import('./game/modals/TasksModal').then(m => ({ default: m.TasksModal })));
+const SkillsModal = lazy(() => import('./game/modals/SkillsModal').then(m => ({ default: m.SkillsModal })));
+const StoryModal = lazy(() => import('./game/modals/StoryModal').then(m => ({ default: m.StoryModal })));
+const ContractModal = lazy(() => import('./game/modals/ContractModal').then(m => ({ default: m.ContractModal })));
+const LootModal = lazy(() => import('./game/modals/LootModal').then(m => ({ default: m.LootModal })));
+const LootVaultModal = lazy(() => import('./game/modals/LootVaultModal').then(m => ({ default: m.LootVaultModal })));
+const FamiliaModal = lazy(() => import('./game/modals/FamiliaModal').then(m => ({ default: m.FamiliaModal })));
+const PresentCharactersModal = lazy(() => import('./game/modals/PresentCharactersModal').then(m => ({ default: m.PresentCharactersModal })));
+const PartyModal = lazy(() => import('./game/modals/PartyModal').then(m => ({ default: m.PartyModal })));
+const MapModal = lazy(() => import('./game/modals/MapModal').then(m => ({ default: m.MapModal })));
+const MemoryModal = lazy(() => import('./game/modals/MemoryModal').then(m => ({ default: m.MemoryModal })));
+const DynamicWorldModal = lazy(() => import('./game/modals/DynamicWorldModal').then(m => ({ default: m.DynamicWorldModal })));
+const MemorySummaryModal = lazy(() => import('./game/modals/MemorySummaryModal').then(m => ({ default: m.MemorySummaryModal })));
+const NotesModal = lazy(() => import('./game/modals/NotesModal').then(m => ({ default: m.NotesModal })));
 
 import { useGameLogic } from '../hooks/useGameLogic';
 import { buildPreviewState } from '../utils/previewState';
@@ -264,7 +264,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
       </button>
   );
 
-  const centerPanelProps = {
+  const centerPanelProps = useMemo(() => ({
       logs: gameState.日志,
       combatState: gameState.战斗,
       playerStats: previewState.角色,
@@ -296,7 +296,26 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
       isHellMode,
       onUpdatePlayerAvatar: handleUpdatePlayerAvatar,
       onUpdateNpcAvatar: handleUpdateNpcAvatar,
-  };
+  }), [
+      gameState.日志,
+      gameState.战斗,
+      gameState.角色,
+      gameState.社交,
+      previewState.背包,
+      previewState.角色,
+      lastAIResponse,
+      lastAIThinking,
+      isProcessing,
+      isStreaming,
+      activeCommands,
+      handlePlayerAction,
+      currentOptions,
+      draftInput,
+      settings.fontSize,
+      settings.chatLogLimit,
+      combatUIEnabled,
+      isHellMode,
+  ]);
 
   return (
     <div
@@ -535,53 +554,52 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
         </div>
 
         {/* --- Modals --- */}
-        {/* Modals remain mostly neutral in style, except where internal specific theming applies */}
-        
-        <InventoryModal 
-            isOpen={activeModal === 'INVENTORY'} 
-            onClose={closeModal} 
-            items={previewState.背包} 
-            equipment={previewState.角色.装备} 
-            onEquipItem={handleEquipItem} 
-            onUnequipItem={queueUnequipItem} 
-            onUseItem={queueUseItem}
-        />
+        <Suspense fallback={null}>
+            <InventoryModal
+                isOpen={activeModal === 'INVENTORY'}
+                onClose={closeModal}
+                items={previewState.背包}
+                equipment={previewState.角色.装备}
+                onEquipItem={handleEquipItem}
+                onUnequipItem={queueUnequipItem}
+                onUseItem={queueUseItem}
+            />
 
-        <EquipmentModal 
-            isOpen={activeModal === 'EQUIPMENT'} 
-            onClose={closeModal} 
-            equipment={previewState.角色.装备}
-            inventory={previewState.背包}
-            onUnequipItem={queueUnequipItem}
-        />
-        
-        <SocialPhoneModal 
-            isOpen={activeModal === 'PHONE'}
-            onClose={closeModal}
-            phoneState={gameState.手机}
-            contacts={gameState.社交}
-            npcTracking={gameState.世界?.NPC后台跟踪}
-            playerName={gameState.角色.姓名}
-            hasPhone={hasMagicPhone}
-            initialTab={phoneInitialTab}
-            onSendMessage={handleSendMessage}
-            onEditMessage={handleEditPhoneMessage}
-            onDeleteMessage={handleDeletePhoneMessage}
-            onCreateThread={handleCreateThread}
-            onReadThread={handleMarkThreadRead}
-            onCreateMoment={(content, imageDesc) => handleCreateMoment(content, imageDesc)}
-            onCreatePublicPost={(payload) => handleCreatePublicPost(payload)}
-            onReplyForumPost={handleReplyForumPost}
-            onLikeForumPost={handleLikeForumPost}
-            onWaitReply={handleWaitForPhoneReply}
-            onUpdateConfidant={handleUpdateConfidant}
-            onAddToQueue={addToQueue}
-            isPhoneProcessing={isPhoneProcessing}
-            phoneProcessingThreadId={phoneProcessingThreadId}
-            phoneProcessingScope={phoneProcessingScope}
-            systemSettings={gameState.系统设置}
-            onUpdateSettings={handleUpdateSystemSettings}
-        />
+            <EquipmentModal
+                isOpen={activeModal === 'EQUIPMENT'}
+                onClose={closeModal}
+                equipment={previewState.角色.装备}
+                inventory={previewState.背包}
+                onUnequipItem={queueUnequipItem}
+            />
+
+            <SocialPhoneModal
+                isOpen={activeModal === 'PHONE'}
+                onClose={closeModal}
+                phoneState={gameState.手机}
+                contacts={gameState.社交}
+                npcTracking={gameState.世界?.NPC后台跟踪}
+                playerName={gameState.角色.姓名}
+                hasPhone={hasMagicPhone}
+                initialTab={phoneInitialTab}
+                onSendMessage={handleSendMessage}
+                onEditMessage={handleEditPhoneMessage}
+                onDeleteMessage={handleDeletePhoneMessage}
+                onCreateThread={handleCreateThread}
+                onReadThread={handleMarkThreadRead}
+                onCreateMoment={(content, imageDesc) => handleCreateMoment(content, imageDesc)}
+                onCreatePublicPost={(payload) => handleCreatePublicPost(payload)}
+                onReplyForumPost={handleReplyForumPost}
+                onLikeForumPost={handleLikeForumPost}
+                onWaitReply={handleWaitForPhoneReply}
+                onUpdateConfidant={handleUpdateConfidant}
+                onAddToQueue={addToQueue}
+                isPhoneProcessing={isPhoneProcessing}
+                phoneProcessingThreadId={phoneProcessingThreadId}
+                phoneProcessingScope={phoneProcessingScope}
+                systemSettings={gameState.系统设置}
+                onUpdateSettings={handleUpdateSystemSettings}
+            />
 
         {/* Updated Tasks Modal */}
         <TasksModal 
@@ -711,6 +729,8 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
             onUpdateGameState={setGameState} 
             initialView={settingsView as any}
         />
+        </Suspense>
     </div>
   );
 };
+

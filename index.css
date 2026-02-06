@@ -11,12 +11,17 @@
   --color-astral-bg: #102a43;
   --color-astral-panel: rgba(16, 42, 67, 0.7);
   --color-astral-border: rgba(98, 125, 152, 0.3);
-  
-  --color-yorha-bg: #2d2d2a; 
-  --color-yorha-accent: #dadada; 
+
+  --color-yorha-bg: #2d2d2a;
+  --color-yorha-accent: #dadada;
 
   --color-quantum-glow: #22d3ee;
-  
+
+  /* Hestia Blue Theme Core */
+  --color-hestia-blue-base: #2563eb;
+  --color-hestia-blue-glow: rgba(37, 99, 235, 0.6);
+  --color-hestia-blue-text: #60a5fa;
+
   /* Legacy/Dual Support */
   --color-dungeon-bg: #0a0e14; /* Deep Void */
   --color-guild-gold: #c5a059; /* Kept for legacy accents */
@@ -40,6 +45,12 @@ h1,h2,h3,h4,h5,h6 {
 .font-display { font-family: "Cinzel", "Noto Serif SC", serif; }
 .font-ui { font-family: "Inter", "Roboto", "Noto Sans SC", sans-serif; }
 .font-mono-code { font-family: "JetBrains Mono", monospace; }
+
+/* Safe Area Utilities */
+.pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+.pt-safe { padding-top: env(safe-area-inset-top); }
+.h-safe-screen { height: 100vh; height: 100dvh; }
+.h-safe-bottom { height: env(safe-area-inset-bottom); }
 
 /* Custom Scrollbar - 隐式滚动条（滚动时才显示） */
 ::-webkit-scrollbar {
@@ -1046,5 +1057,127 @@ h1,h2,h3,h4,h5,h6 {
   border: 1px dashed rgba(148, 163, 184, 0.2);
   padding: 0.5rem 1rem;
   border-radius: 4px;
+}
+
+/* ==================== Touch Device Scrollbar Fixes ==================== */
+
+/* Show scrollbars on touch devices where hover is not available */
+@media (hover: none) or (pointer: coarse) {
+  /* Global scrollbar - always visible on touch */
+  ::-webkit-scrollbar-thumb {
+    background: rgba(79, 143, 234, 0.35);
+    border-radius: 4px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:active {
+    background: rgba(79, 143, 234, 0.55);
+  }
+
+  /* Custom scrollbar class - always visible on touch */
+  .custom-scrollbar::-webkit-scrollbar-thumb {
+    background: rgba(180, 135, 61, 0.4);
+    border-radius: 3px;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-thumb:hover,
+  .custom-scrollbar::-webkit-scrollbar-thumb:active {
+    background: rgba(180, 135, 61, 0.7);
+  }
+}
+
+/* Firefox support for touch devices */
+@media (hover: none) or (pointer: coarse) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(79, 143, 234, 0.35) transparent;
+  }
+
+  .custom-scrollbar {
+    scrollbar-color: rgba(180, 135, 61, 0.4) transparent;
+  }
+}
+
+@keyframes marquee {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-33.33%); }
+}
+.animate-marquee {
+  animation: marquee 40s linear infinite;
+}
+.mask-fade-sides {
+  mask-image: linear-gradient(to right, transparent, black 20px, black calc(100% - 20px), transparent);
+  -webkit-mask-image: linear-gradient(to right, transparent, black 20px, black calc(100% - 20px), transparent);
+}
+
+@keyframes actionOptionMarquee {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+.action-option-marquee {
+  animation: actionOptionMarquee 8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Disable infinite floating animation - keep element visible */
+  .animate-float {
+    animation: none;
+    transform: none;
+  }
+
+  /* Disable gold glow pulse - keep static gold styling */
+  .animate-glow-gold {
+    animation: none;
+    box-shadow:
+      0 0 15px rgba(251, 191, 36, 0.5),
+      0 0 30px rgba(251, 191, 36, 0.25);
+  }
+
+  /* Disable title breathing animation - keep legible text */
+  .animate-title-breathe {
+    animation: none;
+    opacity: 1;
+    text-shadow: none;
+  }
+
+  /* Disable shimmer effect - keep gradient background */
+  .shimmer {
+    animation: none;
+    background: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0) 0%,
+      rgba(255, 255, 255, 0.1) 50%,
+      rgba(255, 255, 255, 0) 100%
+    );
+  }
+
+  /* Disable shine effect on hover */
+  .option-card:hover::after {
+    animation: none;
+    opacity: 0.5;
+    left: 100%;
+  }
+
+  /* Disable pulse ring animation - keep static ring */
+  .animate-pulse-ring {
+    animation: none;
+    border-color: rgba(251, 191, 36, 0.5);
+  }
+
+  /* Disable legendary pulse - keep strong static glow */
+  .quality-glow-legendary {
+    animation: none;
+    box-shadow:
+      0 0 18px rgba(251, 191, 36, 0.5),
+      0 0 36px rgba(251, 191, 36, 0.35),
+      0 0 54px rgba(251, 191, 36, 0.2),
+      0 8px 20px rgba(0, 0, 0, 0.5);
+  }
+
+  /* Disable familia seal glow - keep static text shadow */
+  .familia-seal {
+    animation: none;
+    opacity: 1;
+    text-shadow: 0 0 15px rgba(251, 191, 36, 1);
+  }
 }
 

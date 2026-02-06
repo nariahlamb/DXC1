@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Command, X, RotateCcw, Loader2, Square, ArrowUp } from 'lucide-react';
 import { CombatState } from '../../../types';
 
@@ -16,13 +16,13 @@ interface GameInputProps {
   isHellMode?: boolean;
 }
 
-export const GameInput: React.FC<GameInputProps> = ({ 
-    onSendMessage, 
-    onReroll, 
+export const GameInput: React.FC<GameInputProps> = ({
+    onSendMessage,
+    onReroll,
     onStopInteraction,
-    isProcessing, 
-    combatState, 
-    commandQueue, 
+    isProcessing,
+    combatState,
+    commandQueue,
     onRemoveCommand,
     draftInput,
     setDraftInput,
@@ -32,19 +32,31 @@ export const GameInput: React.FC<GameInputProps> = ({
     const [input, setInput] = useState('');
     const inputRef = React.useRef<HTMLInputElement>(null);
 
+    // Detect touch capability once on mount
+    const isTouchDevice = useMemo(() => {
+        return 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    }, []);
+
     useEffect(() => {
         if (draftInput !== undefined) {
             setInput(draftInput);
         }
     }, [draftInput]);
 
+    // Auto-focus logic: avoid on touch devices to prevent keyboard popup
     useEffect(() => {
-        // Auto-focus only on desktop (md breakpoint) to prevent keyboard popup on mobile
-        // when navigating menus or loading the page
-        if (window.innerWidth >= 768 && !isProcessing) {
-            inputRef.current?.focus();
-        }
-    }, []);
+        const tryFocus = () => {
+            if (!isTouchDevice && !isProcessing) {
+                inputRef.current?.focus();
+            }
+        };
+
+        tryFocus();
+
+        // Re-evaluate focus on resize/orientation change
+        window.addEventListener('resize', tryFocus);
+        return () => window.removeEventListener('resize', tryFocus);
+    }, [isTouchDevice, isProcessing]);
 
     const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         setInput(e.target.value);
@@ -61,8 +73,8 @@ export const GameInput: React.FC<GameInputProps> = ({
         setInput('');
         if (setDraftInput) setDraftInput('');
         
-        // Keep focus on desktop after submit
-        if (window.innerWidth >= 768) {
+        // Keep focus on non-touch devices after submit
+        if (!isTouchDevice) {
              inputRef.current?.focus();
         }
     };
@@ -73,14 +85,15 @@ export const GameInput: React.FC<GameInputProps> = ({
         if (onStopInteraction) onStopInteraction();
     };
 
-    const inputPlaceholder = isProcessing || combatState.是否战斗中
+    const inputPlaceholder = isProcessing
         ? "处理中..."
         : combatState.是否战斗中
             ? (enableCombatUI ? "战斗中 | 输入文字进行自由行动..." : "战斗模式 | 请输入指令...")
             : "你打算做什么？";
 
     return (
-        <div className="p-4 md:p-6 z-20 pt-8 backdrop-blur-md bg-black/30">
+        <div className="p-4 md:p-6 z-20 pt-4 backdrop-blur-md bg-black/30 pb-safe">
+            <div className="pb-4"></div> {/* Spacer for bottom safe area */}
 
             {commandQueue.length > 0 && (
                 <div className="mb-3 animate-in slide-in-from-bottom-2 max-w-4xl mx-auto">
@@ -94,10 +107,7 @@ export const GameInput: React.FC<GameInputProps> = ({
                                 <span>{cmd.text}</span>
                                 <button
                                     type="button"
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        onRemoveCommand?.(cmd.id);
-                                    }}
+                                    onClick={() => onRemoveCommand?.(cmd.id)}
                                     className="hover:text-white"
                                 >
                                     <X size={12} />
@@ -162,10 +172,10 @@ export const GameInput: React.FC<GameInputProps> = ({
                     type={isProcessing ? "button" : "submit"}
                     onClick={isProcessing ? handleStop : undefined}
                     disabled={!input.trim() && !isProcessing && commandQueue.length === 0}
-                    className={`w-14 h-14 flex items-center justify-center rounded-full transition-all duration-300 shadow-lg backdrop-blur-md
+                    className={`w-14 h-14 md:w-14 md:h-14 flex items-center justify-center rounded-full transition-all duration-300 shadow-lg backdrop-blur-md
                         ${isProcessing
                             ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 border border-red-500/30 animate-pulse'
-                            : 'bg-gradient-to-br from-cyan-500 to-blue-600 hover:brightness-110 text-white border border-white/10 hover:shadow-[0_0_15px_rgba(56,189,248,0.2)] disabled:opacity-30 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:border-slate-700'
+                            : 'bg-gradient-to-br from-[var(--color-hestia-blue-base)] to-blue-600 hover:brightness-110 text-white border border-white/10 hover:shadow-[0_0_15px_rgba(56,189,248,0.2)] disabled:opacity-30 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:border-slate-700'
                         }
                     `}
                 >

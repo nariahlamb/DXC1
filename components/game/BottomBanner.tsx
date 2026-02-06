@@ -22,13 +22,13 @@ export const BottomBanner: React.FC<BottomBannerProps> = ({ isHellMode, announce
   const loopItems = displayItems.length > 0 ? [...displayItems, ...displayItems, ...displayItems] : ['System Normal'];
 
   return (
-    <div className="w-full h-8 relative z-40 shrink-0">
-        <div className="absolute inset-0 bg-surface-glass backdrop-blur-md border-t border-white/5 flex items-center overflow-hidden">
-            
+    <div className="w-full h-auto min-h-[32px] relative z-40 shrink-0 bg-[#0a0c10]">
+        <div className="relative w-full h-8 flex items-center bg-surface-glass backdrop-blur-md border-t border-white/5 overflow-hidden">
+
             {/* Left Label */}
             <div className="hidden md:flex items-center gap-2 px-4 h-full bg-surface-base/50 border-r border-white/5 text-[10px] font-bold uppercase tracking-widest text-accent-gold z-10">
                 <Radio size={12} className="animate-pulse" />
-                <span>System Broadcast</span>
+                <span>系统广播</span>
             </div>
 
             {/* Scrolling Ticker */}
@@ -37,7 +37,7 @@ export const BottomBanner: React.FC<BottomBannerProps> = ({ isHellMode, announce
                     {loopItems.map((item, idx) => (
                         <div key={`${item}-${idx}`} className="flex items-center gap-2 text-xs font-mono text-content-secondary">
                             <span className="w-1.5 h-1.5 bg-content-muted rounded-full opacity-50" />
-                            <span>{item}</span>
+                            <span>{item === 'System Normal' ? '系统运行正常' : item}</span>
                         </div>
                     ))}
                 </div>
@@ -46,20 +46,9 @@ export const BottomBanner: React.FC<BottomBannerProps> = ({ isHellMode, announce
             {/* Decorative Right Edge */}
             <div className="w-12 h-full bg-gradient-to-l from-surface-base to-transparent pointer-events-none z-10" />
         </div>
-        
-        <style>{`
-          @keyframes marquee {
-            0% { transform: translateX(0); }
-            100% { transform: translateX(-33.33%); }
-          }
-          .animate-marquee {
-            animation: marquee 40s linear infinite;
-          }
-          .mask-fade-sides {
-            mask-image: linear-gradient(to right, transparent, black 20px, black calc(100% - 20px), transparent);
-            -webkit-mask-image: linear-gradient(to right, transparent, black 20px, black calc(100% - 20px), transparent);
-          }
-        `}</style>
+
+        {/* Safe Area Spacer */}
+        <div className="w-full h-safe-bottom bg-[#0a0c10]" />
     </div>
   );
 };

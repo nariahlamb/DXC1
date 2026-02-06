@@ -69,11 +69,11 @@ export const getItemIcon = (item: InventoryItem, size = 24) => {
   }
 };
 
-export const InventoryItemCard: React.FC<InventoryItemCardProps> = ({ 
-  item, 
-  variant = 'grid', 
-  isSelected, 
-  onClick, 
+export const InventoryItemCard: React.FC<InventoryItemCardProps> = React.memo(({
+  item,
+  variant = 'grid',
+  isSelected,
+  onClick,
   className,
 }) => {
   const rarity = getRarityConfig(item.品质);
@@ -151,4 +151,4 @@ export const InventoryItemCard: React.FC<InventoryItemCardProps> = ({
       </div>
     </div>
   );
-};
+});

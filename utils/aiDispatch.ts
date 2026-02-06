@@ -1,6 +1,10 @@
 import { GoogleGenAI } from "@google/genai";
 import { AIEndpointConfig, AppSettings } from "../types";
 
+// Cache Gemini instance to avoid re-instantiation overhead
+let cachedGemini: GoogleGenAI | null = null;
+let cachedApiKey: string | null = null;
+
 export interface AIRequestOptions {
     responseFormat?: 'json' | 'text';
     signal?: AbortSignal | null;
@@ -20,6 +24,45 @@ export const resolveServiceConfig = (settings: AppSettings, serviceKey: string):
     return aiConfig.unified;
 };
 
+const createThrottledEmitter = (
+    onStream?: (chunk: string) => void,
+    opts: { intervalMs?: number; minChars?: number } = {}
+) => {
+    const intervalMs = opts.intervalMs ?? 80;
+    const minChars = opts.minChars ?? 128;
+    let lastEmit = 0;
+    let pending = '';
+    let lastLength = 0;
+
+    const emit = (fullText: string) => {
+        if (!onStream) return;
+        const addition = fullText.slice(lastLength);
+        if (addition) pending += addition;
+        const now = Date.now();
+        const shouldEmit = (now - lastEmit) >= intervalMs || pending.length >= minChars;
+        if (shouldEmit) {
+            onStream(fullText);
+            pending = '';
+            lastEmit = now;
+            lastLength = fullText.length;
+        }
+    };
+
+    const flush = (fullText: string) => {
+        if (!onStream) return;
+        const addition = fullText.slice(lastLength);
+        if (addition) pending += addition;
+        if (pending.length > 0 || fullText.length !== lastLength) {
+            onStream(fullText);
+            pending = '';
+            lastEmit = Date.now();
+            lastLength = fullText.length;
+        }
+    };
+
+    return { emit, flush };
+};
+
 export const dispatchAIRequest = async (
     config: AIEndpointConfig,
     systemPrompt: string,
@@ -33,8 +76,13 @@ export const dispatchAIRequest = async (
     const signal = options.signal ?? undefined;
 
     if (config.provider === 'gemini') {
-        const ai = new GoogleGenAI({ apiKey: config.apiKey });
-        const modelId = config.modelId || 'gemini-3-flash-preview';
+        // Use cached instance if API key matches
+        if (!cachedGemini || cachedApiKey !== config.apiKey) {
+            cachedGemini = new GoogleGenAI({ apiKey: config.apiKey });
+            cachedApiKey = config.apiKey;
+        }
+        const ai = cachedGemini;
+        const modelId = config.modelId || 'gemini-2.0-flash-exp'; // Updated to valid model
 
         try {
             const requestPayload: any = {
@@ -50,13 +98,15 @@ export const dispatchAIRequest = async (
             const responseStream = await ai.models.generateContentStream(requestPayload);
 
             let fullText = "";
+            const emitter = createThrottledEmitter(onStream, { intervalMs: 80, minChars: 128 });
             for await (const chunk of responseStream) {
                 const text = chunk.text;
                 if (text) {
                     fullText += text;
-                    if (onStream) onStream(fullText);
+                    emitter.emit(fullText);
                 }
             }
+            emitter.flush(fullText);
             if (!fullText) return "{}";
             return fullText;
         } catch (e: any) {
@@ -82,6 +132,11 @@ export const dispatchAIRequest = async (
                     ...(forceJson ? { response_format: { type: "json_object" } } : {})
                 })
             });
+
+            if (response.status === 429) {
+                throw new Error("Rate Limit Exceeded (429). Please try again later.");
+            }
+
             if (!response.ok) {
                 const err = await response.text();
                 throw new Error(`API Error ${response.status}: ${err}`);
@@ -98,6 +153,7 @@ export const dispatchAIRequest = async (
             let fullText = "";
             let buffer = "";
             let rawBody = "";
+            const emitter = createThrottledEmitter(onStream, { intervalMs: 80, minChars: 128 });
             while (true) {
                 const { done, value } = await reader.read();
                 if (done) break;
@@ -113,11 +169,12 @@ export const dispatchAIRequest = async (
                             const data = JSON.parse(trimmed.slice(6));
                             const content = data.choices[0]?.delta?.content || "";
                             fullText += content;
-                            if (onStream) onStream(fullText);
+                            emitter.emit(fullText);
                         } catch (e) {}
                     }
                 }
             }
+            emitter.flush(fullText);
             if (!fullText) {
                 const candidate = rawBody.trim();
                 if (candidate) {

@@ -1,8 +1,10 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef, Suspense, lazy } from 'react';
 import { GameState, SaveSlot } from '../types';
-import { SettingsModal } from './game/modals/SettingsModal';
 import { createNewGameState } from '../utils/dataMapper';
 import { useAppSettings } from '../hooks/useAppSettings';
+
+// Lazy Load Modals
+const SettingsModal = lazy(() => import('./game/modals/SettingsModal').then(m => ({ default: m.SettingsModal })));
 
 // Decoupled Components
 import { MagicCircleBackground } from './home/MagicCircleBackground';
@@ -141,19 +143,21 @@ export const Home: React.FC<HomeProps> = ({ onStart, onNewGame }) => {
       </div>
       
       {/* 3. Settings Modal (Global) */}
-      <SettingsModal 
-          isOpen={isSettingsOpen}
-          onClose={() => setIsSettingsOpen(false)}
-          settings={settings}
-          avatarUrl=""
-          onSaveSettings={saveSettings}
-          onSaveGame={() => {}}
-          onLoadGame={handleLoadGame}
-          onUpdateAvatar={() => {}}
-          onExitGame={() => setIsSettingsOpen(false)}
-          gameState={createNewGameState("Preview", "Male", "Human")}
-          onUpdateGameState={(newState) => onStart(newState)}
-      />
+      <Suspense fallback={null}>
+          <SettingsModal
+              isOpen={isSettingsOpen}
+              onClose={() => setIsSettingsOpen(false)}
+              settings={settings}
+              avatarUrl=""
+              onSaveSettings={saveSettings}
+              onSaveGame={() => {}}
+              onLoadGame={handleLoadGame}
+              onUpdateAvatar={() => {}}
+              onExitGame={() => setIsSettingsOpen(false)}
+              gameState={createNewGameState("Preview", "Male", "Human")}
+              onUpdateGameState={(newState) => onStart(newState)}
+          />
+      </Suspense>
 
       {/* Load Game Modal (Inline) - Refined Style */}
       {isLoadModalOpen && (
