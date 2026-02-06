@@ -60,6 +60,22 @@ const MapComponent: React.FC<WorldViewProps> = ({
       setOffset
   });
 
+  useMapRender({
+      enabled: true,
+      canvasRef,
+      containerRef,
+      mapData,
+      floor: viewingFloor,
+      scale,
+      offset,
+      showTerritories,
+      showNPCs,
+      showPlayer: viewingFloor === floor || viewingFloor === 0,
+      showLabels: true,
+      currentPos,
+      confidants
+  });
+
   const applyZoom = (deltaScale: number) => {
       const rect = containerRef.current?.getBoundingClientRect();
       if (!rect) return;
@@ -304,18 +320,3 @@ export const WorldView: React.FC<WorldViewProps> = (props) => {
     </div>
   );
 };
-  useMapRender({
-      enabled: true,
-      canvasRef,
-      containerRef,
-      mapData,
-      floor: viewingFloor,
-      scale,
-      offset,
-      showTerritories,
-      showNPCs,
-      showPlayer: viewingFloor === floor || viewingFloor === 0,
-      showLabels: true,
-      currentPos,
-      confidants
-  });
