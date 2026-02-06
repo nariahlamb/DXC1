@@ -191,11 +191,18 @@ const applyDurabilityWear = (state: GameState, action: DurabilityAction): GameSt
 export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) => {
     const [gameState, setGameState] = useState<GameState>(() => {
         if (initialState) {
-            // Migration
-            if (typeof initialState.记忆.lastLogIndex !== 'number') {
-                initialState.记忆.lastLogIndex = Math.max(0, initialState.日志.length - 10);
+            const safeState = { ...initialState } as any;
+            if (!safeState.记忆) {
+                safeState.记忆 = { lastLogIndex: 0, instant: [], shortTerm: [], mediumTerm: [], longTerm: [] };
             }
-            return ensureDerivedStats(migrateNpcActionsToTracking(initialState));
+            if (!Array.isArray(safeState.日志)) {
+                safeState.日志 = [];
+            }
+            // Migration
+            if (typeof safeState.记忆.lastLogIndex !== 'number') {
+                safeState.记忆.lastLogIndex = Math.max(0, safeState.日志.length - 10);
+            }
+            return ensureDerivedStats(migrateNpcActionsToTracking(safeState));
         }
         return ensureDerivedStats(migrateNpcActionsToTracking(createNewGameState("Adventurer", "男", "Human")));
     });
