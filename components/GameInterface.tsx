@@ -82,6 +82,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
       manualSave, loadGame, handleReroll, handleDeleteTask,
       handleEditPhoneMessage, handleDeletePhoneMessage,
       phoneNotifications,
+      error, setError,
   } = useGameLogic(initialState, onExit);
 
   // View States
@@ -97,6 +98,11 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
           setActiveModal('PHONE');
       } else if (tab === 'TASK') {
           setActiveModal('TASKS');
+      } else {
+          // Auto-close phone/task modal when switching away on mobile
+          if (activeModal === 'PHONE' || activeModal === 'TASKS') {
+              setActiveModal(null);
+          }
       }
       setMobileActiveTab(tab);
   };
@@ -306,13 +312,41 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
             </div>
         )}
         {phoneNotifications.length > 0 && (
-            <div className="absolute top-4 right-4 z-50 space-y-2 pointer-events-none">
+            <div className="absolute top-[calc(1rem+env(safe-area-inset-top))] right-4 z-50 space-y-2 pointer-events-none">
                 {phoneNotifications.map(note => (
                     <div key={note.id} className="panel-metal border border-bronze-400/50 text-hestia-blue-100 px-4 py-2 rounded shadow-lg text-xs">
                         <div className="font-bold uppercase tracking-widest text-bronze-200">{note.title}</div>
                         <div className="text-dungeon-200 mt-1">{note.message}</div>
                     </div>
                 ))}
+            </div>
+        )}
+        {/* Error Notification Banner */}
+        {error && (
+            <div className="absolute top-[calc(3.5rem+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-50 w-full max-w-md px-4">
+                <div className="panel-metal border border-red-500/50 bg-red-950/80 backdrop-blur-sm rounded-lg shadow-lg shadow-red-900/20 animate-in fade-in slide-in-from-top-2 duration-200">
+                    <div className="flex items-start gap-3 px-4 py-3">
+                        <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2">
+                                <svg className="w-4 h-4 text-red-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                </svg>
+                                <span className="font-display font-bold text-red-200 text-sm tracking-wide">系统错误</span>
+                            </div>
+                            <p className="text-red-100/80 text-xs mt-1 leading-relaxed">{error}</p>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => setError(null)}
+                            className="flex-shrink-0 p-1 rounded hover:bg-red-500/20 text-red-300 hover:text-red-100 transition-colors"
+                            aria-label="Dismiss error"
+                        >
+                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
+                    </div>
+                </div>
             </div>
         )}
         <div className="hidden lg:flex flex-col h-full w-full max-w-[1920px] mx-auto relative shadow-2xl border-x border-white/5">
@@ -422,8 +456,8 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
         </div>
 
         {/* Mobile View */}
-        <div className="lg:hidden flex flex-col h-full w-full">
-            <MobileTopNav 
+        <div className="lg:hidden flex flex-col h-full w-full overflow-x-hidden">
+            <MobileTopNav
                 time={gameState.游戏时间} 
                 location={gameState.当前地点}
                 locationHierarchy={locationHierarchy}

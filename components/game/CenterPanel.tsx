@@ -533,8 +533,12 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
         className={`flex-1 overflow-y-auto p-4 md:p-12 z-10 custom-scrollbar scroll-smooth ${logPaddingClass}`}
         style={{
             maskImage: 'linear-gradient(to bottom, transparent, black 20px, black 95%, transparent)',
-            WebkitMaskImage: 'linear-gradient(to bottom, transparent, black 20px, black 95%, transparent)'
+            WebkitMaskImage: 'linear-gradient(to bottom, transparent, black 20px, black 95%, transparent)',
+            WebkitOverflowScrolling: 'touch'
         }}
+        aria-live="polite"
+        aria-atomic="false"
+        aria-label="Game log feed"
       >
         {filterQuery && (
             <div className="mb-6 text-center text-[10px] text-hestia-blue-400/70 font-display tracking-widest border-b border-hestia-blue-900/30 pb-2 mx-auto max-w-xs">
@@ -630,7 +634,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                       <>
                           <div
                               ref={actionScrollRef}
-                              className="flex gap-3 overflow-x-auto px-4 pb-3 custom-scrollbar snap-x touch-pan-x items-end"
+                              className="flex gap-3 overflow-x-auto px-4 pb-3 custom-scrollbar snap-x touch-pan-x items-end w-full max-w-full"
                           >
                               {actionOptions.map((opt, idx) => {
                                   const shouldMarquee = opt.length > 12;
@@ -666,15 +670,6 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                       </>
                   )}
               </div>
-              <style>{`
-                @keyframes actionOptionMarquee {
-                  0% { transform: translateX(0); }
-                  100% { transform: translateX(-50%); }
-                }
-                .action-option-marquee {
-                  animation: actionOptionMarquee 8s linear infinite;
-                }
-              `}</style>
           </div>
       )}
 

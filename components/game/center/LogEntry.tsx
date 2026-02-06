@@ -152,9 +152,9 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
 
     const getTextSize = () => {
         switch(fontSize) {
-            case 'small': return 'text-xs leading-relaxed';
-            case 'large': return 'text-base md:text-xl leading-relaxed';
-            case 'medium': default: return 'text-sm md:text-base leading-relaxed';
+            case 'small': return 'text-xs leading-relaxed break-words';
+            case 'large': return 'text-lg md:text-xl leading-relaxed break-words'; // Increased mobile size
+            case 'medium': default: return 'text-base md:text-base leading-relaxed break-words'; // Increased from text-sm
         }
     };
     const textSizeClass = getTextSize();
@@ -162,10 +162,10 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
     const renderDecoratedText = (text: string, className: string) => {
         const lines = text.split('\n');
         return (
-            <div className={`${className} whitespace-pre-wrap space-y-1`} style={{ textShadow: '0 0 5px rgba(100, 200, 255, 0.2)' }}>
+            <div className={`${className} whitespace-pre-wrap space-y-2 md:space-y-1`} style={{ textShadow: '0 0 5px rgba(100, 200, 255, 0.2)' }}>
                 {lines.map((line, idx) => {
                     const trimmed = line.trim();
-                    if (!trimmed) return <div key={idx} className={isNarrator ? "h-0.5" : "h-3"} />;
+                    if (!trimmed) return <div key={idx} className={isNarrator ? "h-1 md:h-0.5" : "h-4 md:h-3"} />;
                     const isJudge = trimmed.startsWith('【判定】');
                     if (isJudge) {
                         return (
@@ -198,12 +198,12 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
         return (
             <div className={`mb-2 flex gap-2 ${alignClass}`}>
                 {canEditAI && (
-                    <button type="button" onClick={(e) => { e.stopPropagation(); onEditClick(log); }} className="flex items-center justify-center w-7 h-7 border border-iron-800 text-dungeon-200 bg-iron-900/70 hover:text-hestia-blue-100 hover:border-green-500" title="查看原文">
+                    <button type="button" onClick={() => onEditClick(log)} className="flex items-center justify-center w-7 h-7 border border-iron-800 text-dungeon-200 bg-iron-900/70 hover:text-hestia-blue-100 hover:border-green-500" title="查看原文">
                         <Terminal size={12} />
                     </button>
                 )}
                 {canDeleteAI && (
-                    <button type="button" onClick={(e) => { e.stopPropagation(); onDelete?.(log.id); }} className="flex items-center justify-center w-7 h-7 border border-iron-800 text-dungeon-200 bg-iron-900/70 hover:text-hestia-blue-100 hover:border-red-500" title="删除消息">
+                    <button type="button" onClick={() => onDelete?.(log.id)} className="flex items-center justify-center w-7 h-7 border border-iron-800 text-dungeon-200 bg-iron-900/70 hover:text-hestia-blue-100 hover:border-red-500" title="删除消息">
                         <Trash2 size={12} />
                     </button>
                 )}
@@ -217,12 +217,12 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
         return (
             <div className={`md:hidden mt-2 flex gap-2 ${alignClass}`}>
                 {canEditUser && (
-                    <button type="button" onClick={(e) => { e.stopPropagation(); onEditUserLog?.(log.id); }} className="flex items-center gap-1 px-2 py-1 text-[10px] uppercase tracking-wider border border-iron-800 text-dungeon-200 bg-iron-900/70 hover:text-hestia-blue-100 hover:border-hestia-blue-500">
+                    <button type="button" onClick={() => onEditUserLog?.(log.id)} className="flex items-center gap-1 px-2 py-1 text-[10px] uppercase tracking-wider border border-iron-800 text-dungeon-200 bg-iron-900/70 hover:text-hestia-blue-100 hover:border-hestia-blue-500">
                         <Edit2 size={12} /> 编辑
                     </button>
                 )}
                 {canDeleteUser && (
-                    <button type="button" onClick={(e) => { e.stopPropagation(); onDelete?.(log.id); }} className="flex items-center gap-1 px-2 py-1 text-[10px] uppercase tracking-wider border border-iron-800 text-dungeon-200 bg-iron-900/70 hover:text-hestia-blue-100 hover:border-red-500">
+                    <button type="button" onClick={() => onDelete?.(log.id)} className="flex items-center gap-1 px-2 py-1 text-[10px] uppercase tracking-wider border border-iron-800 text-dungeon-200 bg-iron-900/70 hover:text-hestia-blue-100 hover:border-red-500">
                         <Trash2 size={12} /> 删除
                     </button>
                 )}
@@ -237,12 +237,12 @@ export const LogEntryItem: React.FC<LogEntryProps> = ({
                 <div className="relative">
                     <div className="flex flex-row gap-1 bg-iron-900/90 backdrop-blur-md border border-iron-800 p-1.5 rounded-lg shadow-xl transition-all duration-200 origin-center opacity-0 scale-95 pointer-events-none group-hover:opacity-100 group-hover:scale-100 group-hover:pointer-events-auto">
                         {canEditUser && (
-                            <button onClick={(e) => { e.stopPropagation(); onEditUserLog!(log.id); }} className="flex items-center gap-2 px-2 py-1.5 text-xs text-dungeon-200 hover:text-hestia-blue-100 hover:bg-hestia-blue-700/40 rounded transition-colors whitespace-nowrap" title="编辑内容">
+                            <button onClick={() => onEditUserLog!(log.id)} className="flex items-center gap-2 px-2 py-1.5 text-xs text-dungeon-200 hover:text-hestia-blue-100 hover:bg-hestia-blue-700/40 rounded transition-colors whitespace-nowrap" title="编辑内容">
                                 <Edit2 size={12} />
                             </button>
                         )}
                         {canDeleteUser && (
-                            <button onClick={(e) => { e.stopPropagation(); onDelete?.(log.id); }} className="flex items-center gap-2 px-2 py-1.5 text-xs text-dungeon-200 hover:text-hestia-blue-100 hover:bg-red-600 rounded transition-colors whitespace-nowrap" title="删除消息">
+                            <button onClick={() => onDelete?.(log.id)} className="flex items-center gap-2 px-2 py-1.5 text-xs text-dungeon-200 hover:text-hestia-blue-100 hover:bg-red-600 rounded transition-colors whitespace-nowrap" title="删除消息">
                                 <Trash2 size={12} />
                             </button>
                         )}
