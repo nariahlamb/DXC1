@@ -1,0 +1,67 @@
+{
+  "perspective": "bug",
+  "analyzed_at": "2026-02-06T11:15:51Z",
+  "files_analyzed": 86,
+  "findings": [
+    {
+      "id": "F-001",
+      "title": "旧存档缺少记忆字段时会崩溃",
+      "priority": "high",
+      "category": "null-check",
+      "description": "useGameLogic 初始化时直接访问 initialState.记忆.lastLogIndex。旧版本存档可能缺少 记忆 字段，导致读取 undefined 并抛错，加载直接崩溃。",
+      "file": "hooks/useGameLogic.ts",
+      "line": 195,
+      "snippet": "if (initialState) {\n    // Migration\n    if (typeof initialState.记忆.lastLogIndex !== 'number') {\n        initialState.记忆.lastLogIndex = Math.max(0, initialState.日志.length - 10);\n    }\n    return ensureDerivedStats(migrateNpcActionsToTracking(initialState));\n}",
+      "suggested_issue": "为 initialState.记忆 增加存在性检查并提供默认结构；在迁移时兜底。",
+      "confidence": 0.7
+    },
+    {
+      "id": "F-002",
+      "title": "地图动态地标更新遗漏依赖导致可能不刷新",
+      "priority": "medium",
+      "category": "effect-deps",
+      "description": "该 effect 使用 gameState.地图 参与计算，但依赖数组没有包含 gameState.地图。若地图在其他流程被替换而位置/剧情未变，动态地标不会重新计算。",
+      "file": "hooks/useGameLogic.ts",
+      "line": 277,
+      "snippet": "useEffect(() => {\n    if (!gameState.地图) return;\n    ...\n    const nextMap = applyDynamicLandmarks({ mapData: gameState.地图, ... });\n    ...\n}, [gameState.当前地点, gameState.剧情, gameState.世界坐标, gameState.当前楼层]);",
+      "suggested_issue": "将 gameState.地图（或其关键字段）加入依赖，或将 mapData 通过参数显式传入。",
+      "confidence": 0.55
+    },
+    {
+      "id": "F-003",
+      "title": "性能检测在非浏览器环境会抛错",
+      "priority": "medium",
+      "category": "runtime-env",
+      "description": "detectPerformanceMode 直接访问 navigator；在 SSR/测试环境或非浏览器上下文会抛 ReferenceError，阻塞渲染。",
+      "file": "hooks/usePerformanceMode.ts",
+      "line": 17,
+      "snippet": "const detectPerformanceMode = (): PerformanceMode => {\n  const nav = navigator as any;\n  const deviceMemory = nav.deviceMemory || 4;",
+      "suggested_issue": "增加 typeof navigator !== 'undefined' 守卫并提供默认值。",
+      "confidence": 0.6
+    },
+    {
+      "id": "F-004",
+      "title": "装备/卸下指令去重逻辑可能保留重复项",
+      "priority": "medium",
+      "category": "queue-dedupe",
+      "description": "对同一 slot 的 EQUIP/UNEQUIP，如果已有同类指令，过滤逻辑会保留旧指令并追加新指令，产生重复命令；可能导致执行多次或顺序混乱。",
+      "file": "hooks/gameLogic/commandQueue.ts",
+      "line": 37,
+      "snippet": "if ((nextItem.kind === 'EQUIP' || nextItem.kind === 'UNEQUIP') && nextItem.slotKey) {\n    next = next.filter(c => {\n        if (!(c.kind === 'EQUIP' || c.kind === 'UNEQUIP')) return true;\n        if (c.slotKey !== nextItem.slotKey) return true;\n        return c.kind === nextItem.kind;\n    });\n}",
+      "suggested_issue": "同 slot 的装备/卸下指令应始终替换旧项，避免重复。",
+      "confidence": 0.58
+    },
+    {
+      "id": "F-005",
+      "title": "记忆摘要异步流程可能使用过期状态",
+      "priority": "high",
+      "category": "async-stale-state",
+      "description": "confirmMemorySummary await 后直接调用 applyMemorySummary，但依赖 memorySummaryState 的闭包值；若期间状态变化，可能将摘要应用到错误类型/条目。",
+      "file": "hooks/gameLogic/memorySummary.ts",
+      "line": 73,
+      "snippet": "const summaryText = await generateMemorySummary(fakeLogs, memorySummaryState.type, settings);\nconst normalizedSummary = normalize(summaryText);\napplyMemorySummary(normalizedSummary);",
+      "suggested_issue": "使用 ref 保存最新 memorySummaryState，或把必要字段作为参数传给 applyMemorySummary。",
+      "confidence": 0.62
+    }
+  ]
+}

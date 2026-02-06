@@ -1,4 +1,5 @@
-﻿import { InventoryItem } from '../types';
+import { InventoryItem } from '../types';
+import { IconName } from './iconMapper';
 
 const WEAPON_TYPES = new Set([
   'weapon',
@@ -165,4 +166,53 @@ export const ensureTypeTag = (item: InventoryItem, category: ItemCategory): Inve
               ? 'loot'
               : 'loot';
   return { ...item, 类型: type };
+};
+
+export const getItemIconName = (item: InventoryItem): IconName => {
+  if (!item) return 'Backpack';
+  const category = getItemCategory(item);
+  const name = item.名称 || '';
+  
+  if (category === 'WEAPON') {
+    if (name.includes('剑') || name.includes('Sword')) return 'WeaponSword';
+    if (name.includes('匕首') || name.includes('短刀') || name.includes('Dagger')) return 'WeaponDagger';
+    if (name.includes('斧') || name.includes('Axe')) return 'WeaponAxe';
+    if (name.includes('枪') || name.includes('矛') || name.includes('Spear')) return 'WeaponSpear';
+    if (name.includes('弓') || name.includes('Bow')) return 'WeaponBow';
+    if (name.includes('杖') || name.includes('Staff')) return 'WeaponStaff';
+    if (name.includes('锤') || name.includes('Hammer')) return 'WeaponHammer';
+    if (name.includes('拳') || name.includes('爪') || name.includes('Fist')) return 'WeaponFist';
+    return 'WeaponSword';
+  }
+  
+  if (category === 'ARMOR') {
+    const slot = getDefaultEquipSlot(item);
+    if (slot.includes('头')) return 'SlotHead';
+    if (slot.includes('身') || slot.includes('胸')) return 'SlotBody';
+    if (slot.includes('手')) return 'SlotHand';
+    if (slot.includes('腿')) return 'SlotLegs';
+    if (slot.includes('足') || slot.includes('脚') || slot.includes('靴')) return 'SlotFeet';
+    if (slot.includes('饰品') || slot.includes('指环') || slot.includes('项链')) return 'SlotAccessory';
+    return 'Shield';
+  }
+  
+  if (category === 'CONSUMABLE') {
+    if (name.includes('药') || name.includes('Potion')) return 'Potion';
+    if (name.includes('卷轴') || name.includes('书') || name.includes('Scroll')) return 'Scroll';
+    if (name.includes('肉') || name.includes('Food')) return 'ItemConsumable'; 
+    return 'ItemConsumable';
+  }
+  
+  if (category === 'MATERIAL') {
+    if (name.includes('矿') || name.includes('金') || name.includes('Ingot')) return 'ItemMaterial';
+    if (name.includes('革') || name.includes('皮')) return 'ItemMaterial';
+    if (name.includes('骨')) return 'ItemMaterial';
+    return 'ItemMaterial';
+  }
+
+  if (category === 'KEY_ITEM') return 'Key';
+  
+  if (category === 'LOOT') return 'Loot';
+
+  return 'Backpack'; 
 };

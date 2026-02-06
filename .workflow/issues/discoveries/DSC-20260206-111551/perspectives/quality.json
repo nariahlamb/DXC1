@@ -1,0 +1,43 @@
+{
+  "perspective": "quality",
+  "analyzed_at": "2026-02-06T11:15:51Z",
+  "files_analyzed": 86,
+  "findings": [
+    {
+      "id": "F-001",
+      "title": "默认设置重复定义易产生漂移",
+      "priority": "medium",
+      "category": "duplication",
+      "description": "DEFAULT_SETTINGS 在 useAppSettings 与 useGameLogic 中各有一份，字段不完全一致，后续修改容易遗漏导致行为不一致。",
+      "file": "hooks/useAppSettings.ts",
+      "line": 27,
+      "snippet": "export const DEFAULT_SETTINGS: AppSettings = {\n    backgroundImage: '',\n    fontSize: 'medium',",
+      "suggested_issue": "抽取为单一来源（如 types/defaults.ts），由两处引用。",
+      "confidence": 0.7
+    },
+    {
+      "id": "F-002",
+      "title": "调试全局变量在生产环境暴露",
+      "priority": "low",
+      "category": "debugging-leak",
+      "description": "useGameLogic 无条件挂载 __DXC_DEBUG_BUILD 等全局变量，可能泄露构建信息并增加维护负担。",
+      "file": "hooks/useGameLogic.ts",
+      "line": 879,
+      "snippet": "const DEBUG_BUILD_TAG = '2026-02-02-1945';\n\nif (typeof window !== 'undefined') {\n    (window as any).__DXC_DEBUG_BUILD = DEBUG_BUILD_TAG;\n}",
+      "suggested_issue": "仅在开发/调试模式下注册调试全局，或用环境开关控制。",
+      "confidence": 0.55
+    },
+    {
+      "id": "F-003",
+      "title": "GameInterface 单文件过大、职责过杂",
+      "priority": "medium",
+      "category": "large-component",
+      "description": "GameInterface.tsx 约 744 行，包含桌面/移动、Modal 管理、命令队列等多职责，维护成本高。",
+      "file": "components/GameInterface.tsx",
+      "line": 2,
+      "snippet": "import React, { useMemo, useState, useEffect, Suspense, lazy } from 'react';\nimport { TopNav } from './game/TopNav';\nimport { LeftPanel } from './game/LeftPanel';\nimport { CenterPanel } from './game/CenterPanel';",
+      "suggested_issue": "拆分为容器组件 + 子模块（如 modal 管理器、移动视图容器）。",
+      "confidence": 0.6
+    }
+  ]
+}

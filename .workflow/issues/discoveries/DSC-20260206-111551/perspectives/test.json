@@ -1,0 +1,43 @@
+{
+  "perspective": "test",
+  "analyzed_at": "2026-02-06T11:15:51Z",
+  "files_analyzed": 86,
+  "findings": [
+    {
+      "id": "F-001",
+      "title": "核心 useGameLogic 缺少单元测试",
+      "priority": "high",
+      "category": "missing-tests-core",
+      "description": "useGameLogic 承担大量状态迁移/存档/AI 交互逻辑，但无测试覆盖，回归风险高。",
+      "file": "hooks/useGameLogic.ts",
+      "line": 191,
+      "snippet": "export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) => {\n    const [gameState, setGameState] = useState<GameState>(() => {",
+      "suggested_issue": "为存档迁移、自动保存、世界更新调度等关键路径补充单元测试。",
+      "confidence": 0.8
+    },
+    {
+      "id": "F-002",
+      "title": "命令队列去重与消费逻辑缺少测试",
+      "priority": "medium",
+      "category": "missing-tests-queue",
+      "description": "commandQueue 的去重/消费行为对战斗与装备流程关键，缺少测试容易引入重复指令或顺序问题。",
+      "file": "hooks/gameLogic/commandQueue.ts",
+      "line": 28,
+      "snippet": "const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;\nconst nextItem: CommandItem = { id, text: cmd, undoAction, dedupeKey, ...meta };\nsetCommandQueue(prev => {\n    let next = prev;",
+      "suggested_issue": "增加 addToQueue 去重、EQUIP/UNEQUIP 替换、consumeCommandQueue 行为测试。",
+      "confidence": 0.75
+    },
+    {
+      "id": "F-003",
+      "title": "地图交互缩放/拖拽缺少交互测试",
+      "priority": "medium",
+      "category": "missing-tests-interaction",
+      "description": "useMapInteraction 处理滚轮缩放/触摸缩放与拖拽，逻辑复杂且易回归，暂无覆盖。",
+      "file": "components/game/map/hooks/useMapInteraction.ts",
+      "line": 1,
+      "snippet": "import { useCallback, useRef, useEffect } from 'react';\nimport type { MouseEvent, RefObject, TouchEvent } from 'react';\nimport { clampScale, computeZoomAnchor, normalizeWheelDelta } from '../../../../utils/mapMath.ts';",
+      "suggested_issue": "增加事件模拟测试，覆盖滚轮缩放、双指缩放、拖拽边界。",
+      "confidence": 0.7
+    }
+  ]
+}

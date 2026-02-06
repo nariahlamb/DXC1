@@ -1,0 +1,43 @@
+{
+  "id": "QUE-20260206141343",
+  "status": "completed",
+  "issue_ids": [
+    "ISS-DSC-008"
+  ],
+  "tasks": [],
+  "conflicts": [],
+  "_metadata": {
+    "version": "2.1",
+    "total_tasks": 1,
+    "pending_count": 0,
+    "executing_count": 0,
+    "completed_count": 1,
+    "failed_count": 0,
+    "updated_at": "2026-02-06T14:20:24.557Z"
+  },
+  "solutions": [
+    {
+      "item_id": "S-1",
+      "issue_id": "ISS-DSC-008",
+      "solution_id": "SOL-ISS-DSC-008-h808",
+      "status": "completed",
+      "execution_order": 1,
+      "execution_group": "P1",
+      "depends_on": [],
+      "semantic_priority": 0.5,
+      "task_count": 1,
+      "files_touched": [
+        "tests/useMemorySummaryManager.test.tsx"
+      ],
+      "started_at": "2026-02-06T14:13:45.134Z",
+      "completed_at": "2026-02-06T14:20:24.552Z",
+      "result": {
+        "summary": "Added rejection-path unit test for memory summary manager",
+        "verification": [
+          "npm test -- tests/useMemorySummaryManager.test.tsx",
+          "npm run build"
+        ]
+      }
+    }
+  ]
+}

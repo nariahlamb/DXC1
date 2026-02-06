@@ -1,0 +1,42 @@
+{
+  "id": "QUE-20260206141356",
+  "status": "completed",
+  "issue_ids": [
+    "ISS-DSC-001"
+  ],
+  "tasks": [],
+  "conflicts": [],
+  "_metadata": {
+    "version": "2.1",
+    "total_tasks": 1,
+    "pending_count": 0,
+    "executing_count": 0,
+    "completed_count": 1,
+    "failed_count": 0,
+    "updated_at": "2026-02-06T14:20:23.573Z"
+  },
+  "solutions": [
+    {
+      "item_id": "S-1",
+      "issue_id": "ISS-DSC-001",
+      "solution_id": "SOL-ISS-DSC-001-a101",
+      "status": "completed",
+      "execution_order": 1,
+      "execution_group": "P1",
+      "depends_on": [],
+      "semantic_priority": 0.5,
+      "task_count": 1,
+      "files_touched": [
+        "hooks/gameLogic/memorySummary.ts"
+      ],
+      "completed_at": "2026-02-06T14:20:23.568Z",
+      "result": {
+        "summary": "Expanded auto-processing dependencies and dedup guard for processing payload",
+        "verification": [
+          "npm test -- tests/useMemorySummaryManager.test.tsx",
+          "npm run build"
+        ]
+      }
+    }
+  ]
+}

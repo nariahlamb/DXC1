@@ -39,6 +39,7 @@ const NotesModal = lazy(() => import('./game/modals/NotesModal').then(m => ({ de
 
 import { useGameLogic } from '../hooks/useGameLogic';
 import { buildPreviewState } from '../utils/previewState';
+import { buildPreviewCommands } from '../utils/commandPreview';
 import { resolveLocationHierarchy } from '../utils/mapSystem';
 import { getDefaultEquipSlot } from '../utils/itemUtils';
 import { computeInventoryWeight, computeMaxCarry } from '../utils/characterMath';
@@ -198,6 +199,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
   const hasMagicPhone = (gameState.背包 || []).some(item => item.名称 === '魔石通讯终端');
   const combatUIEnabled = settings.enableCombatUI !== false;
   const activeCommands = isProcessing ? pendingCommands : commandQueue;
+  const previewCommands = buildPreviewCommands(isProcessing, pendingCommands, commandQueue);
   const handleToggleCombatUI = () => {
       saveSettings({ ...settings, enableCombatUI: !combatUIEnabled });
   };
@@ -230,8 +232,8 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
   };
 
   const previewState = useMemo(
-      () => buildPreviewState(gameState, activeCommands as any),
-      [gameState, activeCommands]
+      () => buildPreviewState(gameState, previewCommands as any),
+      [gameState, previewCommands]
   );
   const locationHierarchy = useMemo(
       () => resolveLocationHierarchy(gameState.地图, gameState.当前地点),
@@ -329,15 +331,24 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
     <div
         data-theme={isHellMode ? 'hell' : 'default'}
         className="w-full fixed inset-0 flex flex-col bg-dungeon-black font-body text-hestia-blue-100 overflow-hidden h-[100dvh]"
-        style={settings.backgroundImage ? { backgroundImage: `url(${settings.backgroundImage})`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}}
+        style={settings.backgroundImage ? { backgroundImage: `url(${settings.backgroundImage})`, backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat' } : {}}
     >
-        {!settings.backgroundImage && (
-            <div className="absolute inset-0 pointer-events-none z-0">
-                <div className="absolute inset-0 bg-noise opacity-30" />
-                <div className="absolute inset-0 bg-gradient-to-t from-dungeon-black/90 via-dungeon-black/40 to-transparent" />
-                <div className="absolute inset-0 bg-black/20 backdrop-blur-[2px]" />
-            </div>
-        )}
+        {/* Background Overlay Layer */}
+        <div className="absolute inset-0 pointer-events-none z-0">
+            {!settings.backgroundImage ? (
+                <>
+                    {/* Default background effects when no custom image */}
+                    <div className="absolute inset-0 bg-noise opacity-30" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-dungeon-black/90 via-dungeon-black/40 to-transparent" />
+                    <div className="absolute inset-0 bg-black/20 backdrop-blur-[2px]" />
+                </>
+            ) : (
+                <>
+                    {/* Light overlay for custom background to ensure text readability */}
+                    <div className="absolute inset-0 bg-black/30" />
+                </>
+            )}
+        </div>
         {phoneNotifications.length > 0 && (
             <div className="absolute top-[calc(1rem+env(safe-area-inset-top))] right-4 z-50 space-y-2 pointer-events-none">
                 {phoneNotifications.map(note => (
@@ -705,7 +716,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
         />
 
         <MemorySummaryModal
-            isOpen={!!memorySummaryState}
+            isOpen={!!memorySummaryState && memorySummaryState.phase !== 'processing'}
             phase={memorySummaryState?.phase || 'preview'}
             type={memorySummaryState?.type || 'S2M'}
             entries={memorySummaryState?.entries || []}

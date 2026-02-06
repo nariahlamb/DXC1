@@ -1,0 +1,55 @@
+{
+  "perspective": "quality",
+  "analyzed_at": "2026-02-06T13:53:08Z",
+  "files_analyzed": 86,
+  "findings": [
+    {
+      "id": "F-001",
+      "title": "CharacterCreation 使用 @ts-ignore 绕过类型系统",
+      "priority": "high",
+      "category": "type-safety",
+      "description": "角色创建关键路径直接忽略类型检查，会掩盖 createNewGameState 参数签名漂移。",
+      "file": "components/CharacterCreation.tsx",
+      "line": 40,
+      "snippet": "// @ts-ignore",
+      "suggested_issue": "移除 @ts-ignore，补齐 createNewGameState 调用签名与类型定义。",
+      "confidence": 0.9
+    },
+    {
+      "id": "F-002",
+      "title": "useGameLogic 关键状态写入函数依赖 any",
+      "priority": "medium",
+      "category": "typing-debt",
+      "description": "updateStateByPath 入口参数与多个调用点采用 any，降低编译期约束并扩大运行期错误面。",
+      "file": "hooks/useGameLogic.ts",
+      "line": 371,
+      "snippet": "const updateStateByPath = (state: any, path: string, value: any, action: string): { success: boolean, error?: string } => {",
+      "suggested_issue": "为 command->state 映射引入受限类型（discriminated union），逐步替代 any。",
+      "confidence": 0.86
+    },
+    {
+      "id": "F-003",
+      "title": "SettingsContext 暴露了占位 noop API",
+      "priority": "medium",
+      "category": "dead-code-api",
+      "description": "对外导出的 handleUpdateParams 为空实现，与注释“should receive this as prop”冲突，容易被误用。",
+      "file": "components/game/modals/settings/SettingsContext.tsx",
+      "line": 496,
+      "snippet": "const exportedHandleUpdateParams = (id: string, paramKey: string, value: any) => {",
+      "suggested_issue": "移除或替换占位导出 API，统一通过 props/context 传递真实 handler。",
+      "confidence": 0.83
+    },
+    {
+      "id": "F-004",
+      "title": "SettingsModal UI 参数更新使用 any 强转",
+      "priority": "low",
+      "category": "type-consistency",
+      "description": "fontSize 更新路径通过 as any 强转，弱化了 small/medium/large 枚举约束。",
+      "file": "components/game/modals/SettingsModal.tsx",
+      "line": 584,
+      "snippet": "setFormData(prev => ({...prev, fontSize: size as any}));",
+      "suggested_issue": "将 fontSize 提升为字面量联合类型并移除 any 强转。",
+      "confidence": 0.72
+    }
+  ]
+}

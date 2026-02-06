@@ -12,19 +12,23 @@ interface CharacterCreationProps {
   onBack: () => void;
 }
 
+type Gender = '男' | '女';
+type RaceId = 'Human' | 'Elf' | 'Dwarf' | 'Pallum' | 'Amazon' | 'Beastman';
+type InitialPackage = 'standard' | 'combat' | 'survival' | 'wealth';
+
 export const CharacterCreation: React.FC<CharacterCreationProps> = ({ onComplete, onBack }) => {
   const [name, setName] = useState('');
-  const [gender, setGender] = useState<'男' | '女'>('男');
-  const [race, setRace] = useState('Human');
+  const [gender, setGender] = useState<Gender>('男');
+  const [race, setRace] = useState<RaceId>('Human');
   const [age, setAge] = useState(14);
   const [birthMonth, setBirthMonth] = useState('01');
   const [birthDay, setBirthDay] = useState('01');
   const [appearance, setAppearance] = useState('');
   const [background, setBackground] = useState('');
   const [difficulty, setDifficulty] = useState<Difficulty>(Difficulty.NORMAL);
-  const [initialPackage, setInitialPackage] = useState<'standard' | 'combat' | 'survival' | 'wealth'>('standard');
+  const [initialPackage, setInitialPackage] = useState<InitialPackage>('standard');
 
-  const races = [
+  const races: Array<{ id: RaceId; label: string }> = [
       { id: 'Human', label: '人类' },
       { id: 'Elf', label: '精灵' },
       { id: 'Dwarf', label: '矮人' },
@@ -32,12 +36,18 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({ onComplete
       { id: 'Amazon', label: '亚马逊' },
       { id: 'Beastman', label: '兽人' }
   ];
+  const genders: Gender[] = ['男', '女'];
+  const packageOptions: Array<{ id: InitialPackage; label: string; desc: string }> = [
+      { id: 'standard', label: 'STD', desc: '基础物资' },
+      { id: 'combat', label: 'ATK', desc: '战斗补给' },
+      { id: 'survival', label: 'SUR', desc: '野外生存' },
+      { id: 'wealth', label: 'GLD', desc: '启动资金' }
+  ];
 
   const handleSubmit = (e: React.FormEvent) => {
       e.preventDefault();
       if (!name.trim()) return;
       const birthday = `${birthMonth}-${birthDay}`;
-      // @ts-ignore
       const newState = createNewGameState(name, gender, race, age, birthday, appearance, background, difficulty, initialPackage);
       onComplete(newState);
   };
@@ -161,11 +171,11 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({ onComplete
                                 <div className="space-y-1.5">
                                      <Label>Gender / 性别</Label>
                                      <div className="flex gap-1 h-[52px]">
-                                         {['男', '女'].map(g => (
+                                         {genders.map(g => (
                                              <button
                                                 type="button"
                                                 key={g}
-                                                onClick={() => setGender(g as any)}
+                                                onClick={() => setGender(g)}
                                                 className={`flex-1 font-bold text-sm transition-all border border-transparent
                                                     ${gender === g ? 'bg-white/10 text-white border-white/20' : 'bg-black/30 text-zinc-500 hover:text-zinc-300'}
                                                 `}
@@ -284,17 +294,12 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({ onComplete
                              {/* Initial Package */}
                              <div className="space-y-2">
                                  <Label>Standard Issue / 初始补给</Label>
-                                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                                     {[
-                                        { id: 'standard', label: 'STD', desc: '基础物资' },
-                                        { id: 'combat', label: 'ATK', desc: '战斗补给' },
-                                        { id: 'survival', label: 'SUR', desc: '野外生存' },
-                                        { id: 'wealth', label: 'GLD', desc: '启动资金' }
-                                     ].map(p => (
+                                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                                    {packageOptions.map(p => (
                                          <button
                                             type="button"
                                             key={p.id}
-                                            onClick={() => setInitialPackage(p.id as any)}
+                                            onClick={() => setInitialPackage(p.id)}
                                             className={`p-2 border transition-all text-left group
                                                 ${initialPackage === p.id 
                                                     ? (isHell ? 'bg-red-900/20 border-red-600/50' : 'bg-cyan-900/20 border-cyan-600/50')

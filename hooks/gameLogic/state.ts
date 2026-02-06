@@ -36,6 +36,32 @@ export const migrateNpcActionsToTracking = (state: GameState): GameState => {
     };
 };
 
+const normalizeConfidantPresence = (confidant: any) => {
+    if (!confidant || typeof confidant !== 'object') return confidant;
+
+    const status = confidant.当前状态;
+    const hasStatus = typeof status === 'string' && status.length > 0;
+    const hasPresence = typeof confidant.是否在场 === 'boolean';
+
+    let normalizedPresence: boolean | undefined = hasPresence ? confidant.是否在场 : undefined;
+    if (status === '在场') normalizedPresence = true;
+    if (status === '离场' || status === '死亡' || status === '失踪') normalizedPresence = false;
+
+    const normalizedStatus = hasStatus
+        ? status
+        : (typeof normalizedPresence === 'boolean' ? (normalizedPresence ? '在场' : '离场') : undefined);
+
+    const presenceUnchanged = normalizedPresence === confidant.是否在场;
+    const statusUnchanged = normalizedStatus === undefined || normalizedStatus === confidant.当前状态;
+    if (presenceUnchanged && statusUnchanged) return confidant;
+
+    return {
+        ...confidant,
+        ...(typeof normalizedPresence === 'boolean' ? { 是否在场: normalizedPresence } : {}),
+        ...(normalizedStatus ? { 当前状态: normalizedStatus } : {})
+    };
+};
+
 export const ensureDerivedStats = (state: GameState): GameState => {
     if (!state?.角色) return state;
     const baseAbilities = state.角色.隐藏基础能力 || { 力量: 0, 耐久: 0, 灵巧: 0, 敏捷: 0, 魔力: 0 };
@@ -73,8 +99,13 @@ export const ensureDerivedStats = (state: GameState): GameState => {
     const nextCurrentHp = hasBodyParts
         ? Object.values(nextBodyParts || {}).reduce((sum: number, p: any) => sum + (p?.当前 || 0), 0)
         : Math.min(state.角色.生命值 || maxHp, maxHp);
+    const nextConfidants = Array.isArray(state.社交)
+        ? state.社交.map(normalizeConfidantPresence)
+        : state.社交;
+
     return {
         ...state,
+        社交: nextConfidants,
         角色: {
             ...state.角色,
             最大负重: maxCarry,

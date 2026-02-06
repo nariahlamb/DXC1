@@ -1,28 +1,31 @@
 import React, { useState } from 'react';
-import { Star, Zap, Sparkles, BookOpen, Scroll } from 'lucide-react';
+import { Star, Zap, Sparkles, Scroll } from 'lucide-react';
 import { Skill, MagicSpell } from '../../../types';
 import { ModalWrapper } from '../../ui/ModalWrapper';
+import Icons from '../../../utils/iconMapper';
 import clsx from 'clsx';
 
-const COLOR_ICONS: Record<string, string> = {
-  WEAPON: 'https://api.iconify.design/fluent-emoji-flat:crossed-swords.svg',
-  ARMOR: 'https://api.iconify.design/fluent-emoji-flat:shield.svg',
-  CONSUMABLE: 'https://api.iconify.design/fluent-emoji-flat:alembic.svg',
-  MATERIAL: 'https://api.iconify.design/fluent-emoji-flat:herb.svg',
-  KEY_ITEM: 'https://api.iconify.design/fluent-emoji-flat:package.svg',
-  LOOT: 'https://api.iconify.design/fluent-emoji-flat:coin.svg',
-  DEFAULT: 'https://api.iconify.design/fluent-emoji-flat:package.svg',
-  MAGIC: 'https://api.iconify.design/fluent-emoji-flat:sparkles.svg',
-  SKILL: 'https://api.iconify.design/fluent-emoji-flat:high-voltage.svg',
-  '主动': 'https://api.iconify.design/fluent-emoji-flat:zap.svg',
-  '被动': 'https://api.iconify.design/fluent-emoji-flat:blue-book.svg',
-  '支援': 'https://api.iconify.design/fluent-emoji-flat:handshake.svg',
-  '治愈': 'https://api.iconify.design/fluent-emoji-flat:heart-with-ribbon.svg',
-  '攻击': 'https://api.iconify.design/fluent-emoji-flat:crossed-swords.svg',
-  '强化': 'https://api.iconify.design/fluent-emoji-flat:upwards-button.svg'
+// Category to Icon mapping using the new icon system
+const CATEGORY_ICONS: Record<string, React.ElementType> = {
+  WEAPON: Icons.Sword,
+  ARMOR: Icons.Shield,
+  CONSUMABLE: Icons.Potion,
+  MATERIAL: Icons.ItemMaterial,
+  KEY_ITEM: Icons.Key,
+  LOOT: Icons.Gold,
+  DEFAULT: Icons.Backpack,
+  MAGIC: Icons.Magic,
+  SKILL: Icons.Skill,
+  '主动': Icons.SkillActive,
+  '被动': Icons.SkillPassive,
+  '支援': Icons.SkillSupport,
+  '治愈': Icons.SkillHeal,
+  '攻击': Icons.SkillActive,
+  '强化': Icons.SkillBuff
 };
 
 const getAbilityIcon = (ability: any, defaultType: string, size = 32) => {
+  // If ability has a custom icon URL, use it
   if (ability.图标) {
     const iconUrl = ability.图标.includes(':') && !ability.图标.startsWith('http') 
         ? `https://api.iconify.design/${ability.图标}.svg`
@@ -30,8 +33,9 @@ const getAbilityIcon = (ability: any, defaultType: string, size = 32) => {
     return <img src={iconUrl} alt={ability.名称} style={{ width: size, height: size }} className="drop-shadow-md object-contain" />;
   }
   
-  const iconUrl = COLOR_ICONS[ability.类别] || COLOR_ICONS[defaultType];
-  return <img src={iconUrl} alt={ability.名称} style={{ width: size, height: size }} className="drop-shadow-md object-contain" />;
+  // Otherwise use the new icon system
+  const IconComponent = CATEGORY_ICONS[ability.类别] || CATEGORY_ICONS[defaultType] || Icons.Backpack;
+  return <IconComponent size={size} className="drop-shadow-md" />;
 };
 
 interface SkillsModalProps {
@@ -235,7 +239,7 @@ export const SkillsModal: React.FC<SkillsModalProps> = ({ isOpen, onClose, skill
         isOpen={isOpen}
         onClose={onClose}
         title="Abilities"
-        icon={<BookOpen size={20} />}
+        icon={<Icons.Book size={20} />}
         size="l"
         theme="monitor"
         className="flex flex-col"

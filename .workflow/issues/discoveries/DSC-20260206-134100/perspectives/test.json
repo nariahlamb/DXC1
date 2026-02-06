@@ -1,0 +1,55 @@
+{
+  "perspective": "test",
+  "analyzed_at": "2026-02-06T13:53:08Z",
+  "files_analyzed": 86,
+  "findings": [
+    {
+      "id": "F-001",
+      "title": "useGameLogic 核心行为测试覆盖不足",
+      "priority": "high",
+      "category": "missing-tests-core",
+      "description": "当前仅覆盖 legacy memory 缺失与 auto-save 两个场景，未覆盖世界更新调度、命令队列、phone sync 等关键路径。",
+      "file": "tests/useGameLogic.legacy-save.test.tsx",
+      "line": 13,
+      "snippet": "describe('useGameLogic legacy save', () => {",
+      "suggested_issue": "为 useGameLogic 增加 world update、command queue、phone sync 的单元测试。",
+      "confidence": 0.9
+    },
+    {
+      "id": "F-002",
+      "title": "SettingsModal 缺少对应组件测试",
+      "priority": "high",
+      "category": "missing-tests-ui",
+      "description": "SettingsModal 文件规模大且包含存储扫描、导入导出与 AI 配置路径，但未发现同名测试文件。",
+      "file": "components/game/modals/SettingsModal.tsx",
+      "line": 1,
+      "snippet": "import React, { useState, useEffect, useRef } from 'react';",
+      "suggested_issue": "补充 SettingsModal 关键交互测试（存储扫描、导入失败、配置保存）。",
+      "confidence": 0.88
+    },
+    {
+      "id": "F-003",
+      "title": "memorySummary 失败分支缺乏测试",
+      "priority": "medium",
+      "category": "missing-tests-error-path",
+      "description": "hook 中存在 generateMemorySummary 异常分支并回退状态，但测试仅覆盖成功路径。",
+      "file": "hooks/gameLogic/memorySummary.ts",
+      "line": 111,
+      "snippet": "} catch (e) {",
+      "suggested_issue": "新增 memorySummary rejection 场景测试，断言 state 回退与后续交互不阻塞。",
+      "confidence": 0.9
+    },
+    {
+      "id": "F-004",
+      "title": "useAppSettings 迁移逻辑缺少回归测试",
+      "priority": "medium",
+      "category": "missing-tests-migration",
+      "description": "renameMap 与 context/prompt merge 逻辑分支较多，当前未见针对旧配置迁移的测试用例。",
+      "file": "hooks/useAppSettings.ts",
+      "line": 81,
+      "snippet": "const renameMap: Record<string, string> = {",
+      "suggested_issue": "增加旧配置迁移测试，覆盖 renameMap、extraModules 与 context merge。",
+      "confidence": 0.8
+    }
+  ]
+}

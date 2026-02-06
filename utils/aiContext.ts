@@ -603,3 +603,161 @@ export const buildPlayerDataContext = (playerData: GameState["角色"], difficul
         : cleanPlayerData;
     return `[玩家数据 (Player Data)]\n${JSON.stringify(filteredPlayerData, null, 2)}`;
 };
+
+export interface NpcSimulationSnapshot {
+    npcName: string;
+    location?: string;
+    actionOneLine?: string;
+    expectedEnd?: string;
+    keywords: string[];
+}
+
+const normalizeMatchText = (value: string) => value.replace(/[\s·・、,，。.!?！？:：;；"'“”‘’()（）\[\]{}<>《》]/g, '').toLowerCase();
+
+const buildFuzzyTokens = (token: string, limit: number = 12) => {
+    const output: string[] = [];
+    const normalized = token.trim();
+    if (!normalized) return output;
+    if (normalized.length <= 2) return output;
+    const seen = new Set<string>();
+    const addToken = (value: string) => {
+        if (!value || value.length < 2 || seen.has(value)) return;
+        if (seen.size >= limit) return;
+        seen.add(value);
+        output.push(value);
+    };
+    if (normalized.length <= 4) {
+        addToken(normalized.slice(0, 2));
+        addToken(normalized.slice(-2));
+        if (normalized.length === 4) {
+            addToken(normalized.slice(1, 3));
+        }
+        return output;
+    }
+    addToken(normalized.slice(0, 2));
+    addToken(normalized.slice(-2));
+    addToken(normalized.slice(0, 3));
+    addToken(normalized.slice(-3));
+    for (let i = 1; i < normalized.length - 2 && seen.size < limit; i += 2) {
+        addToken(normalized.slice(i, i + 2));
+    }
+    return output;
+};
+
+const extractLocationKeywords = (location?: string): string[] => {
+    if (!location || typeof location !== 'string') return [];
+    const trimmed = location.trim();
+    if (!trimmed) return [];
+    const keywords = new Set<string>([trimmed]);
+    trimmed.split(/[·・、\s/|]|的/).forEach(part => {
+        const token = part.trim();
+        if (token && token !== trimmed) keywords.add(token);
+    });
+    Array.from(keywords).forEach(token => {
+        buildFuzzyTokens(token).forEach(fuzzy => keywords.add(fuzzy));
+    });
+    return Array.from(keywords);
+};
+
+const parseGameTimeParts = (input?: string) => {
+    if (!input) return null;
+    const dayMatch = input.match(/第?(\d+)日/);
+    const timeMatch = input.match(/(\d{1,2}):(\d{2})/);
+    if (!dayMatch || !timeMatch) return null;
+    const day = parseInt(dayMatch[1], 10);
+    const hour = parseInt(timeMatch[1], 10);
+    const minute = parseInt(timeMatch[2], 10);
+    if ([day, hour, minute].some(n => Number.isNaN(n))) return null;
+    return { day, hour, minute };
+};
+
+const gameTimeToMinutes = (input?: string) => {
+    const parts = parseGameTimeParts(input);
+    if (!parts) return null;
+    return parts.day * 24 * 60 + parts.hour * 60 + parts.minute;
+};
+
+const filterActiveNpcSimulations = (
+    npcSimulations: NpcSimulationSnapshot[],
+    currentGameTime?: string
+) => {
+    if (!Array.isArray(npcSimulations) || npcSimulations.length === 0) return [];
+    const nowMinutes = gameTimeToMinutes(currentGameTime);
+    if (nowMinutes === null) return npcSimulations;
+    const filtered = npcSimulations.filter(sim => {
+        if (!sim?.expectedEnd) return true;
+        const endMinutes = gameTimeToMinutes(sim.expectedEnd);
+        if (endMinutes === null) return true;
+        return endMinutes > nowMinutes;
+    });
+    return filtered.length > 0 ? filtered : npcSimulations;
+};
+
+export const buildNpcSimulationSnapshots = (gameState: GameState): NpcSimulationSnapshot[] => {
+    const tracking = Array.isArray(gameState.世界?.NPC后台跟踪) ? gameState.世界.NPC后台跟踪 : [];
+    if (tracking.length === 0) return [];
+    const confidantMap = new Map(
+        (gameState.社交 || []).map(c => [c.姓名, c])
+    );
+    return tracking
+        .map(track => {
+            const name = track?.NPC;
+            if (!name) return null;
+            const confidant = confidantMap.get(name);
+            const location = (track as any).地点 || track?.位置 || (track as any).位置详情 || '';
+            const action = track?.当前行动 || '';
+            const expectedEnd = (track as any).阶段结束时间 || track?.预计完成 || '';
+            const keywords = new Set<string>();
+            if (name) keywords.add(name);
+            if ((confidant as any)?.称号) keywords.add((confidant as any).称号);
+            if (location) extractLocationKeywords(location).forEach(k => keywords.add(k));
+            return {
+                npcName: name,
+                location,
+                actionOneLine: action,
+                expectedEnd: expectedEnd || undefined,
+                keywords: Array.from(keywords).filter(Boolean)
+            } as NpcSimulationSnapshot;
+        })
+        .filter(Boolean) as NpcSimulationSnapshot[];
+};
+
+export const buildIntersectionHintBlock = (
+    playerInput: string,
+    npcSimulations: NpcSimulationSnapshot[],
+    currentGameTime?: string
+): string => {
+    if (!playerInput || npcSimulations.length === 0) return "";
+    if (playerInput.includes('[产生交集]') || playerInput.includes('[可能产生交集]')) return "";
+    const content = playerInput.includes('[/用户指令]')
+        ? (playerInput.split('[/用户指令]').pop() || '').trim()
+        : playerInput;
+    const contentSources = [playerInput, content].filter(Boolean);
+    if (contentSources.length === 0) return "";
+    const normalizedSources = contentSources.map(source => normalizeMatchText(source));
+    const activeSimulations = filterActiveNpcSimulations(npcSimulations, currentGameTime);
+    if (activeSimulations.length === 0) return "";
+    const matches: NpcSimulationSnapshot[] = [];
+    const seen = new Set<string>();
+    activeSimulations.forEach(sim => {
+        if (!sim?.npcName || seen.has(sim.npcName)) return;
+        const hit = sim.keywords.some(k => {
+            if (!k) return false;
+            const normalizedKey = normalizeMatchText(k);
+            return contentSources.some(source => source.includes(k))
+                || (normalizedKey && normalizedSources.some(source => source.includes(normalizedKey)));
+        });
+        if (hit) {
+            matches.push(sim);
+            seen.add(sim.npcName);
+        }
+    });
+    if (matches.length === 0) return "";
+    const lines = matches.map(sim => {
+        const location = sim.location || "未知地点";
+        const action = sim.actionOneLine || "当前行动未知";
+        const endLabel = sim.expectedEnd ? `｜预计结束：${sim.expectedEnd}` : "";
+        return `- ${sim.npcName}｜地点：${location}｜行为：${action}${endLabel}`;
+    });
+    return `[可能产生交集]\n${lines.join('\n')}`;
+};

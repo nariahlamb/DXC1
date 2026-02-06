@@ -1,10 +1,10 @@
 import React, { useState, useMemo } from 'react';
-import { Package, Filter, X } from 'lucide-react';
 import { InventoryItem } from '../../types';
 import { getItemCategory, getQualityLabel, getTypeLabel, isWeaponItem, isArmorItem, getQualityRank, getDefaultEquipSlot } from '../../utils/itemUtils';
 import { InventoryItemCard, getRarityConfig, getItemIcon } from '../game/InventoryItemCard';
 import { BaseModal } from '../ui/base/BaseModal';
 import { BaseButton } from '../ui/base/BaseButton';
+import { Icons } from '../../utils/iconMapper';
 import clsx from 'clsx';
 
 interface MobileInventoryViewProps {
@@ -101,7 +101,7 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
 
                 {filteredItems.length === 0 && (
                      <div className="flex flex-col items-center justify-center py-32 opacity-30 text-content-muted">
-                        <Package size={64} className="mb-6 stroke-1 text-slate-500" />
+                        <Icons.Backpack size={64} className="mb-6 stroke-1 text-slate-500" />
                         <span className="text-sm font-bold uppercase tracking-widest text-slate-400">Inventory Empty</span>
                         <span className="text-xs text-slate-600 mt-2">No items in this category</span>
                     </div>
@@ -122,8 +122,8 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
                     {/* Header with Large Icon */}
                     <div className="flex flex-col items-center justify-center py-6 bg-surface-overlay rounded-2xl border border-white/5 relative overflow-hidden">
                         <div className={clsx("absolute inset-0 opacity-20", getRarityConfig(selectedItem.品质).bg)} />
-                        <div className={clsx("relative z-10 scale-[2.0] drop-shadow-2xl animate-float", getRarityConfig(selectedItem.品质).text)}>
-                            {getItemIcon(selectedItem, 48)}
+                        <div className="relative z-10 scale-[2.0] drop-shadow-2xl animate-float">
+                            {getItemIcon(selectedItem, 48, getRarityConfig(selectedItem.品质).text)}
                         </div>
                     </div>
 

@@ -26,7 +26,7 @@ const { generateMemorySummary } = await import('../utils/ai');
 describe('useMemorySummaryManager async state', () => {
   it('applies summary using the snapshot state, not the latest mutation', async () => {
     const d = deferred();
-    (generateMemorySummary as any).mockReturnValueOnce(d.promise);
+    (generateMemorySummary as any).mockReturnValueOnce(d.promise).mockResolvedValueOnce('M2L');
 
     const { result } = renderHook(() => {
       const [state, setState] = React.useState(createNewGameState('T', '男', 'Human'));
@@ -61,9 +61,42 @@ describe('useMemorySummaryManager async state', () => {
     await act(async () => {
       d.resolve('SUMMARY');
       await d.promise;
+      await Promise.resolve();
     });
 
-    // 预期：仍按 S2M 路径写入 mediumTerm
-    expect(result.current.state.记忆.mediumTerm.at(-1)).toBe('SUMMARY');
+    // 预期：S2M 仍能按启动快照写入 mediumTerm
+    expect(result.current.state.记忆.mediumTerm).toContain('SUMMARY');
+  });
+
+  it('clears summary state when generateMemorySummary rejects', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    (generateMemorySummary as any).mockRejectedValueOnce(new Error('boom'));
+
+    const { result } = renderHook(() => {
+      const [state, setState] = React.useState(createNewGameState('T', '男', 'Human'));
+      const mgr = useMemorySummaryManager({
+        settings: DEFAULT_SETTINGS,
+        setGameState: setState,
+        onResumePendingInteraction: () => {},
+        clearDraftInput: () => {}
+      });
+      return { state, setState, ...mgr };
+    });
+
+    act(() => {
+      result.current.setMemorySummaryState({
+        phase: 'processing',
+        type: 'S2M',
+        entries: [{ content: 'a', timestamp: 't', turnIndex: 1 }],
+        sourceCount: 1
+      });
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(result.current.memorySummaryState).toBeNull();
+    spy.mockRestore();
   });
 });

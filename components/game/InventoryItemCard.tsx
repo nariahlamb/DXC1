@@ -1,7 +1,8 @@
 import React from 'react';
-import { Package, Shield, Sword, Box, Gem, Beaker, Leaf, Sparkles, Wand2, Scroll } from 'lucide-react';
+import { Package } from 'lucide-react';
 import { InventoryItem } from '../../types';
-import { getItemCategory, normalizeQuality, getQualityLabel, getTypeLabel, isWeaponItem, isArmorItem } from '../../utils/itemUtils';
+import { getItemCategory, normalizeQuality, getTypeLabel, isWeaponItem, isArmorItem, getItemIconName } from '../../utils/itemUtils';
+import { getIcon } from '../../utils/iconMapper';
 import clsx from 'clsx';
 
 export interface InventoryItemCardProps {
@@ -53,60 +54,29 @@ export const getRarityConfig = (quality?: string) => {
   }
 };
 
-const COLOR_ICONS: Record<string, string> = {
-  WEAPON: 'https://api.iconify.design/fluent-emoji-flat:crossed-swords.svg',
-  ARMOR: 'https://api.iconify.design/fluent-emoji-flat:shield.svg',
-  CONSUMABLE: 'https://api.iconify.design/fluent-emoji-flat:alembic.svg',
-  MATERIAL: 'https://api.iconify.design/fluent-emoji-flat:herb.svg',
-  KEY_ITEM: 'https://api.iconify.design/fluent-emoji-flat:package.svg',
-  LOOT: 'https://api.iconify.design/fluent-emoji-flat:coin.svg',
-  DEFAULT: 'https://api.iconify.design/fluent-emoji-flat:package.svg',
-  MAGIC: 'https://api.iconify.design/fluent-emoji-flat:sparkles.svg',
-  SKILL: 'https://api.iconify.design/fluent-emoji-flat:high-voltage.svg'
-};
+export const getItemIcon = (item: InventoryItem, size = 24, className = '') => {
+  if (!item) return <Package size={size} className={className} />;
 
-export const getItemIcon = (item: InventoryItem, size = 24) => {
-  // If item specifically defines an icon
+  // 1. Specific Icon URL defined in item (Highest Priority)
   if (item.图标) {
     if (item.图标.startsWith('http') || item.图标.includes(':')) {
       const iconUrl = item.图标.includes(':') && !item.图标.startsWith('http') 
         ? `https://api.iconify.design/${item.图标}.svg`
         : item.图标;
-      return <img src={iconUrl} alt={item.名称} style={{ width: size, height: size }} className="drop-shadow-md object-contain" />;
+      return <img src={iconUrl} alt={item.名称} style={{ width: size, height: size }} className={clsx("drop-shadow-md object-contain", className)} />;
     }
   }
 
-  const cat = getItemCategory(item);
-  const props = { size, className: "drop-shadow-md" };
+  // 2. Use Mapped RPG Icon (via react-icons/gi or lucide)
+  const iconName = getItemIconName(item);
+  const IconComponent = getIcon(iconName);
   
-  // Try to get high quality color icon from mapping
-  let colorIconUrl = '';
-  if (isWeaponItem(item)) colorIconUrl = COLOR_ICONS.WEAPON;
-  else if (isArmorItem(item)) colorIconUrl = COLOR_ICONS.ARMOR;
-  else colorIconUrl = COLOR_ICONS[cat as keyof typeof COLOR_ICONS] || COLOR_ICONS.DEFAULT;
-
-  if (colorIconUrl) {
-    return (
-      <img 
-        src={colorIconUrl} 
-        alt={item.名称} 
-        style={{ width: size, height: size }} 
-        className="drop-shadow-md object-contain transition-transform duration-300" 
-      />
-    );
+  if (IconComponent) {
+    return <IconComponent size={size} className={clsx("drop-shadow-md", className)} />;
   }
 
-  // Fallback to Lucide-react
-  if (isWeaponItem(item)) return <Sword {...props} />;
-  if (isArmorItem(item)) return <Shield {...props} />;
-  
-  switch(cat) {
-      case 'LOOT': return <Gem {...props} />;
-      case 'CONSUMABLE': return <Beaker {...props} />;
-      case 'MATERIAL': return <Leaf {...props} />;
-      case 'KEY_ITEM': return <Box {...props} />;
-      default: return <Package {...props} />;
-  }
+  // 3. Fallback
+  return <Package size={size} className={className} />;
 };
 
 export const InventoryItemCard: React.FC<InventoryItemCardProps> = React.memo(({
@@ -157,10 +127,9 @@ export const InventoryItemCard: React.FC<InventoryItemCardProps> = React.memo(({
           {/* Icon */}
           <div className={clsx(
               "flex items-center justify-center transition-transform duration-300 group-hover:scale-110 group-hover:rotate-6",
-              isSelected && "scale-110",
-              rarity.text
+              isSelected && "scale-110"
           )}>
-              {getItemIcon(item, variant === 'grid' ? 32 : 24)}
+              {getItemIcon(item, variant === 'grid' ? 32 : 24, rarity.text)}
           </div>
 
           {/* Text Info */}

@@ -6,6 +6,7 @@ import { advanceGameTimeByMinutes, formatGameTime, gameTimeToMinutes, advanceDat
 import { ensurePhoneStateBase } from './gameLogic/phoneUtils';
 import { applyDynamicLandmarks } from '../utils/mapDynamic';
 import { ensureDerivedStats, migrateNpcActionsToTracking } from './gameLogic/state';
+import { applyFamousIpFirstTurnEnrichment, fetchFamousIpProfileWithAI } from '../utils/ipCharacterEnrichment';
 import { generateDungeonMasterResponse, generatePhoneResponse, generateWorldInfoResponse, DEFAULT_PROMPT_MODULES, DEFAULT_MEMORY_CONFIG, dispatchAIRequest, extractThinkingBlocks, parseAIResponseText, mergeThinkingSegments, resolveServiceConfig, generateServiceCommands, buildNpcSimulationSnapshots, buildIntersectionHintBlock } from '../utils/ai';
 import { Difficulty } from '../types/enums';
 import { normalizePhoneState } from '../utils/normalizers';
@@ -283,7 +284,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 localStorage.setItem(saveKey, JSON.stringify(saveData));
             } catch (e) { console.error("Auto-save quota exceeded", e); }
         }
-    }, [gameState.回合数, gameState.当前地点, gameState.角色.头像, gameState.社交]);
+    }, [gameState.回合数, gameState.当前地点, gameState.角色.头像, gameState.角色.等级, gameState.社交]);
 
     useEffect(() => {
         if (!gameState.地图) return;
@@ -1290,6 +1291,11 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 };
             })();
 
+            const shouldRunIpEnrichment = contextType === 'ACTION' && (baseState.回合数 || 1) <= 1;
+            const ipProfilePromise = shouldRunIpEnrichment
+                ? fetchFamousIpProfileWithAI(baseState.角色?.姓名 || '', settings, abortController.signal)
+                : Promise.resolve(null);
+
             const aiResponse = await generateDungeonMasterResponse(
                 input,
                 stateWithUserLog,
@@ -1299,6 +1305,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 abortController.signal,
                 onStreamChunk
             );
+            const firstTurnIpProfile = await ipProfilePromise;
             
             let nextStateForPhoneSync: GameState | null = null;
             setLastAIThinking(aiResponse.thinking || '');
@@ -1347,6 +1354,18 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 if (wearAction) {
                     newState = applyDurabilityWear(newState, wearAction);
                 }
+
+                let ipEnrichmentApplied = false;
+                let ipEnrichmentProfileId = '';
+                if (shouldRunIpEnrichment) {
+                    const enrichmentResult = applyFamousIpFirstTurnEnrichment(newState, firstTurnIpProfile);
+                    if (enrichmentResult.applied) {
+                        newState = enrichmentResult.state;
+                        ipEnrichmentApplied = true;
+                        ipEnrichmentProfileId = enrichmentResult.profileId || '';
+                    }
+                }
+
                 const newLogs: LogEntry[] = [];
                 const aiLogGameTime = newState.游戏时间;
 
@@ -1406,7 +1425,19 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                          snapshot: responseSnapshot
                      });
                 }
-                
+                if (ipEnrichmentApplied) {
+                    newLogs.push({
+                        id: generateLegacyId(),
+                        text: `系统已完成角色IP资料补全：${ipEnrichmentProfileId}（服装/常用物品/武器）`,
+                        sender: '系统',
+                        timestamp: Date.now() + 999,
+                        turnIndex,
+                        gameTime: aiLogGameTime,
+                        responseId,
+                        snapshot: responseSnapshot
+                    });
+                }
+
                 newState.日志 = [...newState.日志, ...newLogs];
                 newState.处理中 = false;
                 newState.回合数 = (prev.回合数 || 1) + 1;
@@ -1467,8 +1498,18 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     };
 
 
-    const updateConfidant = (id: string, updates: Partial<Confidant>) => {
-        setGameState(prev => ({ ...prev, 社交: prev.社交.map(c => c.id === id ? { ...c, ...updates } : c) }));
+    const updateConfidant = (
+        id: string,
+        updates: Partial<Confidant> & { 当前状态?: '在场' | '离场' | '死亡' | '失踪' }
+    ) => {
+        const normalizedUpdates: Partial<Confidant> & { 当前状态?: '在场' | '离场' | '死亡' | '失踪' } = { ...updates };
+        if (typeof updates.是否在场 === 'boolean' && !updates.当前状态) {
+            normalizedUpdates.当前状态 = updates.是否在场 ? '在场' : '离场';
+        }
+        if (typeof updates.当前状态 === 'string' && typeof updates.是否在场 !== 'boolean') {
+            normalizedUpdates.是否在场 = updates.当前状态 === '在场';
+        }
+        setGameState(prev => ({ ...prev, 社交: prev.社交.map(c => c.id === id ? { ...c, ...normalizedUpdates } : c) }));
     };
     const updateMemory = (newMem: MemorySystem) => setGameState(prev => ({ ...prev, 记忆: newMem }));
 
@@ -2114,7 +2155,11 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         if (currentTurn >= nextTurn && lastWorldUpdateRef.current !== nextTurn) {
             lastWorldUpdateRef.current = nextTurn;
             pushDebugToast('WORLD', `due: turn=${currentTurn} next=${nextTurn}`);
-            handleSilentWorldUpdate();
+            void handleSilentWorldUpdate().catch((error) => {
+                console.error('Silent world update failed', error);
+                pushDebugToast('WORLD', 'update failed');
+                setError('世界静默更新失败');
+            });
             const desired = currentTurn + interval;
             if (desired !== nextTurn) {
                 setGameState(prev => ({
@@ -2208,7 +2253,10 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         const commands = phoneSyncEnabled
             ? rawCommands.filter(cmd => !(typeof cmd?.key === 'string' && cmd.key.startsWith('gameState.手机')))
             : rawCommands;
-        const { newState } = processTavernCommands(state, commands);
+        let { newState } = processTavernCommands(state, commands);
+        if ((state.回合数 || 1) <= 1) {
+            newState = applyFamousIpFirstTurnEnrichment(newState).state;
+        }
         const aiLogGameTime = newState.游戏时间;
 
         if (!newState.记忆.shortTerm) newState.记忆.shortTerm = [];

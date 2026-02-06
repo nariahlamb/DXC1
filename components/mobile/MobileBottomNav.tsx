@@ -1,6 +1,7 @@
 
 import React from 'react';
-import { MessageSquare, User, Briefcase, Map, Menu, Smartphone, ClipboardList } from 'lucide-react';
+import { MessageSquare, ClipboardList } from 'lucide-react';
+import { Icons } from '../../utils/iconMapper';
 
 interface MobileBottomNavProps {
     onTabSelect: (tab: 'CHAT' | 'CHAR' | 'PHONE' | 'TASK' | 'MENU' | 'MAP' | 'INVENTORY') => void;
@@ -40,11 +41,11 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ onTabSelect, a
 
     return (
         <div className="h-[calc(3rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] panel-metal bg-hexagon shadow-[0_-2px_8px_rgba(0,0,0,0.3)] flex items-stretch shrink-0 z-50 px-safe-0">
-            <NavItem id="CHAR" icon={<User />} label="状态" />
-            <NavItem id="PHONE" icon={<Smartphone />} label="手机" />
+            <NavItem id="CHAR" icon={<Icons.User />} label="状态" />
+            <NavItem id="PHONE" icon={<Icons.SysPhone />} label="手机" />
             <NavItem id="CHAT" icon={<MessageSquare />} label="对话" />
             <NavItem id="TASK" icon={<ClipboardList />} label="任务" />
-            <NavItem id="MENU" icon={<Menu />} label="菜单" />
+            <NavItem id="MENU" icon={<Icons.Menu />} label="菜单" />
         </div>
     );
 };

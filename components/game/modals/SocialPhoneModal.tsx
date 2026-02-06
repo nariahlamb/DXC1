@@ -229,9 +229,12 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
   const batteryColor = batteryValue === null ? 'text-zinc-500' : batteryValue <= 10 ? 'text-red-500' : batteryValue <= 30 ? 'text-yellow-500' : 'text-emerald-500';
   const signalColor = signalValue === null ? 'text-zinc-500' : signalValue <= 1 ? 'text-red-500' : signalValue <= 2 ? 'text-yellow-500' : 'text-emerald-500';
 
-  const validContacts = contacts.filter(c => c.已交换联系方式);
+  const isContactNearby = (c: Confidant) => c.是否在场 || (c as any).当前状态 === '在场';
+  const validContacts = contacts.filter(c => c.已交换联系方式 || c.特别关注 || isContactNearby(c));
+  // "关注的人": 用户手动标记为特别关注的NPC
   const specialContacts = useMemo(() => contacts.filter(c => c.特别关注), [contacts]);
-  const nearbyContacts = useMemo(() => contacts.filter(c => !c.特别关注), [contacts]);
+  // "周围的人": 当前在场的NPC
+  const nearbyContacts = useMemo(() => contacts.filter(isContactNearby), [contacts]);
   const friends = Array.isArray(phone.联系人?.好友) ? phone.联系人.好友 : [];
   const friendSet = new Set(friends);
 

@@ -146,10 +146,10 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                      <div className="p-6 flex flex-col gap-6 animate-in slide-in-from-right-4 duration-300">
                          {/* Header */}
                          <div className="text-center relative">
-                             <div className={clsx("w-32 h-32 mx-auto mb-6 flex items-center justify-center rounded-full bg-black/40 backdrop-blur-sm relative z-10", rarity.glow)}>
+                             <div className="w-32 h-32 mx-auto mb-6 flex items-center justify-center rounded-full bg-black/40 backdrop-blur-sm relative z-10" style={{ boxShadow: rarity.glow }}>
                                  <div className={clsx("absolute inset-0 rounded-full opacity-20 animate-pulse", rarity.bg)} />
-                                 <div className={clsx("relative z-10 drop-shadow-2xl scale-125")}>
-                                     {getItemIcon(selectedItem, 64)}
+                                 <div className="relative z-10 drop-shadow-2xl scale-125">
+                                     {getItemIcon(selectedItem, 64, rarity.text)}
                                  </div>
                              </div>
                              

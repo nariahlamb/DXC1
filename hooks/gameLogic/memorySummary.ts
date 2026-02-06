@@ -1,4 +1,4 @@
-import { Dispatch, SetStateAction, useState, useEffect } from 'react';
+import { Dispatch, SetStateAction, useState, useEffect, useRef } from 'react';
 import { AppSettings, GameState, LogEntry, MemoryEntry } from '../../types';
 import { DEFAULT_MEMORY_CONFIG, generateMemorySummary } from '../../utils/ai';
 
@@ -10,6 +10,7 @@ export interface MemorySummaryState {
     type: MemorySummaryType;
     entries: MemoryEntry[] | string[];
     summary?: string;
+    sourceCount?: number;
 }
 
 export interface PendingInteraction {
@@ -38,11 +39,28 @@ interface MemorySummaryManagerReturn {
     cancelMemorySummary: () => void;
 }
 
+interface MemorySummarySnapshot {
+    type: MemorySummaryType;
+    entries: MemoryEntry[] | string[];
+    sourceCount: number;
+}
+
 export const useMemorySummaryManager = ({ settings, setGameState, onResumePendingInteraction, clearDraftInput }: UseMemorySummaryManagerOptions): MemorySummaryManagerReturn => {
     const [memorySummaryState, setMemorySummaryState] = useState<MemorySummaryState | null>(null);
     const [pendingInteraction, setPendingInteraction] = useState<PendingInteraction | null>(null);
+    const inFlightKeysRef = useRef<Set<string>>(new Set());
 
     const normalize = (summaryText: string) => summaryText?.trim() || '';
+    const getSourceCount = (state: MemorySummaryState) => Math.max(0, state.sourceCount ?? state.entries?.length ?? 0);
+    const toSnapshot = (state: MemorySummaryState): MemorySummarySnapshot => ({
+        type: state.type,
+        entries: [...state.entries],
+        sourceCount: getSourceCount(state)
+    });
+    const getProcessingKey = (state: MemorySummaryState | null): string | null => {
+        if (!state || state.phase !== 'processing' || state.summary) return null;
+        return `${state.type}:${getSourceCount(state)}:${state.entries?.length ?? 0}`;
+    };
 
     const getMemorySummaryRequest = (currentState: GameState, currentSettings: AppSettings = settings): MemorySummaryState | null => {
         const config = currentSettings.memoryConfig || DEFAULT_MEMORY_CONFIG;
@@ -51,42 +69,50 @@ export const useMemorySummaryManager = ({ settings, setGameState, onResumePendin
 
         if (shortTermLimit > 0 && currentState.记忆.shortTerm.length >= shortTermLimit) {
             // Auto-trigger S2M summary in background (phase: 'processing')
-            return { phase: 'processing', type: 'S2M', entries: [...currentState.记忆.shortTerm] };
+            const entries = [...currentState.记忆.shortTerm];
+            return { phase: 'processing', type: 'S2M', entries, sourceCount: entries.length };
         }
         if (mediumTermLimit > 0 && currentState.记忆.mediumTerm.length >= mediumTermLimit) {
              // Auto-trigger M2L summary in background (phase: 'processing')
-            return { phase: 'processing', type: 'M2L', entries: [...currentState.记忆.mediumTerm] };
+            const entries = [...currentState.记忆.mediumTerm];
+            return { phase: 'processing', type: 'M2L', entries, sourceCount: entries.length };
         }
         return null;
     };
 
     // New effect to handle auto-processing
     useEffect(() => {
-        if (memorySummaryState?.phase === 'processing' && !memorySummaryState.summary) {
-            confirmMemorySummary();
-        }
-    }, [memorySummaryState?.phase]);
+        const state = memorySummaryState;
+        const processingKey = getProcessingKey(state);
+        if (!state || !processingKey) return;
+        if (inFlightKeysRef.current.has(processingKey)) return;
 
-    const confirmMemorySummary = async () => {
+        const snapshot = toSnapshot(state);
+        inFlightKeysRef.current.add(processingKey);
+        void confirmMemorySummary(snapshot, processingKey);
+    }, [memorySummaryState?.phase, memorySummaryState?.type, memorySummaryState?.sourceCount, memorySummaryState?.entries?.length, memorySummaryState?.summary]);
+
+    const confirmMemorySummary = async (snapshotArg?: MemorySummarySnapshot, processingKeyArg?: string) => {
         // Allow processing phase to start directly
         if (!memorySummaryState || (memorySummaryState.phase !== 'preview' && memorySummaryState.phase !== 'processing')) return;
 
-        if (memorySummaryState.phase === 'preview') {
-             setMemorySummaryState({ ...memorySummaryState, phase: 'processing' });
-        }
+        const snapshot = snapshotArg ?? toSnapshot(memorySummaryState);
 
+        if (memorySummaryState.phase === 'preview') {
+            setMemorySummaryState({ ...memorySummaryState, phase: 'processing' });
+        }
 
         try {
             let fakeLogs: LogEntry[] = [];
-            if (memorySummaryState.type === 'S2M') {
-                fakeLogs = (memorySummaryState.entries as MemoryEntry[]).map(m => ({
+            if (snapshot.type === 'S2M') {
+                fakeLogs = (snapshot.entries as MemoryEntry[]).map(m => ({
                     text: m.content,
                     sender: 'Memory',
                     id: '',
                     timestamp: 0
                 } as LogEntry));
             } else {
-                fakeLogs = (memorySummaryState.entries as string[]).map(text => ({
+                fakeLogs = (snapshot.entries as string[]).map(text => ({
                     text,
                     sender: 'Memory',
                     id: '',
@@ -94,51 +120,37 @@ export const useMemorySummaryManager = ({ settings, setGameState, onResumePendin
                 } as LogEntry));
             }
 
-            const summaryText = await generateMemorySummary(fakeLogs, memorySummaryState.type, settings);
+            const summaryText = await generateMemorySummary(fakeLogs, snapshot.type, settings);
             const normalizedSummary = normalize(summaryText);
-
-            // Auto-apply immediately for background processing
-            // We can't call applyMemorySummary directly here easily because of state closure staleness potential,
-            // but since we are inside an async function in the hook, we can try.
-            // Better to update state to a new 'auto_complete' phase or just call the applicator.
-
-            // Let's call the applicator logic directly to finish the cycle.
-            applyMemorySummary(normalizedSummary);
-
+            applyMemorySummary(normalizedSummary, snapshot);
         } catch (e) {
             console.error("Memory summary failed", e);
-            // On failure, revert to null to stop blocking, or show error?
-            // For background, we should probably log and abort to avoid interrupting user.
             setMemorySummaryState(null);
+        } finally {
+            if (processingKeyArg) {
+                inFlightKeysRef.current.delete(processingKeyArg);
+            }
         }
     };
 
-    const applyMemorySummary = (summaryText: string) => {
-        // Remove check for memorySummaryState to allow direct call from confirmMemorySummary
-        // if (!memorySummaryState) return;
-        // Actually we need memorySummaryState for type (S2M/M2L).
-        // It is available in closure if called from confirmMemorySummary?
-        // No, confirmMemorySummary is async, state might have changed?
-        // But we are in a hook, 'memorySummaryState' variable is from render scope.
-        // If we use the ref or the state from when confirmMemorySummary started...
-
-        // Let's use the local 'state' variable captured in confirmMemorySummary if possible,
-        // or just trust the flow.
-
-        // RE-READ: confirmMemorySummary uses 'memorySummaryState' from closure.
-        const currentType = memorySummaryState?.type;
-        if (!currentType) return;
+    const applyMemorySummary = (summaryText: string, snapshotArg?: MemorySummarySnapshot) => {
+        const snapshot = snapshotArg ?? (memorySummaryState ? toSnapshot(memorySummaryState) : null);
+        if (!snapshot) return;
+        const currentType = snapshot.type;
+        const sourceCount = snapshot.sourceCount;
 
         const finalSummary = normalize(summaryText);
 
         let nextState: GameState | null = null;
         setGameState(prev => {
             const nextMemory = { ...prev.记忆 };
-            if (memorySummaryState.type === 'S2M') {
-                nextMemory.shortTerm = [];
+            if (currentType === 'S2M') {
+                const existing = Array.isArray(nextMemory.shortTerm) ? nextMemory.shortTerm : [];
+                nextMemory.shortTerm = existing.slice(sourceCount);
                 nextMemory.mediumTerm = [...nextMemory.mediumTerm, finalSummary];
             } else {
-                nextMemory.mediumTerm = [];
+                const existing = Array.isArray(nextMemory.mediumTerm) ? nextMemory.mediumTerm : [];
+                nextMemory.mediumTerm = existing.slice(sourceCount);
                 nextMemory.longTerm = [...nextMemory.longTerm, finalSummary];
             }
             nextState = { ...prev, 记忆: nextMemory };
@@ -163,6 +175,7 @@ export const useMemorySummaryManager = ({ settings, setGameState, onResumePendin
     };
 
     const cancelMemorySummary = () => {
+        inFlightKeysRef.current.clear();
         setMemorySummaryState(null);
         setPendingInteraction(null);
     };

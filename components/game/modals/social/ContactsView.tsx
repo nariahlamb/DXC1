@@ -19,8 +19,11 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   onSelect
 }) => {
   const [activeTab, setActiveTab] = useState<ContactTab>(initialTab);
+  // "关注的人": 用户手动标记为特别关注的NPC
   const following = useMemo(() => contacts.filter(c => c.特别关注), [contacts]);
-  const nearby = useMemo(() => contacts.filter(c => !c.特别关注), [contacts]);
+  const isContactNearby = (c: Confidant) => c.是否在场 || (c as any).当前状态 === '在场';
+  // "周围的人": 当前在场的NPC
+  const nearby = useMemo(() => contacts.filter(isContactNearby), [contacts]);
   const friendSet = useMemo(() => new Set(friendNames), [friendNames]);
   const list = activeTab === 'FOLLOWING' ? following : nearby;
   const countLabel = `共${list.length}人`;

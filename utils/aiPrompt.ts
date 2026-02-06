@@ -5,6 +5,7 @@ import { constructCombatContext, constructInventoryContext, constructMapBaseCont
 import { Difficulty } from "../types/enums";
 
 const isCotModule = (mod: PromptModule) => mod.id === 'cot_logic' || mod.group === 'COT思维链';
+const SERVICE_ONLY_PROMPT_IDS = new Set(['svc_intersection_precheck', 'svc_npc_backline', 'svc_world_service']);
 
 export const buildCotPrompt = (settings: AppSettings): string => {
     const multiStage = settings.aiConfig?.multiStageThinking === true;
@@ -72,6 +73,7 @@ export const generateSingleModuleContext = (mod: ContextModuleConfig, gameState:
                 if (m.usage === 'START' && isStart) return true;
                 return false;
             });
+            activePromptModules = activePromptModules.filter(m => !SERVICE_ONLY_PROMPT_IDS.has(m.id));
 
             const multiStage = settings.aiConfig?.multiStageThinking === true;
             if (multiStage) {

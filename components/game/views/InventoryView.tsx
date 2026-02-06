@@ -156,8 +156,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                              <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.05),transparent_70%)]" />
                              
                              {/* Rotating/Floating Icon Container */}
-                             <div className={clsx("relative z-10 scale-[2.5] drop-shadow-2xl transition-transform duration-700 animate-float", rarity.text)}>
-                                 {getItemIcon(selectedItem, 64)}
+                             <div className="relative z-10 scale-[2.5] drop-shadow-2xl transition-transform duration-700 animate-float">
+                                 {getItemIcon(selectedItem, 64, rarity.text)}
                              </div>
 
                              {/* Rarity Badge */}

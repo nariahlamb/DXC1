@@ -3,6 +3,7 @@ import { X, Gem, Archive, Box, Shield, Sword, Beaker, Leaf, Star, Sparkles } fro
 import { InventoryItem } from '../../../types';
 import { getItemCategory, getTypeLabel, getQualityLabel, normalizeQuality } from '../../../utils/itemUtils';
 import { ModalWrapper } from '../../ui/ModalWrapper';
+import Icons from '../../../utils/iconMapper';
 import clsx from 'clsx';
 
 interface LootModalProps {
@@ -53,35 +54,31 @@ export const LootModal: React.FC<LootModalProps> = ({ isOpen, onClose, items, ca
       }
   };
 
-  const COLOR_ICONS: Record<string, string> = {
-    WEAPON: 'https://api.iconify.design/fluent-emoji-flat:crossed-swords.svg',
-    ARMOR: 'https://api.iconify.design/fluent-emoji-flat:shield.svg',
-    CONSUMABLE: 'https://api.iconify.design/fluent-emoji-flat:alembic.svg',
-    MATERIAL: 'https://api.iconify.design/fluent-emoji-flat:herb.svg',
-    KEY_ITEM: 'https://api.iconify.design/fluent-emoji-flat:package.svg',
-    LOOT: 'https://api.iconify.design/fluent-emoji-flat:coin.svg',
-    DEFAULT: 'https://api.iconify.design/fluent-emoji-flat:package.svg'
+  // Category to Icon mapping using the new icon system
+  const CATEGORY_ICONS: Record<string, React.ElementType> = {
+    WEAPON: Icons.Sword,
+    ARMOR: Icons.Shield,
+    CONSUMABLE: Icons.Potion,
+    MATERIAL: Icons.ItemMaterial,
+    KEY_ITEM: Icons.Key,
+    LOOT: Icons.Gold,
+    DEFAULT: Icons.Backpack
   };
 
-  const getItemIcon = (item: InventoryItem, size = 24) => {
+  const getItemIcon = (item: InventoryItem, size = 24, className = '') => {
+    // If item has a custom icon URL, use it
     if (item.图标) {
       const iconUrl = item.图标.includes(':') && !item.图标.startsWith('http') 
           ? `https://api.iconify.design/${item.图标}.svg`
           : item.图标;
-      return <img src={iconUrl} alt={item.名称} style={{ width: size, height: size }} className="drop-shadow-md object-contain" />;
+      return <img src={iconUrl} alt={item.名称} style={{ width: size, height: size }} className={clsx("drop-shadow-md object-contain", className)} />;
     }
 
+    // Otherwise use the new icon system
     const cat = getItemCategory(item);
-    const iconUrl = COLOR_ICONS[cat as keyof typeof COLOR_ICONS] || COLOR_ICONS.DEFAULT;
+    const IconComponent = CATEGORY_ICONS[cat] || CATEGORY_ICONS.DEFAULT;
     
-    return (
-      <img 
-        src={iconUrl} 
-        alt={item.名称} 
-        style={{ width: size, height: size }} 
-        className="drop-shadow-md object-contain" 
-      />
-    );
+    return <IconComponent size={size} className={clsx("drop-shadow-md", className)} />;
   };
 
   return (
@@ -120,10 +117,9 @@ export const LootModal: React.FC<LootModalProps> = ({ isOpen, onClose, items, ca
                             {/* Icon */}
                             <div className={clsx(
                                 "w-12 h-12 flex items-center justify-center rounded-lg border bg-black/40 shrink-0 mr-4 transition-transform group-hover:scale-105",
-                                style.border,
-                                style.text
+                                style.border
                             )}>
-                                 {getItemIcon(item, 24)}
+                                 {getItemIcon(item, 24, style.text)}
                             </div>
 
                             <div className="flex-1 min-w-0 relative z-10">

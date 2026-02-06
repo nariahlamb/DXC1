@@ -10,7 +10,8 @@ import {
     P_ACTION_OPTIONS, P_FAMILIA_JOIN, P_STORY_GUIDE,
     P_PHONE_SYSTEM, P_PHONE_COT,
     P_SYS_FORMAT_MULTI, P_COT_LOGIC_MULTI,
-    P_SYS_COMMANDS, P_SYS_GLOSSARY
+    P_SYS_COMMANDS, P_SYS_GLOSSARY,
+    P_INTERSECTION_PRECHECK, P_NPC_BACKLINE, P_WORLD_SERVICE
 } from "../prompts";
 
 export const DEFAULT_PROMPT_MODULES: PromptModule[] = [
@@ -63,6 +64,11 @@ export const DEFAULT_PROMPT_MODULES: PromptModule[] = [
     { id: 'dyn_map_gen', name: '2. 地图动态绘制', group: '动态世界提示词', usage: 'CORE', isActive: true, content: P_DYN_MAP, order: 41 },
     { id: 'dyn_npc_mem', name: '3. NPC记忆更新', group: '动态世界提示词', usage: 'CORE', isActive: true, content: P_NPC_MEMORY, order: 42 },
     { id: 'dyn_map_discover', name: '4. 新地点发现', group: '动态世界提示词', usage: 'CORE', isActive: true, content: P_MAP_DISCOVERY, order: 43 },
+
+    // 【微服务提示词】
+    { id: 'svc_intersection_precheck', name: '交会预判', group: '微服务提示词', usage: 'CORE', isActive: true, content: P_INTERSECTION_PRECHECK, order: 200 },
+    { id: 'svc_npc_backline', name: 'NPC后台行动模拟', group: '微服务提示词', usage: 'CORE', isActive: true, content: P_NPC_BACKLINE, order: 201 },
+    { id: 'svc_world_service', name: '世界情报更新', group: '微服务提示词', usage: 'CORE', isActive: true, content: P_WORLD_SERVICE, order: 202 },
 
     // 【开局提示词】
     { id: 'start_req', name: '1. 开局要求', group: '开局提示词', usage: 'START', isActive: true, content: P_START_REQ, order: 0 },

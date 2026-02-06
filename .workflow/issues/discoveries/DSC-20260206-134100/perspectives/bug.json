@@ -1,0 +1,67 @@
+{
+  "perspective": "bug",
+  "analyzed_at": "2026-02-06T13:53:08Z",
+  "files_analyzed": 86,
+  "findings": [
+    {
+      "id": "F-001",
+      "title": "memory summary phase 依赖过窄导致处理遗漏",
+      "priority": "high",
+      "category": "async-state",
+      "description": "auto-processing 的 useEffect 仅依赖 phase；当 phase 仍为 processing 但 entries/type 变化时，不会重新触发，可能处理旧快照。",
+      "file": "hooks/gameLogic/memorySummary.ts",
+      "line": 71,
+      "snippet": "}, [memorySummaryState?.phase]);",
+      "suggested_issue": "调整 memory summary effect 依赖与触发条件，确保 processing 状态下 payload 变化可重新处理。",
+      "confidence": 0.93
+    },
+    {
+      "id": "F-002",
+      "title": "applyMemorySummary 使用闭包态存在异步竞态",
+      "priority": "high",
+      "category": "stale-closure",
+      "description": "confirmMemorySummary 为 async 流程，applyMemorySummary 内通过闭包读取 memorySummaryState，可能与当前 state 脱节，导致 type/sourceCount 使用错误。",
+      "file": "hooks/gameLogic/memorySummary.ts",
+      "line": 132,
+      "snippet": "const currentSummary = memorySummaryState;",
+      "suggested_issue": "将 confirm 阶段快照（type/sourceCount）显式传入 apply，避免闭包态竞态。",
+      "confidence": 0.9
+    },
+    {
+      "id": "F-003",
+      "title": "世界静默更新调用未 await/catch",
+      "priority": "high",
+      "category": "async-error-handling",
+      "description": "轮询触发点直接调用 async 的 handleSilentWorldUpdate，若 Promise reject 可能产生未处理异常并影响后续调度。",
+      "file": "hooks/useGameLogic.ts",
+      "line": 2117,
+      "snippet": "handleSilentWorldUpdate();",
+      "suggested_issue": "在世界更新调度处对 Promise 进行 await 或显式 .catch，保证错误可观测且不会打断循环。",
+      "confidence": 0.86
+    },
+    {
+      "id": "F-004",
+      "title": "自动存档 effect 依赖与摘要字段不一致",
+      "priority": "medium",
+      "category": "react-effect-deps",
+      "description": "存档摘要使用 角色.等级，但 effect 依赖数组未包含该字段；等级变化时摘要可能滞后。",
+      "file": "hooks/useGameLogic.ts",
+      "line": 286,
+      "snippet": "}, [gameState.回合数, gameState.当前地点, gameState.角色.头像, gameState.社交]);",
+      "suggested_issue": "补齐 autosave effect 依赖，至少包含写入摘要所用的等级字段。",
+      "confidence": 0.91
+    },
+    {
+      "id": "F-005",
+      "title": "设置扫描 JSON 解析错误被静默吞掉",
+      "priority": "medium",
+      "category": "error-visibility",
+      "description": "本地存储扫描解析失败时 catch 为空，UI 不会暴露异常来源，难以排查损坏数据。",
+      "file": "components/game/modals/SettingsModal.tsx",
+      "line": 197,
+      "snippet": "} catch (e) {}",
+      "suggested_issue": "为设置扫描补充最小可见的错误记录（日志或可选提示），避免静默失败。",
+      "confidence": 0.78
+    }
+  ]
+}
