@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { getAiRoutingProfile } from '../utils/aiRouting';
+import { getAiRoutingProfile, validateAiSettings } from '../utils/aiRouting';
+import { buildServicePrompt } from '../utils/aiServices';
 
 const base = {
   aiConfig: {
@@ -33,5 +34,31 @@ describe('getAiRoutingProfile', () => {
     const profile = getAiRoutingProfile(base as any);
     expect(profile.storyOnlyNarrative).toBe(true);
     expect(profile.stateServiceEnabled).toBe(true);
+  });
+});
+
+describe('validateAiSettings', () => {
+  it('requires state service config in narrativeOnly mode', () => {
+    const errors = validateAiSettings({
+      aiConfig: {
+        mode: 'separate',
+        storyWorkloadMode: 'narrativeOnly',
+        services: { state: { apiKey: '' } }
+      }
+    } as any);
+    expect(errors).toContain('state');
+  });
+});
+
+describe('state service prompt', () => {
+  it('includes state role rules', () => {
+    const prompt = buildServicePrompt(
+      'state',
+      '[input]',
+      { 当前日期: 'x' } as any,
+      { promptModules: [] } as any
+    );
+    expect(prompt).toContain('当前地点');
+    expect(prompt).toContain('战斗');
   });
 });

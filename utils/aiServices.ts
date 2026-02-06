@@ -1,4 +1,6 @@
 import { AppSettings, GameState } from "../types";
+import type { AppSettings, GameState } from "../types";
+import { P_NPC_BACKLINE, P_WORLD_SERVICE } from "../prompts";
 import { extractServiceCommands } from "./aiJson";
 import { dispatchAIRequest, resolveServiceConfig } from "./aiDispatch";
 
@@ -17,7 +19,23 @@ export const SERVICE_ROLE_RULES: Record<string, string> = {
     world: '职责：世界动态更新（头条新闻、传闻、神会、世界事件、下次更新回合）。',
     memory: '职责：记忆总结与归档（短转中/中转长）。',
     phone: '职责：智能终端消息与通知生成。',
+    state: '职责：通用状态更新（当前地点/游戏时间/任务/背包/战斗/剧情等）。禁止输出叙事文本。',
     story: '职责：主叙事（仅供参考，微服务不应调用）。'
+};
+
+const resolveServicePrompt = (serviceKey: string, settings: AppSettings): string => {
+    const modules = settings.promptModules || [];
+    if (serviceKey === 'npcBrain') {
+        const mod = modules.find(m => m.id === 'svc_npc_backline');
+        if (mod) return mod.isActive === false ? '' : (mod.content || P_NPC_BACKLINE);
+        return P_NPC_BACKLINE;
+    }
+    if (serviceKey === 'world') {
+        const mod = modules.find(m => m.id === 'svc_world_service');
+        if (mod) return mod.isActive === false ? '' : (mod.content || P_WORLD_SERVICE);
+        return P_WORLD_SERVICE;
+    }
+    return '';
 };
 
 export const buildServiceContext = (serviceKey: string, gameState: GameState) => {
@@ -62,6 +80,17 @@ export const buildServiceContext = (serviceKey: string, gameState: GameState) =>
             剧情: gameState.剧情 || {}
         };
     }
+    if (serviceKey === 'state') {
+        return {
+            ...base,
+            角色: gameState.角色 || {},
+            任务: gameState.任务 || [],
+            剧情: gameState.剧情 || {},
+            战斗: gameState.战斗 || {},
+            背包: gameState.背包 || [],
+            社交: socialBrief
+        };
+    }
     if (serviceKey === 'social') {
         return {
             ...base,
@@ -94,7 +123,7 @@ export const buildServiceContext = (serviceKey: string, gameState: GameState) =>
 export const buildServicePrompt = (serviceKey: string, input: string, gameState: GameState, settings: AppSettings): string => {
     const roleRule = SERVICE_ROLE_RULES[serviceKey] || '职责：通用后台任务。';
     const context = buildServiceContext(serviceKey, gameState);
-    const promptModules = settings.promptModules || [];
+    const servicePrompt = resolveServicePrompt(serviceKey, settings);
     // Only include essential world modules for services, or even better, NONE if they don't need it.
     // Services mostly need context (where am I, who is here) rather than lore (history of Orario).
     // Let's include only 'System' (Data Struct) and maybe 'World Foundation' if strictly needed.
@@ -110,6 +139,7 @@ export const buildServicePrompt = (serviceKey: string, input: string, gameState:
         SERVICE_BASE_PROMPT,
         `服务标识: ${serviceKey}`,
         roleRule,
+        servicePrompt,
         worldview,
         `[上下文]\n${JSON.stringify(context, null, 2)}`,
         `[服务输入]\n${input}`
