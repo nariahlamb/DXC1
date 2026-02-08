@@ -118,17 +118,21 @@ export const GameInput: React.FC<GameInputProps> = ({
                 </div>
             )}
 
-            <form onSubmit={handleSubmit} className="relative group max-w-4xl mx-auto flex items-center gap-4">
+            <form onSubmit={handleSubmit} className="relative group max-w-4xl mx-auto flex items-center gap-2 md:gap-4">
                 {onReroll && (
                     <button
                         type="button"
                         onClick={!isProcessing ? onReroll : undefined}
                         disabled={isProcessing}
                         title="重掷"
-                        className={`w-12 h-12 flex items-center justify-center rounded-full transition-all duration-300 backdrop-blur-md
+                        className={`w-10 h-10 md:w-12 md:h-12 shrink-0 flex items-center justify-center rounded-full transition-all duration-300
                             ${isProcessing
-                                ? 'text-zinc-600 cursor-not-allowed bg-white/5'
-                                : 'text-zinc-400 hover:text-white bg-white/5 hover:bg-white/10 hover:shadow-[0_0_15px_rgba(255,255,255,0.1)] active:scale-95 border border-white/10'
+                                ? 'text-zinc-600 cursor-not-allowed'
+                                : 'text-zinc-400 hover:text-white active:scale-95'
+                            }
+                            ${isTouchDevice
+                                ? 'bg-transparent border-none shadow-none'
+                                : 'backdrop-blur-md bg-white/5 hover:bg-white/10 border border-white/10 hover:shadow-[0_0_15px_rgba(255,255,255,0.1)]'
                             }
                         `}
                     >
@@ -136,7 +140,7 @@ export const GameInput: React.FC<GameInputProps> = ({
                     </button>
                 )}
 
-                <div className="flex-1 relative">
+                <div className="flex-1 relative min-w-0">
                     <div className="flex justify-end mb-1 opacity-0 group-hover:opacity-100 transition-opacity absolute -top-6 right-0">
                         {isProcessing && (
                             <span className="text-[10px] text-zinc-400 animate-pulse font-mono tracking-widest">
@@ -147,7 +151,7 @@ export const GameInput: React.FC<GameInputProps> = ({
 
                     <div className={`
                         relative flex items-center
-                        input-hud-glass rounded-full px-6 py-4
+                        input-hud-glass rounded-full px-4 py-3 md:px-6 md:py-4
                         transition-all duration-300
                         group-focus-within:ring-2 group-focus-within:ring-hestia-blue-500/30
                     `}>
@@ -158,7 +162,7 @@ export const GameInput: React.FC<GameInputProps> = ({
                             onChange={handleInputChange}
                             placeholder={inputPlaceholder}
                             disabled={isProcessing}
-                            className="flex-1 bg-transparent text-slate-100 text-base outline-none placeholder:text-slate-500 disabled:cursor-not-allowed font-ui tracking-wide"
+                            className="flex-1 bg-transparent text-slate-100 text-sm md:text-base outline-none placeholder:text-slate-500 disabled:cursor-not-allowed font-ui tracking-wide"
                         />
 
                         {/* Glow Indicator when typing */}
@@ -172,7 +176,7 @@ export const GameInput: React.FC<GameInputProps> = ({
                     type={isProcessing ? "button" : "submit"}
                     onClick={isProcessing ? handleStop : undefined}
                     disabled={!input.trim() && !isProcessing && commandQueue.length === 0}
-                    className={`w-14 h-14 md:w-14 md:h-14 flex items-center justify-center rounded-full transition-all duration-300 shadow-lg backdrop-blur-md
+                    className={`w-11 h-11 md:w-14 md:h-14 shrink-0 flex items-center justify-center rounded-full transition-all duration-300 shadow-lg backdrop-blur-md
                         ${isProcessing
                             ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 border border-red-500/30 animate-pulse'
                             : 'bg-gradient-to-br from-[var(--color-hestia-blue-base)] to-blue-600 hover:brightness-110 text-white border border-white/10 hover:shadow-[0_0_15px_rgba(56,189,248,0.2)] disabled:opacity-30 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:border-slate-700'
@@ -182,7 +186,7 @@ export const GameInput: React.FC<GameInputProps> = ({
                     {isProcessing ? (
                         <Square size={20} fill="currentColor" />
                     ) : (
-                        <ArrowUp size={24} strokeWidth={2.5} />
+                        <ArrowUp size={20} strokeWidth={2.5} className="md:w-6 md:h-6" />
                     )}
                 </button>
             </form>

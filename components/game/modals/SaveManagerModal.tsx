@@ -250,10 +250,10 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
         theme="default"
         className="flex flex-col h-[85vh] md:h-[600px] w-full max-w-5xl"
     >
-        <div className="flex-1 flex flex-col min-h-0 p-4 gap-4 bg-gradient-to-br from-zinc-900 via-zinc-900 to-black/90 text-zinc-300">
+        <div className="flex-1 flex flex-col min-h-0 p-4 gap-4 overflow-y-auto md:overflow-hidden bg-gradient-to-br from-zinc-900 via-zinc-900 to-black/90 text-zinc-300">
           
           {/* Top Section: Save Slots */}
-          <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-6 min-h-0">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 min-h-0 md:flex-1">
             
             {/* Auto Saves Column */}
             <div className="flex flex-col gap-2 min-h-0 bg-white/[0.02] rounded-lg p-4">
@@ -369,7 +369,7 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
 
              {/* Cloud Sync (8 cols) */}
              <div className="md:col-span-8 bg-white/[0.02] p-4 rounded-lg flex flex-col justify-center gap-3 relative">
-                <div className="flex justify-between items-center mb-1">
+                <div className="flex flex-col md:flex-row md:justify-between md:items-center gap-2 mb-1">
                    {/* Header & Status Line */}
                    <h4 className="flex items-center gap-2 text-[12px] font-bold text-zinc-500">
                       <Github size={14} /> 云端同步 (Gist)
@@ -381,14 +381,14 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
                         'text-blue-400 bg-blue-400/10'
                       }`}>
                         {syncStatus.type === 'error' ? <AlertCircle size={12} /> : <CheckCircle2 size={12} />}
-                        <span className="truncate max-w-[200px]">{syncStatus.message}</span>
+                        <span className="truncate max-w-full md:max-w-[200px]">{syncStatus.message}</span>
                       </div>
                    )}
                 </div>
 
                 {!githubUser ? (
                   /* Disconnected State */
-                  <div className="flex gap-3 items-center">
+                  <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
                     <div className="relative flex-1 group">
                       <KeyRound size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-600 group-hover:text-zinc-400 transition-colors" />
                       <input 
@@ -402,15 +402,16 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
                     <button 
                       onClick={handleConnectGithub}
                       disabled={isSyncing || !githubToken}
-                      className="p-2 text-zinc-500 hover:text-blue-400 hover:bg-white/5 rounded-full transition-all disabled:opacity-30"
+                      className="h-9 sm:h-auto px-3 sm:px-2 text-zinc-500 hover:text-blue-400 hover:bg-white/5 rounded-md sm:rounded-full transition-all disabled:opacity-30 flex items-center justify-center gap-2"
                       title="连接 GitHub"
                     >
-                      {isSyncing ? <RotateCw size={20} className="animate-spin" /> : <CloudUpload size={20} />}
+                      {isSyncing ? <RotateCw size={18} className="animate-spin" /> : <CloudUpload size={18} />}
+                      <span className="text-[11px] sm:hidden">连接</span>
                     </button>
                   </div>
                 ) : (
                   /* Connected State */
-                  <div className="flex items-center gap-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
                     <div className="flex items-center gap-3 mr-auto pl-1">
                       <img src={githubUser.avatar_url} alt={githubUser.login} className="w-8 h-8 rounded-full opacity-80" />
                       <div className="flex flex-col leading-tight">
@@ -419,7 +420,7 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex gap-4 items-center">
+                    <div className="grid grid-cols-3 sm:flex gap-2 sm:gap-4 items-center w-full sm:w-auto">
                       <button 
                         onClick={handleUploadToGist}
                         disabled={isSyncing}
