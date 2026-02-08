@@ -30,6 +30,7 @@ export const GameInput: React.FC<GameInputProps> = ({
     isHellMode
 }) => {
     const [input, setInput] = useState('');
+    const [keyboardInset, setKeyboardInset] = useState(0);
     const inputRef = React.useRef<HTMLInputElement>(null);
 
     // Detect touch capability once on mount
@@ -57,6 +58,45 @@ export const GameInput: React.FC<GameInputProps> = ({
         window.addEventListener('resize', tryFocus);
         return () => window.removeEventListener('resize', tryFocus);
     }, [isTouchDevice, isProcessing]);
+
+    // Mobile keyboard avoidance: offset input area when IME overlays viewport
+    useEffect(() => {
+        if (!isTouchDevice) return;
+        const viewport = window.visualViewport;
+        if (!viewport) return;
+
+        let rafId: number | null = null;
+
+        const updateInset = () => {
+            if (rafId !== null) window.cancelAnimationFrame(rafId);
+            rafId = window.requestAnimationFrame(() => {
+                const layoutHeight = window.innerHeight;
+                const visualBottom = viewport.height + viewport.offsetTop;
+                const nextInset = Math.max(0, Math.round(layoutHeight - visualBottom));
+                setKeyboardInset(prev => (Math.abs(prev - nextInset) < 2 ? prev : nextInset));
+            });
+        };
+
+        const handleFocusOut = () => {
+            window.setTimeout(updateInset, 120);
+        };
+
+        updateInset();
+        viewport.addEventListener('resize', updateInset);
+        viewport.addEventListener('scroll', updateInset);
+        window.addEventListener('orientationchange', updateInset);
+        document.addEventListener('focusin', updateInset);
+        document.addEventListener('focusout', handleFocusOut);
+
+        return () => {
+            if (rafId !== null) window.cancelAnimationFrame(rafId);
+            viewport.removeEventListener('resize', updateInset);
+            viewport.removeEventListener('scroll', updateInset);
+            window.removeEventListener('orientationchange', updateInset);
+            document.removeEventListener('focusin', updateInset);
+            document.removeEventListener('focusout', handleFocusOut);
+        };
+    }, [isTouchDevice]);
 
     const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         setInput(e.target.value);
@@ -92,7 +132,12 @@ export const GameInput: React.FC<GameInputProps> = ({
             : "你打算做什么？";
 
     return (
-        <div className="p-4 md:p-6 z-20 pt-4 backdrop-blur-md bg-black/30 pb-safe">
+        <div
+            className="p-4 md:p-6 z-20 pt-4 backdrop-blur-md bg-black/30 pb-safe"
+            style={{
+                paddingBottom: `calc(env(safe-area-inset-bottom) + ${keyboardInset}px)`
+            }}
+        >
             <div className="pb-4"></div> {/* Spacer for bottom safe area */}
 
             {commandQueue.length > 0 && (
