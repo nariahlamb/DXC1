@@ -132,9 +132,9 @@ export default {
         }
       },
       fontFamily: {
-        body: ['Noto Serif SC', 'serif'],
-        display: ['Cinzel', 'serif'],
-        ui: ['Inter', 'sans-serif'],
+        body: ['Noto Sans SC', 'Inter', 'system-ui', 'sans-serif'],
+        display: ['Cinzel', 'Noto Serif SC', 'serif'],
+        ui: ['Inter', 'Noto Sans SC', 'sans-serif'],
         mono: ['JetBrains Mono', 'monospace'],
       },
       backgroundImage: {

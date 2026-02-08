@@ -411,27 +411,37 @@ export const constructPhoneContext = (phoneState: PhoneState | undefined, params
     return output.trim();
 };
 
-export const constructPhoneSocialBrief = (confidants: Confidant[] = []): string => {
+export const constructPhoneSocialBrief = (
+    confidants: Confidant[] = [],
+    options?: { redactLocation?: boolean }
+): string => {
+    const redactLocation = options?.redactLocation === true;
     const list = confidants
         .filter(c => c.已交换联系方式)
         .map(c => ({
             姓名: c.姓名,
             关系: c.关系状态,
             是否在场: !!c.是否在场,
-            位置: c.位置详情 || (c.坐标 ? `(${Math.round(c.坐标.x)},${Math.round(c.坐标.y)})` : undefined)
+            ...(redactLocation ? {} : {
+                位置: c.位置详情 || (c.坐标 ? `(${Math.round(c.坐标.x)},${Math.round(c.坐标.y)})` : undefined)
+            })
         }));
     return `[手机联系人摘要]\n${list.length > 0 ? JSON.stringify(list, null, 2) : '（暂无已交换联系方式的联系人）'}`;
 };
 
-export const constructPhoneTrackingBrief = (gameState: GameState): string => {
+export const constructPhoneTrackingBrief = (
+    gameState: GameState,
+    options?: { redactLocation?: boolean }
+): string => {
     const tracks = Array.isArray(gameState.世界?.NPC后台跟踪) ? gameState.世界.NPC后台跟踪 : [];
     if (tracks.length === 0) return `[NPC后台跟踪]\n（暂无在跟踪的NPC行动）`;
+    const redactLocation = options?.redactLocation === true;
     const contactSet = new Set((gameState.社交 || []).filter(c => c.已交换联系方式).map(c => c.姓名));
     const filtered = tracks.filter(t => !contactSet.size || contactSet.has(t.NPC));
     const trimmed = (filtered.length > 0 ? filtered : tracks).slice(0, 8).map(t => ({
         NPC: t.NPC,
         当前行动: t.当前行动,
-        位置: t.位置,
+        ...(redactLocation ? {} : { 位置: t.位置 }),
         进度: t.进度,
         预计完成: t.预计完成
     }));
@@ -445,8 +455,14 @@ export const constructPhoneStoryBrief = (gameState: GameState): string => {
     return `[剧情摘要]\n主线: ${main.当前阶段 || '未知'} / ${main.关键节点 || '未知'}\n引导目标: ${guide.当前目标 || '未知'}`;
 };
 
-export const constructPhoneEnvironmentBrief = (gameState: GameState): string => {
-    return `[当前环境]\n时间: ${gameState.当前日期 || ''} ${gameState.游戏时间 || ''}\n地点: ${gameState.当前地点 || '未知'} / 楼层: ${gameState.当前楼层 ?? '未知'} / 天气: ${gameState.天气 || '未知'}\n战斗中: ${gameState.战斗?.是否战斗中 ? '是' : '否'}`;
+export const constructPhoneEnvironmentBrief = (
+    gameState: GameState,
+    options?: { redactLocation?: boolean }
+): string => {
+    const redactLocation = options?.redactLocation === true;
+    const locationLabel = redactLocation ? '同城公共区域（精确位置隐藏）' : (gameState.当前地点 || '未知');
+    const floorLabel = redactLocation ? '未公开' : (gameState.当前楼层 ?? '未知');
+    return `[当前环境]\n时间: ${gameState.当前日期 || ''} ${gameState.游戏时间 || ''}\n地点: ${locationLabel} / 楼层: ${floorLabel} / 天气: ${gameState.天气 || '未知'}\n战斗中: ${gameState.战斗?.是否战斗中 ? '是' : '否'}`;
 };
 
 export const constructPhoneWorldBrief = (gameState: GameState): string => {
@@ -456,6 +472,55 @@ export const constructPhoneWorldBrief = (gameState: GameState): string => {
     const newsText = news.length > 0 ? news.map(item => item.标题).join(' / ') : '无';
     const rumorText = rumors.length > 0 ? rumors.map(item => item.主题).join(' / ') : '无';
     return `[世界情报摘要]\n头条: ${newsText}\n传闻: ${rumorText}`;
+};
+
+export const constructPhoneNarrativeBackdrop = (gameState: GameState): string => {
+    const world = gameState.世界 || ({} as any);
+    const boards = normalizeForumBoards(gameState.手机?.公共帖子?.板块);
+    const posts = normalizeForumPosts(gameState.手机?.公共帖子?.帖子, boards, gameState.游戏时间);
+    const news = normalizeNewsItems(world.头条新闻, gameState.游戏时间);
+
+    const postScore = (post: any) => {
+        const pinned = post?.置顶 ? 10000 : 0;
+        const featured = post?.精华 ? 6000 : 0;
+        const likes = typeof post?.点赞数 === 'number' ? post.点赞数 : 0;
+        const replies = Array.isArray(post?.回复) ? post.回复.length : 0;
+        const ts = typeof post?.timestampValue === 'number' ? post.timestampValue : 0;
+        return pinned + featured + likes * 3 + replies * 8 + ts / 1e12;
+    };
+    const newsScore = (item: any) => {
+        const importance = item?.重要度 === 'urgent' ? 3 : (item?.重要度 === 'normal' ? 2 : 1);
+        const withContent = typeof item?.内容 === 'string' && item.内容.trim().length > 0 ? 1 : 0;
+        return importance * 10 + withContent;
+    };
+
+    const topPosts = [...posts]
+        .sort((a, b) => postScore(b) - postScore(a))
+        .slice(0, 4);
+    const topNews = [...news]
+        .sort((a, b) => newsScore(b) - newsScore(a))
+        .slice(0, 4);
+
+    if (topPosts.length === 0 && topNews.length === 0) return '';
+
+    const postLines = topPosts.map((post, idx) => {
+        const replyCount = Array.isArray(post.回复) ? post.回复.length : 0;
+        return `${idx + 1}. [${post.板块 || '热门'}] ${post.标题} | ${post.发布者} | 赞${post.点赞数 || 0}/回${replyCount}`;
+    });
+    const newsLines = topNews.map((item, idx) => {
+        const importance = item.重要度 || 'normal';
+        const brief = typeof item.内容 === 'string' && item.内容.trim()
+            ? ` | ${item.内容.slice(0, 24)}${item.内容.length > 24 ? '…' : ''}`
+            : '';
+        return `${idx + 1}. [${importance}/${item.来源 || 'guild'}] ${item.标题}${brief}`;
+    });
+
+    return [
+        '[叙事背景音/主贴与主要新闻]',
+        '以下仅作为背景信号，AI可自行判断是否触发互动、分支事件或可选任务；不要求每条都触发。',
+        postLines.length > 0 ? `主贴:\n${postLines.join('\n')}` : '主贴: 无',
+        newsLines.length > 0 ? `主要新闻:\n${newsLines.join('\n')}` : '主要新闻: 无'
+    ].join('\n');
 };
 
 export const constructPhoneWorldview = (settings: AppSettings): string => {
@@ -539,6 +604,11 @@ export const constructMemoryContext = (
     const shortTermEntryLimit = config.shortTermLimit || 30; // Number of summaries
     const excludeTurnIndex = typeof params?.excludeTurnIndex === 'number' ? params.excludeTurnIndex : null;
     const excludePlayerInput = params?.excludePlayerInput === true;
+    const aiOnlyContext = params?.aiOnlyContext !== false;
+    const includePrecedingUser = params?.includePrecedingUser !== false;
+    const contextLayerLimit = Number.isFinite(Number(params?.contextLayerLimit))
+        ? Math.max(1, Number(params.contextLayerLimit))
+        : instantTurnLimit;
     const fallbackGameTime = typeof params?.fallbackGameTime === 'string' ? params.fallbackGameTime : "";
     const filteredLogs = (excludePlayerInput && excludeTurnIndex !== null)
         ? logs.filter(l => !(l.sender === 'player' && (l.turnIndex || 0) === excludeTurnIndex))
@@ -575,22 +645,70 @@ export const constructMemoryContext = (
     }
 
     const instantLogs = filteredLogs.filter(l => (l.turnIndex || 0) >= minInstantTurn);
+    const buildInstantContextBlock = () => {
+        if (instantLogs.length === 0) {
+            return { title: "【即时上下文】: (暂无新消息)", lines: [] as string[] };
+        }
+        if (!aiOnlyContext) {
+            const lines: string[] = [];
+            let currentTurn = -1;
+            instantLogs.forEach((log) => {
+                const turn = log.turnIndex || 0;
+                if (turn !== currentTurn) {
+                    currentTurn = turn;
+                    const logTime = log.gameTime || fallbackGameTime || '??:??';
+                    lines.push(``);
+                    lines.push(`[Turn ${currentTurn} | ${logTime}]`);
+                }
+                lines.push(`[${log.sender}]: ${log.text}`);
+            });
+            return {
+                title: `【即时上下文 (Recent ${activeInstantTurns.length} Turns)】:`,
+                lines
+            };
+        }
 
-    if (instantLogs.length > 0) {
-        output += `【即时剧情 (Instant Log - Recent ${activeInstantTurns.length} Turns)】:\n`;
-
-        let currentTurn = -1;
-        instantLogs.forEach(l => {
-            const turn = l.turnIndex || 0;
-            if (turn !== currentTurn) {
-                currentTurn = turn;
-                const logTime = l.gameTime || fallbackGameTime || '??:??';
-                output += `\n[Turn ${currentTurn} | ${logTime}]\n`;
+        const aiLogIndexes = instantLogs
+            .map((log, idx) => ({ log, idx }))
+            .filter(item => item.log.sender !== 'player')
+            .map(item => item.idx);
+        const selectedAiIndexes = aiLogIndexes.slice(-contextLayerLimit);
+        const selectedIndexes = new Set<number>(selectedAiIndexes);
+        if (includePrecedingUser) {
+            selectedAiIndexes.forEach((idx) => {
+                const prev = idx - 1;
+                if (prev >= 0 && instantLogs[prev].sender === 'player') {
+                    selectedIndexes.add(prev);
+                }
+            });
+        }
+        const orderedIndexes = Array.from(selectedIndexes).sort((a, b) => a - b);
+        const lines: string[] = [];
+        let layer = 0;
+        orderedIndexes.forEach((idx) => {
+            const log = instantLogs[idx];
+            if (log.sender !== 'player') {
+                layer += 1;
             }
-            output += `[${l.sender}]: ${l.text}\n`;
+            const layerLabel = String(Math.max(layer, 1)).padStart(2, '0');
+            const roleLabel = log.sender === 'player' ? 'U' : 'A';
+            const logTime = log.gameTime || fallbackGameTime || '??:??';
+            lines.push(`[L${layerLabel}|${roleLabel}|${logTime}] ${log.sender}: ${log.text}`);
         });
-    } else {
-        output += "【即时剧情】: (暂无新消息)";
+        if (lines.length === 0) {
+            return { title: "【即时上下文】: (暂无新消息)", lines };
+        }
+        const layerCount = selectedAiIndexes.length;
+        return {
+            title: `【即时上下文 (Context Layers=${layerCount})】:`,
+            lines
+        };
+    };
+
+    const instantBlock = buildInstantContextBlock();
+    output += `${instantBlock.title}\n`;
+    if (instantBlock.lines.length > 0) {
+        output += `${instantBlock.lines.join('\n')}\n`;
     }
 
     return output.trim();

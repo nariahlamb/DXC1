@@ -10,16 +10,38 @@ export interface AIRequestOptions {
     signal?: AbortSignal | null;
 }
 
-export const resolveServiceConfig = (settings: AppSettings, serviceKey: string): AIEndpointConfig => {
+export interface ResolveServiceConfigOptions {
+    strictService?: boolean;
+}
+
+export const resolveServiceConfig = (
+    settings: AppSettings,
+    serviceKey: string,
+    options: ResolveServiceConfigOptions = {}
+): AIEndpointConfig => {
     const aiConfig = settings.aiConfig;
-    if (!aiConfig) return { provider: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com', apiKey: '', modelId: 'gemini-3-flash-preview' };
+    if (!aiConfig) {
+        return { provider: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com', apiKey: '', modelId: 'gemini-3-flash-preview' };
+    }
     const overridesEnabled = aiConfig.useServiceOverrides ?? aiConfig.mode === 'separate';
     const overrideFlags = aiConfig.serviceOverridesEnabled || {};
     const serviceEnabled = (overrideFlags as any)?.[serviceKey] ?? (aiConfig.mode === 'separate');
+    const service = (aiConfig.services as any)?.[serviceKey] as AIEndpointConfig | undefined;
 
     if (overridesEnabled && serviceEnabled) {
-        const service = (aiConfig.services as any)?.[serviceKey];
         if (service && service.apiKey) return service as AIEndpointConfig;
+        if (options.strictService) {
+            return {
+                ...(service || aiConfig.unified),
+                apiKey: ''
+            } as AIEndpointConfig;
+        }
+    }
+    if (options.strictService) {
+        return {
+            ...(service || aiConfig.unified),
+            apiKey: ''
+        } as AIEndpointConfig;
     }
     return aiConfig.unified;
 };

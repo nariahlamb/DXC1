@@ -1,5 +1,5 @@
 ﻿
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { GameState, AppSettings, LogEntry, InventoryItem, TavernCommand, ActionOption, PhoneMessage, PhoneThread, PhonePendingMessage, Confidant, MemorySystem, MemoryEntry, SaveSlot, Task, ContextModuleConfig, PhonePost, PhoneAIResponse, ForumPost, ForumReply, SystemSettings } from '../types';
 import { createNewGameState } from '../utils/dataMapper';
 import { advanceGameTimeByMinutes, formatGameTime, gameTimeToMinutes, advanceDateString } from './gameLogic/time';
@@ -16,8 +16,9 @@ import { shouldUseNpcMemoryFallback } from '../utils/npcMemoryFallback';
 import { useCommandQueue, CommandItem, CommandKind } from './gameLogic/commandQueue';
 import { useSettingsManager } from './gameLogic/settings';
 import { useMemorySummaryManager } from './gameLogic/memorySummary';
-import { getManagedJson, getSaveStorageKey, loadMemoryState, saveMemoryState, saveSlotToStorage } from '../utils/storage/storageAdapter';
+import { getManagedJson, getSaveStorageKey, loadMemoryState, saveMemoryState, saveSlotToStorage, loadGlobalSystemSettings } from '../utils/storage/storageAdapter';
 import { parseMapStructure } from '../utils/mapStructure';
+import { applyTurnTransaction } from '../utils/taverndb/turnTransaction';
 import {
     handleSetEncounterRows,
     handleUpsertBattleMapRows,
@@ -291,6 +292,14 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     } = useCommandQueue();
     const [currentOptions, setCurrentOptions] = useState<ActionOption[]>([]);
     const [lastAIResponse, setLastAIResponse] = useState<string>('');
+
+    useEffect(() => {
+        if (currentOptions.length > 0) return;
+        const stateOptions = gameState?.可选行动列表;
+        if (Array.isArray(stateOptions) && stateOptions.length > 0) {
+            setCurrentOptions(stateOptions as ActionOption[]);
+        }
+    }, [gameState?.可选行动列表, currentOptions.length]);
     const [lastAIThinking, setLastAIThinking] = useState<string>('');
     const [isProcessing, setIsProcessing] = useState(false);
     const [isStreaming, setIsStreaming] = useState(false);
@@ -338,6 +347,27 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             });
             return before === after ? prev : next;
         });
+    }, []);
+
+    // Load persisted global system settings on mount
+    useEffect(() => {
+        loadGlobalSystemSettings<Record<string, any>>()
+            .then(globalSettings => {
+                if (!globalSettings) return;
+                setGameState(prev => ({
+                    ...prev,
+                    系统设置: {
+                        世界更新间隔回合: 3,
+                        通知设置: { 新闻推送: true, 传闻更新: true, 私信通知: true, 论坛动态: true },
+                        订阅源: [],
+                        ...(prev.系统设置 || {}),
+                        ...globalSettings
+                    } as SystemSettings
+                }));
+            })
+            .catch(err => {
+                console.warn('Failed to load global system settings', err);
+            });
     }, []);
 
     useEffect(() => {
@@ -503,7 +533,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         let cleanPath = rawPath.startsWith('gameState.') ? rawPath.replace('gameState.', '') : rawPath;
         cleanPath = cleanPath.replace(/^character\./, '角色.');
         cleanPath = cleanPath.replace(/^inventory\./, '背包.');
-        cleanPath = cleanPath.replace(/^confidants\./, '社交.');
+        cleanPath = cleanPath.replace(/^confidants(?=\.|\[|$)/, '社交');
         cleanPath = cleanPath.replace(/^social(?=\.|\[|$)/i, '社交');
         cleanPath = cleanPath.replace(/^time/, '游戏时间');
         cleanPath = cleanPath.replace(/^location/, '当前地点');
@@ -519,6 +549,25 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             cleanPath = cleanPath.replace(/\.recentMemory$/i, '.记忆');
             cleanPath = cleanPath.replace(/\.memory$/i, '.记忆');
             cleanPath = cleanPath.replace(/\.memories$/i, '.记忆');
+            const namedSocialRef = cleanPath.match(/^社交\[(?:"([^"]+)"|'([^']+)'|([^\]]+))\](.*)$/);
+            if (namedSocialRef) {
+                const rawRef = String(namedSocialRef[1] ?? namedSocialRef[2] ?? namedSocialRef[3] ?? '').trim();
+                const suffix = String(namedSocialRef[4] || '');
+                if (rawRef && /^\d+$/.test(rawRef)) {
+                    cleanPath = `社交[${rawRef}]${suffix}`;
+                } else if (rawRef) {
+                    const socialList = Array.isArray(state?.社交) ? state.社交 : [];
+                    const socialIndex = socialList.findIndex((npc: any) => {
+                        const npcId = String(npc?.id ?? '').trim();
+                        const npcName = String(npc?.姓名 ?? '').trim();
+                        return rawRef === npcId || rawRef === npcName;
+                    });
+                    if (socialIndex < 0) {
+                        return { success: false, error: `Social target not found: '${rawRef}' in '${cleanPath}'` };
+                    }
+                    cleanPath = `社交[${socialIndex}]${suffix}`;
+                }
+            }
         }
         cleanPath = cleanPath.replace(/\.strength$/, '.力量');
         cleanPath = cleanPath.replace(/\.vitality$/, '.耐久');
@@ -595,6 +644,22 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     }
                 } else if (lastKey === '记忆' && Array.isArray(value)) {
                     current[lastKey].push(...value);
+                } else if (lastKey === '社交' || rawPath.includes('社交') && !rawPath.includes('.')) {
+                    // A-XXX FIX: Default 是否在场 to true for new NPCs via push so they appear in "周围的人"
+                    const npcData = value && typeof value === 'object' ? value : {};
+                    const newNpc = {
+                        记忆: [],
+                        好感度: 0,
+                        关系状态: '普通',
+                        种族: '未知',
+                        眷族: '无',
+                        身份: '未知',
+                        特别关注: false,
+                        是否在场: true,
+                        当前状态: '在场',
+                        ...npcData
+                    };
+                    current[lastKey].push(newNpc);
                 } else {
                     current[lastKey].push(value);
                 }
@@ -1087,9 +1152,10 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         return { success: true };
     };
 
-    const processTavernCommands = (state: GameState, commands: TavernCommand[]): { newState: GameState, logs: LogEntry[] } => {
+    const processTavernCommands = (state: GameState, commands: TavernCommand[]): { newState: GameState, logs: LogEntry[], hasError: boolean } => {
         let nextState = structuredClone(state);
         const systemLogs: LogEntry[] = [];
+        let hasError = false;
         let systemLogSeq = 0;
         const nextSystemLogId = () => `sys-${Date.now()}-${(systemLogSeq++).toString(36)}`;
         if (Array.isArray(commands)) {
@@ -1135,6 +1201,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     if (!normalizedAction || (!normalizedKey && !actionWithoutKey.has(normalizedAction))) {
                         const errorMsg = `指令错误：缺少 action/key 字段`;
                         console.warn('Command failed: missing action/key', cmd);
+                        hasError = true;
                         systemLogs.push({
                             id: nextSystemLogId(),
                             sender: '系统',
@@ -1319,6 +1386,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     if (result && !result.success && result.error) {
                         const errorMsg = `指令验证失败 [${normalizedAction}]: ${result.error}`;
                         console.warn(errorMsg);
+                        hasError = true;
                         systemLogs.push({
                             id: nextSystemLogId(),
                             sender: '系统',
@@ -1335,6 +1403,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                         if (!pathResult.success && pathResult.error) {
                             const errorMsg = `路径更新失败 [${normalizedKey}]: ${pathResult.error}`;
                             console.warn(errorMsg);
+                            hasError = true;
                             systemLogs.push({
                                 id: nextSystemLogId(),
                                 sender: '系统',
@@ -1349,6 +1418,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     const key = (cmd as any)?.key ?? (cmd as any)?.path;
                     const errorMsg = `指令执行异常 [${action} ${key}]: ${e instanceof Error ? e.message : String(e)}`;
                     console.warn(errorMsg, e);
+                    hasError = true;
                     systemLogs.push({
                         id: nextSystemLogId(),
                         sender: '系统',
@@ -1367,7 +1437,11 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             nextState.战斗.上一次行动 = undefined;
         }
         nextState = ensureDerivedStats(nextState);
-        return { newState: nextState, logs: systemLogs };
+        return { newState: nextState, logs: systemLogs, hasError };
+    };
+
+    const applyCommandsWithTurnTransaction = (state: GameState, commands: TavernCommand[]) => {
+        return applyTurnTransaction(state, commands, processTavernCommands);
     };
 
     const isAbortError = (error: any) => {
@@ -2017,7 +2091,17 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     const k = String(cmd?.key ?? cmd?.path ?? '').trim();
                     const action = String(cmd?.action ?? cmd?.type ?? cmd?.command ?? '').trim().toLowerCase();
                     if (serviceKey === 'npcSync') {
-                        if (action === 'upsert_npc') return false;
+                        if (action === 'upsert_npc') {
+                            const rows = Array.isArray(cmd?.value) ? cmd.value : [cmd?.value];
+                            const allowedFields = new Set(['id', '姓名', '是否在场', '当前状态', '位置详情', '坐标', '所在位置']);
+                            const hasUnsafePayload = rows.some((row: any) => {
+                                if (!row || typeof row !== 'object') return true;
+                                const keys = Object.keys(row);
+                                if (keys.length === 0) return true;
+                                return keys.some(key => !allowedFields.has(key));
+                            });
+                            if (hasUnsafePayload) return false;
+                        }
                         if (k.includes('好感度') || k.includes('记忆') || k.includes('关系')) return false;
                     }
                     if (serviceKey === 'social' && (k.includes('世界') || k.includes('战斗') || k.includes('背包'))) return false;
@@ -2041,7 +2125,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                         social0Memory: prev.社交?.[0]?.记忆?.length ?? 0,
                         social1Memory: prev.社交?.[1]?.记忆?.length ?? 0
                     };
-                    const processed = processTavernCommands(prev, validCommands);
+                    const processed = applyCommandsWithTurnTransaction(prev, validCommands);
                     let next = processed.newState;
                     let appliedFallbacks: string[] = [];
                     if (serviceKey === 'state') {
@@ -2156,6 +2240,52 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         };
     };
 
+    const PHONE_THREAD_MESSAGE_LIMIT = 120;
+
+    const buildPhoneMessageFingerprint = (msg?: Partial<PhoneMessage>) => {
+        if (!msg) return '';
+        const sender = String(msg.发送者 || '').trim();
+        const content = String(msg.内容 || '').trim();
+        const image = String(msg.图片描述 || '').trim();
+        const quote = String(msg.引用?.内容 || '').trim();
+        const timestamp = String(msg.时间戳 || '').trim();
+        return `${sender}|${content}|${image}|${quote}|${timestamp}`;
+    };
+
+    const mergeThreadMessages = (base: PhoneMessage[] = [], incoming: PhoneMessage[] = []) => {
+        const merged = [
+            ...(Array.isArray(base) ? base : []),
+            ...(Array.isArray(incoming) ? incoming : [])
+        ];
+        const result: PhoneMessage[] = [];
+        const idIndex = new Map<string, number>();
+        const fingerprintIndex = new Map<string, number>();
+
+        merged.forEach((raw) => {
+            if (!raw) return;
+            const message: PhoneMessage = { ...raw };
+            const idKey = typeof message.id === 'string' ? message.id.trim() : '';
+            const fingerprint = buildPhoneMessageFingerprint(message);
+            const existingIndex = (idKey && idIndex.has(idKey))
+                ? idIndex.get(idKey)
+                : (fingerprint && fingerprintIndex.has(fingerprint) ? fingerprintIndex.get(fingerprint) : undefined);
+
+            if (typeof existingIndex === 'number') {
+                result[existingIndex] = { ...result[existingIndex], ...message };
+                if (idKey) idIndex.set(idKey, existingIndex);
+                if (fingerprint) fingerprintIndex.set(fingerprint, existingIndex);
+                return;
+            }
+
+            const insertIndex = result.length;
+            result.push(message);
+            if (idKey) idIndex.set(idKey, insertIndex);
+            if (fingerprint) fingerprintIndex.set(fingerprint, insertIndex);
+        });
+
+        return result.slice(-PHONE_THREAD_MESSAGE_LIMIT);
+    };
+
     const enqueuePhoneMessages = (state: GameState, aiMessages: any[], playerName: string) => {
         if (!aiMessages || aiMessages.length === 0) return state;
         const nextState = ensurePhoneStateBase({ ...state, 手机: { ...state.手机 } });
@@ -2211,9 +2341,14 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             const payload = { ...item.payload, 时间戳: item.payload.时间戳 || item.deliverAt, 状态: 'received' };
             const threadTitle = item.threadTitle || payload.发送者 || item.threadId || '未知';
             const thread = upsertPhoneThread(phone, item.threadType, threadTitle, []);
-            thread.消息 = [...(thread.消息 || []), payload];
-            thread.未读 = (thread.未读 || 0) + 1;
-            delivered.push(payload);
+            const previousMessages = Array.isArray(thread.消息) ? thread.消息 : [];
+            const mergedMessages = mergeThreadMessages(previousMessages, [payload]);
+            const isNewMessage = mergedMessages.length > previousMessages.length;
+            thread.消息 = mergedMessages;
+            if (isNewMessage) {
+                thread.未读 = (thread.未读 || 0) + 1;
+                delivered.push(payload);
+            }
         });
         phone.待发送 = pendingNext;
         nextState.手机 = phone;
@@ -2373,14 +2508,26 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     }, [settings, gameState, isProcessing]);
 
     const mergeThreadList = (base: PhoneThread[] = [], incoming: PhoneThread[] = []) => {
-        const map = new Map(base.map(t => [t.id, t]));
+        const map = new Map(base.map(t => [t.id, {
+            ...t,
+            消息: mergeThreadMessages(t.消息 || [], [])
+        }]));
         incoming.forEach(t => {
             const existing = map.get(t.id);
             if (!existing) {
-                map.set(t.id, t);
+                map.set(t.id, {
+                    ...t,
+                    消息: mergeThreadMessages(t.消息 || [], [])
+                });
                 return;
             }
-            map.set(t.id, { ...existing, ...t, 消息: t.消息 || existing.消息 });
+            const mergedMessages = mergeThreadMessages(existing.消息 || [], t.消息 || []);
+            map.set(t.id, {
+                ...existing,
+                ...t,
+                消息: mergedMessages,
+                未读: Math.max(existing.未读 || 0, t.未读 || 0)
+            });
         });
         return Array.from(map.values());
     };
@@ -2476,7 +2623,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     })
                     : response.tavern_commands;
             if (commands.length > 0) {
-                nextState = processTavernCommands(nextState, commands).newState;
+                nextState = applyCommandsWithTurnTransaction(nextState, commands).newState;
             }
         }
         if (response.short_memory && response.short_memory.length > 0) {
@@ -2769,7 +2916,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 logs = [{ sender: "system", text: `(数据解析异常，原始响应):\n${aiResponse.rawResponse}` }];
             }
 
-            let { newState } = processTavernCommands(stateWithUserLog, commands);
+            let { newState } = applyCommandsWithTurnTransaction(stateWithUserLog, commands);
             const wearAction = contextType === 'ACTION' ? classifyDurabilityAction(input) : null;
             if (wearAction) {
                 newState = applyDurabilityWear(newState, wearAction);
@@ -3000,9 +3147,11 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 }
                 return;
             }
-            const playerName = baseState.角色?.姓名 || 'Player';
-            const nextState = applyPhoneResponseToState(baseState, phoneResp, playerName);
-            setGameState(nextState);
+            const fallbackPlayerName = baseState.角色?.姓名 || 'Player';
+            setGameState(prev => {
+                const playerName = prev.角色?.姓名 || fallbackPlayerName;
+                return applyPhoneResponseToState(prev, phoneResp, playerName);
+            });
         } catch (e) {
             console.error('Phone sync plan failed', e);
         } finally {
@@ -3633,8 +3782,10 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         stateOverride?: GameState,
         options?: { mapTargetLocationName?: string }
     ) => {
-        if (silentUpdateInFlight.current || isProcessing) {
-            pushDebugToast('WORLD', `skip: ${silentUpdateInFlight.current ? 'in-flight' : 'processing'}`);
+        // NOTE: World/Map updates run independently of main narrative (isProcessing).
+        // Only skip if another world update is already in-flight.
+        if (silentUpdateInFlight.current) {
+            pushDebugToast('WORLD', 'skip: in-flight');
             return;
         }
         silentUpdateInFlight.current = true;
@@ -3732,14 +3883,14 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                         }
                     }
 
-                    const { newState } = processTavernCommands(prev, commands);
+                    const { newState } = applyCommandsWithTurnTransaction(prev, commands);
                     let finalState = newState;
 
                     if (isMapRequest) {
                         const locationHint = requestedMapLocationName || resolvePreferredMapLocationName(finalState);
                         if (!hasRenderableStructureForLocation(finalState, locationHint)) {
                             const fallbackMapCmd = buildFallbackExplorationMapCommand(finalState, locationHint);
-                            const fallbackResult = processTavernCommands(finalState, [fallbackMapCmd]);
+                            const fallbackResult = applyCommandsWithTurnTransaction(finalState, [fallbackMapCmd]);
                             finalState = fallbackResult.newState;
                             appendDebugLog({
                                 hid: 'H2',
@@ -3786,31 +3937,47 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             await runUpdate();
         }
     };
-    const handleMarkThreadRead = (threadId: string) => {
+    const handleMarkThreadRead = useCallback((threadId: string) => {
         if (!threadId) return;
         setGameState(prev => {
             const phone = prev.手机;
             if (!phone) return prev;
-            const updateThread = (t: PhoneThread) => {
-                if (t.id !== threadId) return t;
-                const nextMessages = (t.消息 || []).map(m => (
-                    m.状态 === 'received' ? { ...m, 状态: 'read' } : m
+
+            let hasChange = false;
+            const updateThread = (thread: PhoneThread) => {
+                if (thread.id !== threadId) return thread;
+
+                const messages = Array.isArray(thread.消息) ? thread.消息 : [];
+                const hasUnread = (thread.未读 || 0) > 0;
+                const hasReceived = messages.some(message => message.状态 === 'received');
+                if (!hasUnread && !hasReceived) return thread;
+
+                hasChange = true;
+                const nextMessages = messages.map(message => (
+                    message.状态 === 'received' ? { ...message, 状态: 'read' } : message
                 ));
-                return { ...t, 未读: 0, 消息: nextMessages };
+                return { ...thread, 未读: 0, 消息: nextMessages };
             };
+
+            const nextPrivate = (phone.对话?.私聊 || []).map(updateThread);
+            const nextGroup = (phone.对话?.群聊 || []).map(updateThread);
+            const nextPublic = (phone.对话?.公共频道 || []).map(updateThread);
+
+            if (!hasChange) return prev;
+
             return {
                 ...prev,
                 手机: {
                     ...phone,
                     对话: {
-                        私聊: (phone.对话?.私聊 || []).map(updateThread),
-                        群聊: (phone.对话?.群聊 || []).map(updateThread),
-                        公共频道: (phone.对话?.公共频道 || []).map(updateThread),
+                        私聊: nextPrivate,
+                        群聊: nextGroup,
+                        公共频道: nextPublic,
                     }
                 }
             };
         });
-    };
+    }, [setGameState]);
 
     const resolveWorldUpdateInterval = (systemSettings?: SystemSettings) => {
         const direct = systemSettings?.世界更新间隔回合;
@@ -4048,7 +4215,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         const commands = phoneSyncEnabled
             ? rawCommands.filter(cmd => !(typeof cmd?.key === 'string' && cmd.key.startsWith('gameState.手机')))
             : rawCommands;
-        let { newState } = processTavernCommands(state, commands);
+        let { newState } = applyCommandsWithTurnTransaction(state, commands);
         if ((state.回合数 || 1) <= 1) {
             newState = applyFamousIpFirstTurnEnrichment(newState).state;
         }

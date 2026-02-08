@@ -1,4 +1,6 @@
 
+import type { CombatResolutionLog } from './extended';
+
 export interface Enemy {
   id: string;
   名称: string;
@@ -32,6 +34,11 @@ export interface BattleMapRow {
   };
   图标?: string;
   描述?: string;
+  尺寸?: {
+    宽度: number;
+    高度: number;
+  };
+  状态效果?: string[];
 }
 
 // Map visuals (战斗视觉信息)
@@ -54,6 +61,21 @@ export interface MapVisuals {
   天气?: string;
 }
 
+export interface ActionEconomyResource {
+  单位ID: string;
+  动作: number;
+  附赠: number;
+  反应: number;
+  移动: number;
+  速度?: number;
+}
+
+export interface ActionEconomyState {
+  回合: number;
+  当前行动者?: string;
+  资源: ActionEconomyResource[];
+}
+
 export interface CombatState {
   是否战斗中: boolean;
   // 当前回合 removed
@@ -66,5 +88,7 @@ export interface CombatState {
   视觉?: MapVisuals; // Map visual information
   initiative_order?: string[]; // Initiative order by UNIT_ID
   current_actor?: string; // Current acting UNIT_ID
+  行动经济?: ActionEconomyState; // Action economy by UNIT_ID
+  判定事件?: CombatResolutionLog; // Combat resolution timeline
   已提示战斗地图缺失?: boolean; // Internal flag to avoid spammy prompts
 }

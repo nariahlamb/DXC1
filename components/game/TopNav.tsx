@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Clock, MapPin, Grid, CloudRain, Layers, Sun, Maximize2, Minimize2, Swords, CloudFog, CloudLightning, Snowflake, Moon, Cloud } from 'lucide-react';
+import { Clock, MapPin, Grid, CloudRain, Layers, Sun, Maximize2, Minimize2, Swords, RefreshCw, CloudFog, CloudLightning, Snowflake, Moon, Cloud } from 'lucide-react';
 import { GeoPoint } from '../../types';
 import { getCombatModeMeta } from '../../utils/combatUi';
 import { BaseButton } from '../ui/base/BaseButton';
@@ -14,6 +14,7 @@ interface TopNavProps {
   isHellMode?: boolean;
   onOpenInventory?: () => void;
   onOpenMap?: () => void;
+  onOpenDashboard?: () => void;
   onOpenTasks?: () => void;
   onOpenPhone?: () => void;
   hasPhone?: boolean;
@@ -21,6 +22,8 @@ interface TopNavProps {
   activeTasks?: number;
   enableCombatUI?: boolean;
   onToggleCombatUI?: () => void;
+  onManualMapUpdate?: () => void;
+  isMapUpdating?: boolean;
 }
 
 const getWeatherIcon = (weather: string) => {
@@ -33,9 +36,9 @@ const getWeatherIcon = (weather: string) => {
     return <Sun size={16} className="text-accent-gold" />;
 };
 
-export const TopNav: React.FC<TopNavProps> = ({ 
-    time, location, locationHierarchy, floor, weather, coords, 
-    enableCombatUI = true, onToggleCombatUI 
+export const TopNav: React.FC<TopNavProps> = ({
+    time, location, locationHierarchy, floor, weather, coords,
+    enableCombatUI = true, onToggleCombatUI, onManualMapUpdate, isMapUpdating, onOpenMap, onOpenDashboard
 }) => {
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -66,18 +69,22 @@ export const TopNav: React.FC<TopNavProps> = ({
   }
 
   const coordsString = `X:${Math.round(coords.x)} Y:${Math.round(coords.y)}`;
-  const mainLocation = locationHierarchy?.small || locationHierarchy?.mid || locationHierarchy?.macro || location;
+  const hasSpecificHierarchy = !!(locationHierarchy?.small || locationHierarchy?.mid);
+  const mainLocation = hasSpecificHierarchy
+    ? (locationHierarchy?.small || locationHierarchy?.mid || locationHierarchy?.macro || location)
+    : (location || locationHierarchy?.macro || '未知地点');
   const subLocation = locationHierarchy?.small ? locationHierarchy?.mid : (locationHierarchy?.mid ? locationHierarchy?.macro : '');
 
   const combatMeta = getCombatModeMeta(enableCombatUI);
 
   return (
-    <div className="w-full relative z-[60] shrink-0 px-4 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3">
+    <div className="w-full relative z-[60] shrink-0">
         <div className="
-            relative w-full h-[72px]
+            relative w-full h-24
             bg-surface-glass backdrop-blur-xl
-            border border-white/5 rounded-2xl
+            border-b border-white/5
             flex items-center justify-between px-5 md:px-6
+            pt-5
             shadow-[0_8px_32px_rgba(0,0,0,0.3)]
         ">
             {/* Left: Time & Environment */}
@@ -104,37 +111,75 @@ export const TopNav: React.FC<TopNavProps> = ({
             </div>
 
             {/* Center: Location (Floating Island Style) */}
-            <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group cursor-default">
+            <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 mt-4 flex flex-col items-center group cursor-default max-w-[40%]">
                  {/* Main Location Name with Glow */}
-                 <div className="flex items-center gap-2 mb-1">
-                     <MapPin size={16} className="text-accent-blue opacity-80 group-hover:opacity-100 transition-opacity" />
-                     <h1 className="text-xl lg:text-2xl font-display font-bold text-transparent bg-clip-text bg-gradient-to-r from-content-primary via-white to-content-secondary tracking-widest drop-shadow-sm group-hover:drop-shadow-[0_0_8px_rgba(255,255,255,0.3)] transition-all">
+                 <div className="flex items-center gap-2">
+                     <MapPin size={16} className="text-accent-blue opacity-80 group-hover:opacity-100 transition-opacity shrink-0" />
+                     <h1 
+                        title={`Raw: ${location} | Hierarchy: ${locationHierarchy?.small || 'N'}/${locationHierarchy?.mid || 'N'}/${locationHierarchy?.macro || 'N'}`}
+                        className="text-xl lg:text-2xl font-display font-bold text-transparent bg-clip-text bg-gradient-to-r from-content-primary via-white to-content-secondary tracking-widest drop-shadow-sm group-hover:drop-shadow-[0_0_8px_rgba(255,255,255,0.3)] transition-all truncate leading-tight pb-1"
+                     >
                         {mainLocation}
                      </h1>
                  </div>
                  
                  {/* Sub Location / Metadata */}
-                 <div className="flex items-center gap-3 text-[10px] font-mono text-content-muted tracking-wider">
+                 <div className="flex items-center gap-3 text-[10px] font-mono text-content-muted tracking-wider mt-0.5">
                     {subLocation && (
                         <>
-                            <span className="text-content-secondary">{subLocation}</span>
+                            <span className="text-content-secondary truncate max-w-[100px]">{subLocation}</span>
                             <span className="opacity-30">|</span>
                         </>
                     )}
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 shrink-0">
                         <Layers size={10} />
                         <span>{floor > 0 ? `地下${floor}层` : '地表'}</span>
                     </div>
-                    <span className="opacity-30">|</span>
-                    <div className="flex items-center gap-1">
+                    {/* Hidden coords but kept in DOM slightly for debug if needed? No, user wants it hidden. */}
+                    {/* <div className="hidden flex items-center gap-1">
                         <Grid size={10} />
                         <span>{coordsString}</span>
-                    </div>
+                    </div> */}
                  </div>
             </div>
 
             {/* Right: System Actions */}
             <div className="flex items-center gap-3 min-w-[200px] justify-end">
+                <BaseButton
+                    variant="ghost"
+                    size="sm"
+                    onClick={onOpenDashboard}
+                    disabled={!onOpenDashboard}
+                    title="打开日常仪表盘"
+                    className="rounded-full h-9 px-3"
+                >
+                    <Grid size={14} />
+                    <span className="text-[11px] font-bold tracking-wide">仪表盘</span>
+                </BaseButton>
+
+                <BaseButton
+                    variant="gold"
+                    size="sm"
+                    onClick={onOpenMap}
+                    disabled={!onOpenMap}
+                    title="打开地图面板"
+                    className="rounded-full h-9 px-3"
+                >
+                    <MapPin size={14} />
+                    <span className="text-[11px] font-bold tracking-wide">地图</span>
+                </BaseButton>
+
+                <BaseButton
+                    variant="ghost"
+                    size="icon"
+                    onClick={onManualMapUpdate}
+                    disabled={!onManualMapUpdate || isMapUpdating}
+                    title={isMapUpdating ? "地图更新中..." : "手动更新地图"}
+                    className="rounded-full w-9 h-9"
+                >
+                    <RefreshCw size={16} className={isMapUpdating ? "animate-spin" : ""} />
+                </BaseButton>
+
                 <BaseButton
                     variant={enableCombatUI ? "danger" : "ghost"}
                     size="icon"

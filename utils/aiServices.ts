@@ -73,8 +73,11 @@ export const buildServiceContext = (serviceKey: string, gameState: GameState) =>
         return {
             ...base,
             社交: socialBrief.map(c => ({
+                索引: c.索引,
+                ID: c.ID,
                 姓名: c.姓名,
                 是否在场: c.是否在场,
+                当前状态: (gameState.社交?.[c.索引] as any)?.当前状态,
                 位置详情: c.位置详情,
                 坐标: c.坐标
             }))

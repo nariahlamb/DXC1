@@ -1,6 +1,6 @@
 ﻿
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { X, MessageCircle, Users, Send, BookUser, Camera, ChevronRight, Heart, MessageSquare, ArrowLeft, Plus, Check, Image as ImageIcon, Clock, Lock, Battery, Signal, Edit2, Trash2, Globe, Loader2, Smartphone, Settings } from 'lucide-react';
+import { Sparkles, X, MessageCircle, Users, Send, BookUser, Camera, ChevronRight, Heart, MessageSquare, ArrowLeft, Plus, Check, Image as ImageIcon, Clock, Lock, Battery, Signal, Edit2, Trash2, Globe, Loader2, Smartphone, Settings, RefreshCw } from 'lucide-react';
 import { PhoneState, PhoneThread, PhoneMessage, PhonePost, Confidant, NpcBackgroundTracking, ForumBoard, ForumPost, SystemSettings } from '../../../types';
 import { getAvatarColor } from '../../../utils/uiUtils';
 import { ModalWrapper } from '../../ui/ModalWrapper';
@@ -26,6 +26,7 @@ interface SocialPhoneModalProps {
   onCreatePublicPost?: (payload: { title: string; content: string; imageDesc?: string; boardName?: string }) => void;
   onReplyForumPost?: (payload: { postId: string; content: string }) => void;
   onLikeForumPost?: (postId: string) => void;
+  onRefreshForum?: () => void;
   onReadThread?: (threadId: string) => void;
   onWaitReply?: (thread: PhoneThread) => void;
   onUpdateConfidant?: (id: string, updates: Partial<Confidant>) => void;
@@ -66,6 +67,7 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
   onCreatePublicPost,
   onReplyForumPost,
   onLikeForumPost,
+  onRefreshForum,
   onReadThread,
   onWaitReply,
   onUpdateConfidant,
@@ -169,6 +171,7 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
   }, [commThreads]);
 
   const showPhoneProcessing = !!isPhoneProcessing;
+  const isForumProcessing = showPhoneProcessing && phoneProcessingScope === 'forum';
   const isActiveThreadProcessing = showPhoneProcessing
     && phoneProcessingScope === 'chat'
     && !!activeThread
@@ -220,8 +223,11 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
     if (lastMsg?.id && lastMsg.id !== lastActiveMsgId.current) {
       lastActiveMsgId.current = lastMsg.id;
     }
-    onReadThread?.(activeThread.id);
-  }, [activeThread?.id, activeThread?.消息?.length, playerName, onReadThread]);
+    const hasUnread = (activeThread.未读 || 0) > 0 || msgs.some(msg => msg.状态 === 'received');
+    if (hasUnread) {
+      onReadThread?.(activeThread.id);
+    }
+  }, [activeThread?.id, activeThread?.未读, activeThread?.消息?.length, playerName, onReadThread]);
 
   const phoneLocked = !hasPhone;
   const batteryValue = typeof phone.设备?.电量 === 'number' ? Math.max(0, Math.min(100, phone.设备.电量)) : null;
@@ -233,8 +239,8 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
   const validContacts = contacts.filter(c => c.已交换联系方式 || c.特别关注 || isContactNearby(c));
   // "关注的人": 用户手动标记为特别关注的NPC
   const specialContacts = useMemo(() => contacts.filter(c => c.特别关注), [contacts]);
-  // "周围的人": 当前在场的NPC
-  const nearbyContacts = useMemo(() => contacts.filter(isContactNearby), [contacts]);
+  // "周围的人": 当前在场的NPC (且不在特别关注列表中)
+  const nearbyContacts = useMemo(() => contacts.filter(c => isContactNearby(c) && !c.特别关注), [contacts]);
   const friends = Array.isArray(phone.联系人?.好友) ? phone.联系人.好友 : [];
   const friendSet = new Set(friends);
 
@@ -399,10 +405,21 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
   const messages = useMemo(() => {
     if (!activeThread) return [] as PhoneMessage[];
     const list = Array.isArray(activeThread.消息) ? activeThread.消息 : [];
-    return [...list].sort((a, b) => {
+    const sorted = [...list].sort((a, b) => {
       if (typeof a.timestampValue === 'number' && typeof b.timestampValue === 'number') return a.timestampValue - b.timestampValue;
       return 0;
     });
+    const seen = new Set<string>();
+    const deduped: PhoneMessage[] = [];
+    sorted.forEach(msg => {
+      const idKey = typeof msg.id === 'string' ? msg.id.trim() : '';
+      const signature = `${msg.发送者 || ''}|${msg.内容 || ''}|${msg.图片描述 || ''}|${msg.时间戳 || ''}`;
+      const key = idKey || signature;
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      deduped.push(msg);
+    });
+    return deduped.slice(-120);
   }, [activeThread]);
 
   const visibleMoments = useMemo(() => {
@@ -470,7 +487,7 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
     >
         <div className="flex-1 bg-transparent relative overflow-hidden flex flex-col min-h-[min(600px,100dvh)]">
         {/* Navigation Bar */}
-        {!activeThread && !viewingContact && !isCreatingGroup && !isStartingPrivate && (
+        {!viewingContact && !isCreatingGroup && !isStartingPrivate && (
           <div className="flex w-full bg-zinc-900/80 backdrop-blur-md border-b border-zinc-800/50 shrink-0 z-20">
             <PhoneTabBtn icon={<Users size={18} />} label="通讯" active={activeTab === 'COMM'} onClick={() => handleTabChange('COMM')} />
             <PhoneTabBtn icon={<MessageCircle size={18} />} label="消息" active={activeTab === 'CHAT'} onClick={() => handleTabChange('CHAT')} />
@@ -481,16 +498,9 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
         )}
 
         {/* Sub-Header / Breadcrumbs */}
-        {(activeThread || viewingContact || isCreatingGroup || isStartingPrivate) && (
+        {(viewingContact || isCreatingGroup || isStartingPrivate) && (
             <div className="bg-zinc-800/50 backdrop-blur-md px-4 py-2 border-b border-zinc-700/50 flex items-center gap-2 z-20 shrink-0">
-                 {activeThread ? (
-                    <>
-                        <button onClick={() => setActiveThreadId(null)} className="hover:text-white text-zinc-400 transition-colors">
-                            <ArrowLeft size={16} />
-                        </button>
-                        <span className="truncate font-bold text-sm text-zinc-200">{activeThread.标题}</span>
-                    </>
-                  ) : viewingContact ? (
+                  {viewingContact ? (
                     <>
                         <button onClick={() => setViewingContact(null)} className="flex items-center gap-1 text-xs font-bold text-zinc-400 hover:text-white transition-colors">
                             <ArrowLeft size={14} /> 返回联系人
@@ -532,12 +542,20 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
 
           {activeTab === 'COMM' && (
             <CommsHubView
-              focusContacts={focusContacts}
+              following={specialContacts}
+              nearby={nearbyContacts}
+              onToggleAttention={handleToggleAttention}
               threadItems={commThreadItems}
               forumPreview={forumPreview}
+              forumBoards={forumBoards}
+              allForumPosts={publicPosts}
               onOpenThread={handleOpenCommsThread}
               onSelectContact={handleSelectContactFromComms}
               onOpenForum={() => handleTabChange('FORUM')}
+              onOpenBoard={(boardId) => {
+                setForumBoardId(boardId);
+                handleTabChange('FORUM');
+              }}
               onOpenForumPost={(postId) => { setActiveForumPostId(postId); setActiveTab('FORUM'); }}
             />
           )}
@@ -601,14 +619,21 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
                 </button>
               </div>
             ) : activeThread ? (
-              <div className="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-4 bg-transparent">
-                {replyPing && (
-                  <div className="flex justify-center">
-                    <div className="px-3 py-1 text-[10px] bg-blue-600/80 text-white rounded-full shadow-lg backdrop-blur-sm animate-pulse">
-                      收到新回复
+              <div className="flex-1 flex flex-col bg-transparent relative overflow-hidden">
+                <div className="sticky top-0 bg-zinc-900/90 backdrop-blur px-4 py-3 border-b border-zinc-800 z-20 flex items-center gap-3 shrink-0">
+                  <button onClick={() => setActiveThreadId(null)} className="text-zinc-400 hover:text-white transition-colors">
+                    <ArrowLeft size={16} />
+                  </button>
+                  <span className="truncate font-bold text-sm text-zinc-100">{activeThread.标题}</span>
+                </div>
+                <div className="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-4">
+                  {replyPing && (
+                    <div className="flex justify-center">
+                      <div className="px-3 py-1 text-[10px] bg-blue-600/80 text-white rounded-full shadow-lg backdrop-blur-sm animate-pulse">
+                        收到新回复
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
                 {messages.length === 0 ? (
                   <div className="text-center text-zinc-600 text-xs italic mt-10">暂无消息记录</div>
                 ) : (
@@ -677,6 +702,7 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
                   })
                 )}
                 <div ref={chatEndRef} />
+              </div>
               </div>
             ) : (
               <div className="flex-1 flex flex-col">
@@ -832,9 +858,39 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
                   <InfoBlock className="col-span-2" label="TRACK" content={buildTrackingSummary(npcTracking.find(t => t.NPC === viewingContact.姓名))} />
                   <InfoBlock className="col-span-2" label="LOCATION" content={viewingContact.位置详情 || (viewingContact.坐标 ? `坐标 ${Math.round(viewingContact.坐标.x)}, ${Math.round(viewingContact.坐标.y)}` : '未知')} />
                 </div>
+
+                {viewingContact.记忆 && viewingContact.记忆.length > 0 && (
+                  <div className="mt-5 border-t border-zinc-800/50 pt-3">
+                    <div className="flex items-center gap-2 mb-2 text-pink-400 font-bold text-xs uppercase tracking-widest bg-pink-500/5 p-1.5 rounded w-fit border border-pink-500/20">
+                      <Sparkles size={12} className="text-pink-400" />
+                      <span>交互回忆 ({viewingContact.记忆.length})</span>
+                    </div>
+                    <div className="space-y-2 max-h-[160px] overflow-y-auto custom-scrollbar pr-1 bg-zinc-900/20 p-2 rounded-lg border border-zinc-800/30">
+                      {[...viewingContact.记忆].reverse().map((mem, idx) => (
+                        <div key={idx} className="bg-[#0c0c10]/80 p-3 rounded-md border border-zinc-800/60 shadow-sm relative group overflow-hidden">
+                          <div className="absolute top-0 left-0 w-0.5 h-full bg-pink-500/20 group-hover:bg-pink-500/50 transition-colors"/>
+                          <div className="flex justify-between items-center mb-1.5 opacity-60">
+                             <div className="text-[10px] font-mono text-pink-300 bg-pink-900/20 px-1.5 py-0.5 rounded flex items-center gap-1">
+                                <Clock size={10}/> {mem.时间戳}
+                             </div>
+                             <div className="text-[9px] text-zinc-600">Memory #{viewingContact.记忆.length - idx}</div>
+                          </div>
+                          <p className="text-xs text-zinc-300 leading-relaxed font-serif italic selection:bg-pink-500/30">
+                            "{mem.内容}"
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             ) : (
-              <ContactsView contacts={contacts} friendNames={friends} onSelect={setViewingContact} />
+              <ContactsView 
+                contacts={contacts} 
+                friendNames={friends} 
+                onSelect={setViewingContact}
+                onToggleAttention={handleToggleAttention} 
+              />
             )
           )}
 
@@ -902,13 +958,29 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
                               <div className="text-[10px] text-zinc-500">关注: 12.5w • 帖子: 999+</div>
                           </div>
                       </div>
-                      <button 
-                        onClick={() => setIsCreatingForumPost(true)}
-                        className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-full flex items-center gap-1 transition-colors"
-                      >
-                        <Plus size={14} /> 发帖
-                      </button>
-                  </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onRefreshForum?.()}
+                          disabled={isForumProcessing}
+                          title="手动刷新论坛内容"
+                          className={`px-3 py-1.5 text-xs font-bold rounded-full flex items-center gap-1 transition-colors ${
+                            isForumProcessing
+                              ? 'bg-zinc-700 text-zinc-400 cursor-not-allowed'
+                              : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-100'
+                          }`}
+                        >
+                          <RefreshCw size={13} className={isForumProcessing ? 'animate-spin' : ''} /> 刷新
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsCreatingForumPost(true)}
+                          className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-full flex items-center gap-1 transition-colors"
+                        >
+                          <Plus size={14} /> 发帖
+                        </button>
+                      </div>
+                   </div>
 
                   {/* Post List */}
                   <div className="divide-y divide-zinc-800/50">

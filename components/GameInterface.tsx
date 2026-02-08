@@ -25,8 +25,6 @@ const SocialPhoneModal = lazy(() => import('./game/modals/SocialPhoneModal').the
 const TasksModal = lazy(() => import('./game/modals/TasksModal').then(m => ({ default: m.TasksModal })));
 const SkillsModal = lazy(() => import('./game/modals/SkillsModal').then(m => ({ default: m.SkillsModal })));
 const StoryModal = lazy(() => import('./game/modals/StoryModal').then(m => ({ default: m.StoryModal })));
-const ContractModal = lazy(() => import('./game/modals/ContractModal').then(m => ({ default: m.ContractModal })));
-const LootModal = lazy(() => import('./game/modals/LootModal').then(m => ({ default: m.LootModal })));
 const LootVaultModal = lazy(() => import('./game/modals/LootVaultModal').then(m => ({ default: m.LootVaultModal })));
 const FamiliaModal = lazy(() => import('./game/modals/FamiliaModal').then(m => ({ default: m.FamiliaModal })));
 const PresentCharactersModal = lazy(() => import('./game/modals/PresentCharactersModal').then(m => ({ default: m.PresentCharactersModal })));
@@ -36,6 +34,7 @@ const MemoryModal = lazy(() => import('./game/modals/MemoryModal').then(m => ({ 
 const DynamicWorldModal = lazy(() => import('./game/modals/DynamicWorldModal').then(m => ({ default: m.DynamicWorldModal })));
 const MemorySummaryModal = lazy(() => import('./game/modals/MemorySummaryModal').then(m => ({ default: m.MemorySummaryModal })));
 const NotesModal = lazy(() => import('./game/modals/NotesModal').then(m => ({ default: m.NotesModal })));
+const DailyDashboardModal = lazy(() => import('./game/modals/DailyDashboardModal').then(m => ({ default: m.DailyDashboardModal })));
 
 import { useGameLogic } from '../hooks/useGameLogic';
 import { buildPreviewState } from '../utils/previewState';
@@ -57,8 +56,7 @@ type ActiveModal =
     | 'TASKS'
     | 'SKILLS'
     | 'STORY'
-    | 'CONTRACT'
-    | 'LOOT'
+
     | 'LOOT_VAULT'
     | 'FAMILIA'
     | 'PRESENT'
@@ -68,6 +66,7 @@ type ActiveModal =
     | 'WORLD'
     | 'SAVE_MANAGER'
     | 'NOTES'
+    | 'DAILY_DASHBOARD'
     | null;
 
 export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialState }) => {
@@ -78,16 +77,18 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
       currentOptions, lastAIResponse, lastAIThinking, isProcessing, isStreaming, isPhoneProcessing, phoneProcessingThreadId, phoneProcessingScope,
       draftInput, setDraftInput,
       memorySummaryState, confirmMemorySummary, applyMemorySummary, cancelMemorySummary,
-      handlePlayerAction, handlePlayerInput, handleSendMessage, handleCreateMoment, handleCreatePublicPost, handleReplyForumPost, handleLikeForumPost, handleCreateThread, handleMarkThreadRead, handleSilentWorldUpdate, handleWaitForPhoneReply,
+      handlePlayerAction, handlePlayerInput, handleSendMessage, handleCreateMoment, handleCreatePublicPost, handleReplyForumPost, handleLikeForumPost, handleCreateThread, handleMarkThreadRead, handleSilentWorldUpdate, handleManualForumRefresh, handleWaitForPhoneReply,
       stopInteraction, handleEditLog, handleDeleteLog, handleEditUserLog, handleUpdateLogText, handleUserRewrite,
       manualSave, loadGame, handleReroll, handleDeleteTask,
       handleEditPhoneMessage, handleDeletePhoneMessage,
       phoneNotifications,
+      isMapUpdating,
       error, setError,
   } = useGameLogic(initialState, onExit);
 
   // View States
   const [viewMode, setViewMode] = useState<'ADVENTURE' | 'INVENTORY' | 'CHARACTER' | 'WORLD'>('ADVENTURE');
+  const [inventoryTab, setInventoryTab] = useState<'BACKPACK' | 'PUBLIC_LOOT' | 'LOOT_VAULT'>('BACKPACK');
 
   // Modal States
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
@@ -111,7 +112,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
   const [phoneInitialTab, setPhoneInitialTab] = useState<'COMM' | 'CHAT' | 'CONTACTS' | 'MOMENTS' | 'FORUM'>('CHAT');
 
   const closeModal = () => setActiveModal(null);
-  const handleOpenInventory = () => setViewMode('INVENTORY');
+  const handleOpenInventory = () => { setInventoryTab('BACKPACK'); setViewMode('INVENTORY'); };
   const handleOpenCharacter = () => setViewMode('CHARACTER');
   const handleOpenSocial = () => {
       setPhoneInitialTab('COMM');
@@ -179,16 +180,23 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
   };
 
   const handleUpdateSystemSettings = (newSettings: any) => {
+      const mergedSettings = {
+          世界更新间隔回合: 3,
+          通知设置: { 新闻推送: true, 传闻更新: true, 私信通知: true, 论坛动态: true },
+          订阅源: [],
+          ...(gameState.系统设置 || {}),
+          ...newSettings
+      };
       setGameState(prev => ({
           ...prev,
-          系统设置: {
-              世界更新间隔回合: 3,
-              通知设置: { 新闻推送: true, 传闻更新: true, 私信通知: true, 论坛动态: true },
-              订阅源: [],
-              ...(prev.系统设置 || {}),
-              ...newSettings
-          }
+          系统设置: mergedSettings
       }));
+      // Persist system settings to global storage so they survive page refresh
+      import('../utils/storage/storageAdapter').then(({ saveGlobalSystemSettings }) => {
+          saveGlobalSystemSettings(mergedSettings).catch(err => {
+              console.warn('Failed to persist system settings', err);
+          });
+      });
   };
 
   const handleEquipItem = (item: InventoryItem) => {
@@ -196,7 +204,11 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
   };
 
   const isHellMode = gameState.游戏难度 === Difficulty.HELL;
-  const hasMagicPhone = (gameState.背包 || []).some(item => item.名称 === '魔石通讯终端');
+  const hasMagicPhone = (gameState.背包 || []).some(item => 
+      item.id === 'Itm_Phone' || 
+      item.名称 === '魔石通讯终端' || 
+      item.名称 === 'Magic Stone Terminal'
+  );
   const combatUIEnabled = settings.enableCombatUI !== false;
   const activeCommands = isProcessing ? pendingCommands : commandQueue;
   const previewCommands = buildPreviewCommands(isProcessing, pendingCommands, commandQueue);
@@ -291,13 +303,13 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
       onStopInteraction: stopInteraction,
       draftInput,
       setDraftInput,
-      actionOptions: currentOptions,
+      actionOptions: currentOptions.length > 0 ? currentOptions : (gameState.可选行动列表 || []),
       dicePool: gameState.骰池,
       encounters: gameState.遭遇,
       logSummaries: gameState.日志摘要,
       logOutlines: gameState.日志大纲,
       fontSize: settings.fontSize,
-      chatLogLimit: settings.chatLogLimit ?? 30,
+      chatLogLimit: settings.chatLogLimit ?? 10,
       enableCombatUI: combatUIEnabled,
       isHellMode,
       onUpdatePlayerAvatar: handleUpdatePlayerAvatar,
@@ -316,6 +328,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
       activeCommands,
       handlePlayerAction,
       currentOptions,
+      gameState.可选行动列表,
       draftInput,
       settings.fontSize,
       settings.chatLogLimit,
@@ -345,7 +358,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
             ) : (
                 <>
                     {/* Light overlay for custom background to ensure text readability */}
-                    <div className="absolute inset-0 bg-black/30" />
+                    <div className="absolute inset-0 bg-black/40" />
                 </>
             )}
         </div>
@@ -398,9 +411,12 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                 isHellMode={isHellMode}
                 enableCombatUI={combatUIEnabled}
                 onToggleCombatUI={handleToggleCombatUI}
+                onManualMapUpdate={() => void handleSilentWorldUpdate()}
+                isMapUpdating={isMapUpdating}
                 onOpenInventory={handleOpenInventory}
                 onOpenMap={() => setActiveModal('MAP')}
                 onOpenTasks={() => setActiveModal('TASKS')}
+                onOpenDashboard={() => setActiveModal('DAILY_DASHBOARD')}
                 onOpenPhone={() => openPhone('COMM')}
                 hasPhone={hasMagicPhone}
                 unreadMessages={unreadPhoneCount}
@@ -422,6 +438,9 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                                 onUnequipItem={queueUnequipItem} 
                                 onUseItem={queueUseItem}
                                 onClose={handleCloseView}
+                                publicLoot={gameState.公共战利品}
+                                lootVault={gameState.战利品}
+                                initialTab={inventoryTab}
                              />
                         </div>
                     ) : viewMode === 'CHARACTER' ? (
@@ -457,7 +476,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                         onOpenEquipment={() => setActiveModal('EQUIPMENT')}
                         onOpenSocial={handleOpenSocial}
                         onOpenParty={() => setActiveModal('PARTY')}
-                        onOpenFamilia={() => setActiveModal('FAMILIA')}
+
                         onOpenPhone={openPhone}
                         onOpenMap={() => setActiveModal('MAP')}
                         onOpenWorld={() => setActiveModal('WORLD')}
@@ -465,10 +484,9 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                         onOpenStory={() => setActiveModal('STORY')}
                         onOpenSettings={() => openSettings('MAIN')}
                         onOpenSkills={() => setActiveModal('SKILLS')}
+                        onOpenFamilia={() => setActiveModal('FAMILIA')}
                         onOpenLibrary={() => openSettings('AI_SERVICES')}
-                        onOpenContract={() => setActiveModal('CONTRACT')}
-                        onOpenLoot={() => setActiveModal('LOOT')}
-                        onOpenLootVault={() => setActiveModal('LOOT_VAULT')}
+                        onOpenLootVault={() => { setInventoryTab('LOOT_VAULT'); setViewMode('INVENTORY'); }}
                         onOpenMemory={() => setActiveModal('MEMORY')}
                         onOpenPresent={() => setActiveModal('PRESENT')}
                         onOpenSaveManager={() => setActiveModal('SAVE_MANAGER')}
@@ -505,6 +523,9 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                 isHellMode={isHellMode}
                 enableCombatUI={combatUIEnabled}
                 onToggleCombatUI={handleToggleCombatUI}
+                onOpenMap={() => setMobileActiveTab('MAP')}
+                onManualMapUpdate={() => void handleSilentWorldUpdate()}
+                isMapUpdating={isMapUpdating}
             />
 
             <div className="flex-1 relative overflow-hidden w-full">
@@ -527,6 +548,8 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                         tasks={gameState.任务}
                         story={gameState.剧情}
                         onDeleteTask={handleDeleteTask}
+                        onRequestMapUpdate={(locationName) => handleSilentWorldUpdate(locationName)}
+                        isMapUpdating={isMapUpdating}
                      />
                  )}
                  {mobileActiveTab === 'INVENTORY' && (
@@ -555,9 +578,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                             onOpenWorld: () => setActiveModal('WORLD'),
                             onOpenFamilia: () => setActiveModal('FAMILIA'),
                             onOpenStory: () => setActiveModal('STORY'),
-                            onOpenContract: () => setActiveModal('CONTRACT'),
-                            onOpenLoot: () => setActiveModal('LOOT'),
-                            onOpenLootVault: () => setActiveModal('LOOT_VAULT'),
+                            onOpenLootVault: () => { setInventoryTab('LOOT_VAULT'); setMobileActiveTab('INVENTORY'); },
                             onOpenSaveManager: () => setActiveModal('SAVE_MANAGER'),
                             onOpenMemory: () => setActiveModal('MEMORY'),
                             onOpenLibrary: () => openSettings('AI_SERVICES'),
@@ -610,6 +631,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                 onCreatePublicPost={(payload) => handleCreatePublicPost(payload)}
                 onReplyForumPost={handleReplyForumPost}
                 onLikeForumPost={handleLikeForumPost}
+                onRefreshForum={handleManualForumRefresh}
                 onWaitReply={handleWaitForPhoneReply}
                 onUpdateConfidant={handleUpdateConfidant}
                 onAddToQueue={addToQueue}
@@ -641,18 +663,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
             story={gameState.剧情} 
         />
 
-        <ContractModal 
-            isOpen={activeModal === 'CONTRACT'} 
-            onClose={closeModal} 
-            contracts={gameState.契约} 
-        />
 
-        <LootModal 
-            isOpen={activeModal === 'LOOT'} 
-            onClose={closeModal} 
-            items={gameState.公共战利品} 
-            carrier={gameState.战利品背负者}
-        />
 
         <LootVaultModal
             isOpen={activeModal === 'LOOT_VAULT'}
@@ -687,6 +698,8 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
             location={gameState.当前地点}
             playerName={gameState.角色.姓名}
             confidants={gameState.社交}
+            onRequestMapUpdate={(locationName) => handleSilentWorldUpdate(locationName)}
+            isMapUpdating={isMapUpdating}
         />
 
         <MemoryModal 
@@ -713,6 +726,14 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
             onSilentWorldUpdate={handleSilentWorldUpdate}
             systemSettings={gameState.系统设置}
             onUpdateSettings={handleUpdateSystemSettings}
+        />
+
+        <DailyDashboardModal
+            isOpen={activeModal === 'DAILY_DASHBOARD'}
+            onClose={closeModal}
+            gameState={gameState}
+            onOpenTasks={() => setActiveModal('TASKS')}
+            onOpenSocial={handleOpenSocial}
         />
 
         <MemorySummaryModal

@@ -11,6 +11,7 @@ import { DEFAULT_SETTINGS } from '../../../hooks/useAppSettings';
 import { GAME_SCHEMA_DOCS } from './schemaDocs';
 import { BaseModal } from '../../ui/base/BaseModal';
 import { BaseButton } from '../../ui/base/BaseButton';
+import { clearManagedKeys, getStorageBackend, listManagedStorageItems, loadAllSaveSlots, removeManagedKey, saveSettingsToStorage } from '../../../utils/storage/storageAdapter';
 
 // Sub-components
 import { SettingsAIServices } from './settings/SettingsAIServices';
@@ -84,6 +85,58 @@ const SettingsTab: React.FC<{
     </button>
 );
 
+const SettingsFullLogsView = ({ gameState }: { gameState: GameState }) => {
+    const [logSearch, setLogSearch] = useState('');
+    const deferredLogSearch = React.useDeferredValue(logSearch);
+    
+    const keyword = deferredLogSearch.trim().toLowerCase();
+    const visibleLogs = React.useMemo(() => {
+        if (!keyword) return gameState.日志;
+        return gameState.日志.filter(log => `${log.sender} ${log.text}`.toLowerCase().includes(keyword));
+    }, [keyword, gameState.日志]);
+
+    return (
+        <div className="h-full flex flex-col animate-in fade-in duration-300">
+            <SectionHeader title="完整对话流" icon={<List />} description="查看和搜索历史对话记录" />
+
+            <div className="mb-4">
+                <div className="relative">
+                    <input
+                        value={logSearch}
+                        onChange={(e) => setLogSearch(e.target.value)}
+                        placeholder="搜索：角色名 / 关键词..."
+                        className="w-full bg-black/20 border border-white/10 px-4 py-3 pl-10 text-sm font-mono outline-none focus:border-accent-blue/50 rounded-lg text-content-primary placeholder:text-content-muted transition-colors shadow-sm"
+                    />
+                    <div className="absolute left-3 top-1/2 -translate-y-1/2 text-content-muted">
+                        <Eye size={16} />
+                    </div>
+                </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto custom-scrollbar bg-surface-base/30 border border-white/5 rounded-xl p-4">
+                <div className="space-y-3">
+                    {visibleLogs.length > 0 ? visibleLogs.map((log, idx) => (
+                        <div key={`${log.id || 'log'}-${idx}`} className="bg-surface-overlay border border-white/5 p-4 rounded-lg hover:border-white/10 transition-colors">
+                            <div className="flex justify-between items-center text-[10px] text-content-muted uppercase font-mono mb-2 tracking-wider">
+                                <span className="font-bold text-accent-blue">{log.sender || 'Unknown'}</span>
+                                <span>{log.gameTime || (log.turnIndex !== undefined ? `Turn ${log.turnIndex}` : 'No Time')}</span>
+                            </div>
+                            <div className="text-sm text-content-secondary whitespace-pre-wrap leading-relaxed font-serif">
+                                {log.text}
+                            </div>
+                        </div>
+                    )) : (
+                        <div className="flex flex-col items-center justify-center py-12 text-content-muted opacity-50">
+                            <List size={32} className="mb-2 stroke-1" />
+                            <span className="text-xs uppercase tracking-widest">暂无记录</span>
+                        </div>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+};
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
   onClose,
@@ -118,11 +171,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [storageSummary, setStorageSummary] = useState<{ total: number; cache: number; saves: number; settings: number; api: number }>({
       total: 0, cache: 0, saves: 0, settings: 0, api: 0
   });
+  const [storageBackend, setStorageBackend] = useState<'idb' | 'local'>('local');
   const [contextStats, setContextStats] = useState<{ tokens: number; chars: number; bytes: number }>({
       tokens: 0, chars: 0, bytes: 0
   });
-  const [logSearch, setLogSearch] = useState('');
-  const deferredLogSearch = React.useDeferredValue(logSearch);
   const [libraryMode, setLibraryMode] = useState<'UI' | 'JSON'>('UI');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -141,88 +193,73 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       }
   }, [isOpen, settings, avatarUrl]);
 
-  const loadSaveSlots = () => {
-      const manual: SaveSlot[] = [];
-      for(let i=1; i<=3; i++) {
-          const raw = localStorage.getItem(`danmachi_save_manual_${i}`);
-          if(raw) {
-              try {
-                  const data = JSON.parse(raw);
-                  manual.push({ id: i, type: 'MANUAL', timestamp: data.timestamp, summary: data.summary, data: data.data });
-              } catch(e) {}
-          }
-      }
-      setSaveSlots(manual);
-
-      const auto: SaveSlot[] = [];
-      for(let i=1; i<=3; i++) {
-          const raw = localStorage.getItem(`danmachi_save_auto_${i}`);
-          if(raw) {
-              try {
-                  const data = JSON.parse(raw);
-                  auto.push({ id: `auto_${i}`, type: 'AUTO', timestamp: data.timestamp, summary: data.summary, data: data.data });
-              } catch(e) {}
-          }
-      }
-      auto.sort((a,b) => b.timestamp - a.timestamp);
-      setAutoSlots(auto);
+  const loadSaveSlots = async () => {
+      const slots = await loadAllSaveSlots();
+      setSaveSlots(slots.manual);
+      setAutoSlots(slots.auto);
   };
 
-  const scanStorage = () => {
+  const scanStorage = async () => {
+      const entries = await listManagedStorageItems();
+      const currentBackend = await getStorageBackend();
+      setStorageBackend(currentBackend);
+
       const items: {key: string, size: number, label: string, type: string, details?: string[]}[] = [];
       const summary = { total: 0, cache: 0, saves: 0, settings: 0, api: 0 };
-      for(let i=0; i<localStorage.length; i++) {
-          const key = localStorage.key(i);
-          if(key && (key.startsWith('danmachi_') || key.startsWith('phantom_'))) {
-              const value = localStorage.getItem(key) || '';
-              const size = new Blob([value]).size;
-              let label = key;
-              let type = 'CACHE';
-              let details: string[] = [];
 
-              if (key === 'danmachi_settings') {
-                  label = '系统设置 (Settings)';
-                  type = 'SETTINGS';
-                  try {
-                      const parsed = JSON.parse(value);
-                      const prompts = Array.isArray(parsed.promptModules) ? parsed.promptModules : [];
-                      const active = prompts.filter((m: any) => m && m.isActive).length;
-                      const contextMods = Array.isArray(parsed.contextConfig?.modules) ? parsed.contextConfig.modules.length : 0;
-                      const apiSize = new Blob([JSON.stringify(parsed.aiConfig || {})]).size;
-                      details.push('提示词模块: ' + prompts.length + ' (启用 ' + active + ')');
-                      details.push('上下文模块: ' + contextMods);
-                      details.push('背景: ' + (parsed.backgroundImage ? '已保存' : '未保存'));
-                      details.push('API设置: ' + formatBytes(apiSize));
-                      summary.api += apiSize;
-                  } catch (e) {}
-              } else if (key.includes('save_auto')) {
-                  label = `自动存档 (Auto Save ${key.split('_').pop()})`;
-                  type = 'SAVE_AUTO';
-              } else if (key.includes('save_manual')) {
-                  label = `手动存档 (Manual Save ${key.split('_').pop()})`;
-                  type = 'SAVE_MANUAL';
+      entries.forEach(({ key, value, source }) => {
+          const size = new Blob([value || '']).size;
+          let label = key;
+          let type = 'CACHE';
+          const details: string[] = [`后端: ${source.toUpperCase()}`];
+
+          if (key === 'danmachi_settings') {
+              label = '系统设置 (Settings)';
+              type = 'SETTINGS';
+              try {
+                  const parsed = JSON.parse(value);
+                  const prompts = Array.isArray(parsed.promptModules) ? parsed.promptModules : [];
+                  const active = prompts.filter((m: any) => m && m.isActive).length;
+                  const contextMods = Array.isArray(parsed.contextConfig?.modules) ? parsed.contextConfig.modules.length : 0;
+                  const apiSize = new Blob([JSON.stringify(parsed.aiConfig || {})]).size;
+                  details.push('提示词模块: ' + prompts.length + ' (启用 ' + active + ')');
+                  details.push('上下文模块: ' + contextMods);
+                  details.push('背景: ' + (parsed.backgroundImage ? '已保存' : '未保存'));
+                  details.push('API设置: ' + formatBytes(apiSize));
+                  summary.api += apiSize;
+              } catch (error) {
+                  console.warn('scan settings parse failed', error);
               }
-
-              if (type === 'SAVE_AUTO' || type === 'SAVE_MANUAL') {
-                  try {
-                      const parsed = JSON.parse(value);
-                      const state = parsed?.data || parsed;
-                      const avatar = state?.角色?.头像;
-                      const name = state?.角色?.姓名;
-                      const level = state?.角色?.等级;
-                      if (name) details.push('角色: ' + name);
-                      if (level !== undefined) details.push('等级: ' + level);
-                      details.push('头像: ' + (avatar ? '已保存' : '无'));
-                  } catch (e) {}
-              }
-
-              items.push({ key, size, label, type, details: details.length > 0 ? details : undefined });
-              summary.total += size;
-              if (type === 'CACHE') summary.cache += size;
-              if (type === 'SETTINGS') summary.settings += size;
-              if (type === 'SAVE_AUTO' || type === 'SAVE_MANUAL') summary.saves += size;
+          } else if (key.includes('save_auto')) {
+              label = `自动存档 (Auto Save ${key.split('_').pop()})`;
+              type = 'SAVE_AUTO';
+          } else if (key.includes('save_manual')) {
+              label = `手动存档 (Manual Save ${key.split('_').pop()})`;
+              type = 'SAVE_MANUAL';
           }
-      }
+
+          if (type === 'SAVE_AUTO' || type === 'SAVE_MANUAL') {
+              try {
+                  const parsed = JSON.parse(value);
+                  const state = parsed?.data || parsed;
+                  const avatar = state?.角色?.头像;
+                  const name = state?.角色?.姓名;
+                  const level = state?.角色?.等级;
+                  if (name) details.push('角色: ' + name);
+                  if (level !== undefined) details.push('等级: ' + level);
+                  details.push('头像: ' + (avatar ? '已保存' : '无'));
+              } catch (error) {
+                  console.warn('scan save parse failed', error);
+              }
+          }
+
+          items.push({ key, size, label, type, details: details.length > 0 ? details : undefined });
+          summary.total += size;
+          if (type === 'CACHE') summary.cache += size;
+          if (type === 'SETTINGS') summary.settings += size;
+          if (type === 'SAVE_AUTO' || type === 'SAVE_MANUAL') summary.saves += size;
+      });
+
       items.sort((a, b) => a.type.localeCompare(b.type) || a.key.localeCompare(b.key));
       setStorageItems(items);
       setStorageSummary(summary);
@@ -230,7 +267,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   useEffect(() => {
       if (currentView === 'STORAGE') {
-          scanStorage();
+          scanStorage().catch((error) => console.warn('scanStorage failed', error));
           refreshContextStats();
       }
   }, [currentView]);
@@ -254,6 +291,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onUpdateAvatar(result);
               } else {
                   setFormData(prev => ({...prev, backgroundImage: result}));
+                  markDirty();
               }
           };
           reader.readAsDataURL(file);
@@ -421,43 +459,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       }
   };
 
-  const deleteStorageItem = (key: string) => {
-      if (confirm(`确定要删除 ${key} 吗？此操作无法撤销。`)) {
-          localStorage.removeItem(key);
-          setTimeout(scanStorage, 50);
-      }
+  const deleteStorageItem = async (key: string) => {
+      if (!confirm(`确定要删除 ${key} 吗？此操作无法撤销。`)) return;
+      await removeManagedKey(key);
+      await scanStorage();
   };
 
-  const clearCache = () => {
-      if (!confirm("确定要清除缓存吗？这将删除除存档与设置以外的临时数据。")) return;
-      const keysToRemove: string[] = [];
-      for(let i=0; i<localStorage.length; i++) {
-          const key = localStorage.key(i);
-          if (!key) continue;
+  const clearCache = async () => {
+      if (!confirm('确定要清除缓存吗？这将删除除存档与设置以外的临时数据。')) return;
+      await clearManagedKeys((key) => {
           const isSave = key.includes('save_auto') || key.includes('save_manual');
           const isSettings = key === 'danmachi_settings';
-          if ((key.startsWith('danmachi_') || key.startsWith('phantom_')) && !isSave && !isSettings) {
-              keysToRemove.push(key);
-          }
-      }
-      keysToRemove.forEach(k => localStorage.removeItem(k));
-      setTimeout(scanStorage, 50);
+          return (key.startsWith('danmachi_') || key.startsWith('phantom_')) && !isSave && !isSettings;
+      });
+      await scanStorage();
   };
 
-  const clearSaves = () => {
-      if (!confirm("确定要清除所有存档吗？此操作不可撤销。")) return;
-      const keysToRemove: string[] = [];
-      for(let i=0; i<localStorage.length; i++) {
-          const key = localStorage.key(i);
-          if (key && (key.includes('save_auto') || key.includes('save_manual'))) {
-              keysToRemove.push(key);
-          }
-      }
-      keysToRemove.forEach(k => localStorage.removeItem(k));
-      setTimeout(() => {
-          loadSaveSlots();
-          scanStorage();
-      }, 50);
+  const clearSaves = async () => {
+      if (!confirm('确定要清除所有存档吗？此操作不可撤销。')) return;
+      await clearManagedKeys((key) => key.includes('save_auto') || key.includes('save_manual'));
+      await loadSaveSlots();
+      await scanStorage();
   };
 
   const restoreDefaultPrompts = () => {
@@ -477,25 +499,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       alert("设置已恢复为默认配置。");
   };
 
-  const factoryReset = () => {
-      if (confirm("⚠️ 危险操作：恢复出厂设置\n\n这将清除所有存档、设置和缓存数据，游戏将重置为初始状态。\n\n确定要继续吗？")) {
-          const keepApi = !!formData.apiProtectionEnabled;
-          const preservedApi = keepApi ? formData.aiConfig : null;
-          const keysToRemove = [];
-          for(let i=0; i<localStorage.length; i++) {
-              const key = localStorage.key(i);
-              if(key && (key.startsWith('danmachi_') || key.startsWith('phantom_'))) {
-                  keysToRemove.push(key);
-              }
-          }
-          keysToRemove.forEach(k => localStorage.removeItem(k));
-          if (keepApi && preservedApi) {
-              const next = buildSettingsWithApi(preservedApi);
-              localStorage.setItem('danmachi_settings', JSON.stringify(next));
-          }
-          alert("数据已清除。页面将刷新。");
-          window.location.reload();
+  const factoryReset = async () => {
+      if (!confirm('⚠️ 危险操作：恢复出厂设置\n\n这将清除所有存档、设置和缓存数据，游戏将重置为初始状态。\n\n确定要继续吗？')) {
+          return;
       }
+
+      const keepApi = !!formData.apiProtectionEnabled;
+      const preservedApi = keepApi ? formData.aiConfig : null;
+      await clearManagedKeys((key) => key.startsWith('danmachi_') || key.startsWith('phantom_'));
+      if (keepApi && preservedApi) {
+          const next = buildSettingsWithApi(preservedApi);
+          await saveSettingsToStorage(next);
+      }
+      alert('数据已清除。页面将刷新。');
+      window.location.reload();
   };
 
   // --- View Renderers (Polished) ---
@@ -510,6 +527,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <StatCard label="系统设置" value={formatBytes(storageSummary.settings)} />
               <StatCard label="临时缓存" value={formatBytes(storageSummary.cache)} />
               <StatCard label="API 配置" value={formatBytes(storageSummary.api)} />
+              <StatCard label="存储后端" value={storageBackend.toUpperCase()} />
               <StatCard label="上下文估算" value={`${contextStats.tokens} tokens`} sub={`${formatBytes(contextStats.bytes)}`} />
           </div>
 
@@ -587,7 +605,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           className={`flex-1 py-3 border text-xs font-bold uppercase tracking-wider rounded-lg transition-all
                               ${formData.fontSize === size
                                   ? 'bg-accent-blue/20 text-accent-blue border-accent-blue/50 shadow-[0_0_15px_rgba(56,189,248,0.2)]'
-                                  : 'bg-surface-base text-content-muted border-white/5 hover:border-white/20'
+                                  : 'bg-transparent text-content-muted border-white/5 hover:border-white/20'
                               }
                           `}
                       >
@@ -664,7 +682,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                      const slot = saveSlots.find(s => s.id === id);
                      return (
                          <div key={id} className="bg-surface-overlay border border-white/5 p-3 rounded-lg flex items-center gap-4">
-                             <div className="w-8 h-8 flex items-center justify-center bg-surface-base rounded font-display font-bold text-content-muted border border-white/5">
+                             <div className="w-8 h-8 flex items-center justify-center bg-black/40 rounded font-display font-bold text-content-muted border border-white/5">
                                  {id}
                              </div>
                              <div className="flex-1 min-w-0">
@@ -678,11 +696,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                  )}
                              </div>
                              <div className="flex gap-2">
-                                 <button onClick={() => { onSaveGame(id); loadSaveSlots(); }} className="px-3 py-1.5 text-xs font-bold uppercase bg-surface-base hover:bg-accent-green/20 text-content-secondary hover:text-accent-green rounded border border-white/5 transition-colors">
+                                 <button onClick={() => { onSaveGame(id); loadSaveSlots(); }} className="px-3 py-1.5 text-xs font-bold uppercase bg-white/5 hover:bg-accent-green/20 text-content-secondary hover:text-accent-green rounded border border-white/5 transition-colors">
                                      保存
                                  </button>
                                  {slot && (
-                                     <button onClick={() => { onLoadGame(id); onClose(); }} className="px-3 py-1.5 text-xs font-bold uppercase bg-surface-base hover:bg-accent-blue/20 text-content-secondary hover:text-accent-blue rounded border border-white/5 transition-colors">
+                                     <button onClick={() => { onLoadGame(id); onClose(); }} className="px-3 py-1.5 text-xs font-bold uppercase bg-white/5 hover:bg-accent-blue/20 text-content-secondary hover:text-accent-blue rounded border border-white/5 transition-colors">
                                          读取
                                      </button>
                                  )}
@@ -906,7 +924,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             setFormData({...formData, memoryConfig: { ...formData.memoryConfig, instantLimit: parseInt(e.target.value) }});
                             markDirty();
                         }} 
-                        className="w-full h-2 bg-surface-base rounded-lg appearance-none cursor-pointer accent-accent-blue" 
+                        className="w-full h-2 bg-white/10 rounded-lg appearance-none cursor-pointer accent-accent-blue" 
                       />
                       <p className="text-[10px] text-content-muted">控制短时记忆缓冲区的大小，影响AI对最近几轮对话的关注度。</p>
                   </div>
@@ -922,7 +940,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             setFormData({...formData, memoryConfig: { ...formData.memoryConfig, shortTermLimit: parseInt(e.target.value) || 10 }});
                             markDirty();
                         }} 
-                        className="w-full bg-surface-base border border-white/10 rounded p-3 font-mono text-sm text-content-primary focus:border-accent-blue/50 outline-none transition-colors" 
+                        className="w-full bg-black/20 border border-white/10 rounded p-3 font-mono text-sm text-content-primary focus:border-accent-blue/50 outline-none transition-colors" 
                       />
                   </div>
 
@@ -937,7 +955,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             setFormData({...formData, memoryConfig: { ...formData.memoryConfig, mediumTermLimit: parseInt(e.target.value) || 5 }});
                             markDirty();
                         }} 
-                        className="w-full bg-surface-base border border-white/10 rounded p-3 font-mono text-sm text-content-primary focus:border-accent-blue/50 outline-none transition-colors" 
+                        className="w-full bg-black/20 border border-white/10 rounded p-3 font-mono text-sm text-content-primary focus:border-accent-blue/50 outline-none transition-colors" 
                       />
                   </div>
               </div>
@@ -954,7 +972,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <select
                         value={variableCategory}
                         onChange={(val) => setVariableCategory((val.target as HTMLSelectElement).value)}
-                        className="w-full bg-surface-overlay border border-white/10 rounded-lg p-3 text-sm text-content-primary font-mono appearance-none cursor-pointer hover:border-white/20 transition-colors"
+                        className="w-full bg-black/20 border border-white/10 rounded-lg p-3 text-sm text-content-primary font-mono appearance-none cursor-pointer hover:border-white/20 transition-colors"
                     >
                         <option value="角色">角色 (Character)</option>
                         <option value="背包">背包 (Inventory)</option>
@@ -1034,53 +1052,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       </div>
   );
 
-  const renderFullLogsView = () => {
-      const keyword = deferredLogSearch.trim().toLowerCase();
-      const visibleLogs = React.useMemo(() => {
-          if (!keyword) return gameState.日志;
-          return gameState.日志.filter(log => `${log.sender} ${log.text}`.toLowerCase().includes(keyword));
-      }, [keyword, gameState.日志]);
-      return (
-          <div className="h-full flex flex-col animate-in fade-in duration-300">
-              <SectionHeader title="完整对话流" icon={<List />} description="查看和搜索历史对话记录" />
 
-              <div className="mb-4">
-                  <div className="relative">
-                      <input
-                          value={logSearch}
-                          onChange={(e) => setLogSearch(e.target.value)}
-                          placeholder="搜索：角色名 / 关键词..."
-                          className="w-full bg-surface-overlay border border-white/10 px-4 py-3 pl-10 text-sm font-mono outline-none focus:border-accent-blue/50 rounded-lg text-content-primary placeholder:text-content-muted transition-colors shadow-sm"
-                      />
-                      <div className="absolute left-3 top-1/2 -translate-y-1/2 text-content-muted">
-                          <Eye size={16} />
-                      </div>
-                  </div>
-              </div>
-
-              <div className="flex-1 overflow-y-auto custom-scrollbar bg-surface-base/30 border border-white/5 rounded-xl p-4">
-                  <div className="space-y-3">
-                      {visibleLogs.length > 0 ? visibleLogs.map((log, idx) => (
-                          <div key={log.id || idx} className="bg-surface-overlay border border-white/5 p-4 rounded-lg hover:border-white/10 transition-colors">
-                              <div className="flex justify-between items-center text-[10px] text-content-muted uppercase font-mono mb-2 tracking-wider">
-                                  <span className="font-bold text-accent-blue">{log.sender || 'Unknown'}</span>
-                                  <span>{log.gameTime || (log.turnIndex !== undefined ? `Turn ${log.turnIndex}` : 'No Time')}</span>
-                              </div>
-                              <div className="text-sm text-content-secondary whitespace-pre-wrap leading-relaxed font-serif">
-                                  {log.text}
-                              </div>
-                          </div>
-                      )) : (
-                          <div className="flex flex-col items-center justify-center py-12 text-content-muted opacity-50">
-                              <List size={32} className="mb-2 stroke-1" />
-                              <span className="text-xs uppercase tracking-widest">暂无记录</span>
-                          </div>
-                      )}
-                  </div>
-              </div>
-          </div>
-      );
-  };
 
   const renderLibraryView = () => {
       const mapData = gameState.地图;
@@ -1097,13 +1069,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="flex items-center gap-3 mb-6 bg-surface-overlay p-1.5 rounded-lg w-fit border border-white/5">
                   <button
                       onClick={() => setLibraryMode('UI')}
-                      className={`px-4 py-1.5 text-xs font-bold uppercase rounded-md transition-all ${libraryMode === 'UI' ? 'bg-surface-base text-content-primary shadow-sm' : 'text-content-muted hover:text-content-secondary'}`}
+                      className={`px-4 py-1.5 text-xs font-bold uppercase rounded-md transition-all ${libraryMode === 'UI' ? 'bg-white/10 text-content-primary shadow-sm' : 'text-content-muted hover:text-content-secondary'}`}
                   >
                       UI 视图
                   </button>
                   <button
                       onClick={() => setLibraryMode('JSON')}
-                      className={`px-4 py-1.5 text-xs font-bold uppercase rounded-md transition-all ${libraryMode === 'JSON' ? 'bg-surface-base text-content-primary shadow-sm' : 'text-content-muted hover:text-content-secondary'}`}
+                      className={`px-4 py-1.5 text-xs font-bold uppercase rounded-md transition-all ${libraryMode === 'JSON' ? 'bg-white/10 text-content-primary shadow-sm' : 'text-content-muted hover:text-content-secondary'}`}
                   >
                       JSON 结构
                   </button>
@@ -1294,7 +1266,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                              {currentView === 'VARIABLES' && renderVariablesView()}
                              {currentView === 'MEMORY' && renderMemoryView()}
                              {currentView === 'SCHEMA' && renderSchemaView()}
-                             {currentView === 'FULL_LOGS' && renderFullLogsView()}
+                             {currentView === 'FULL_LOGS' && <SettingsFullLogsView gameState={gameState} />}
                              {currentView === 'LIBRARY' && renderLibraryView()}
                         </div>
                     )}

@@ -1,6 +1,6 @@
 import React from 'react';
 import type { MapFurniture, MapRoom, MapSmallLayout } from '../../../types';
-import { buildSvgRoomPath } from '../../../utils/mapMath.ts';
+import { buildHandDrawnPath } from '../../../utils/mapMath.ts';
 
 type HoverPayload = {
   kind: 'room' | 'furniture' | 'entrance';
@@ -41,42 +41,55 @@ export const LocalMapSVG: React.FC<LocalMapSVGProps> = ({
     if (onSelect) onSelect(payload);
   };
 
-  const renderRoom = (room: MapRoom) => (
-    <path
-      key={room.id}
-      d={buildSvgRoomPath({
-        x: room.bounds.x * unit,
-        y: room.bounds.y * unit,
-        width: room.bounds.width * unit,
-        height: room.bounds.height * unit
-      })}
-      fill="rgba(10, 10, 12, 0.6)"
-      stroke="rgba(255, 255, 255, 0.1)"
-      strokeWidth={1.5}
-      className="transition-colors duration-300 hover:fill-white/5 cursor-pointer"
-      onMouseEnter={() => handleHover({ kind: 'room', id: room.id, name: room.name })}
-      onMouseLeave={() => handleHover(null)}
-      onClick={() => handleSelect({ kind: 'room', id: room.id, name: room.name })}
-    />
-  );
+  const renderRoom = (room: MapRoom) => {
+    const points = [
+        { x: room.bounds.x * unit, y: room.bounds.y * unit },
+        { x: (room.bounds.x + room.bounds.width) * unit, y: room.bounds.y * unit },
+        { x: (room.bounds.x + room.bounds.width) * unit, y: (room.bounds.y + room.bounds.height) * unit },
+        { x: room.bounds.x * unit, y: (room.bounds.y + room.bounds.height) * unit },
+    ];
+    return (
+        <path
+        key={room.id}
+        d={buildHandDrawnPath(points, true, 1.5)}
+        fill="rgba(10, 10, 12, 0.6)"
+        stroke="rgba(255, 255, 255, 0.1)"
+        strokeWidth={1.5}
+        className="transition-colors duration-300 hover:fill-white/5 cursor-pointer"
+        onMouseEnter={() => handleHover({ kind: 'room', id: room.id, name: room.name })}
+        onMouseLeave={() => handleHover(null)}
+        onClick={() => handleSelect({ kind: 'room', id: room.id, name: room.name })}
+        />
+    );
+  };
 
-  const renderFurniture = (item: MapFurniture) => (
-    <rect
-      key={item.id}
-      x={item.position.x * unit}
-      y={item.position.y * unit}
-      width={(item.size?.width || 1) * unit}
-      height={(item.size?.height || 1) * unit}
-      rx={2}
-      fill="rgba(217, 119, 6, 0.3)"
-      stroke="rgba(217, 119, 6, 0.5)"
-      strokeWidth={1}
-      className="pointer-events-auto cursor-help hover:fill-amber-500/50 transition-colors"
-      onMouseEnter={() => handleHover({ kind: 'furniture', id: item.id, name: item.name, description: item.description })}
-      onMouseLeave={() => handleHover(null)}
-      onClick={() => handleSelect({ kind: 'furniture', id: item.id, name: item.name, description: item.description })}
-    />
-  );
+  const renderFurniture = (item: MapFurniture) => {
+      const x = item.position.x * unit;
+      const y = item.position.y * unit;
+      const w = (item.size?.width || 1) * unit;
+      const h = (item.size?.height || 1) * unit;
+      
+      const points = [
+          { x, y },
+          { x: x + w, y },
+          { x: x + w, y: y + h },
+          { x, y: y + h }
+      ];
+
+      return (
+        <path
+        key={item.id}
+        d={buildHandDrawnPath(points, true, 0.5)}
+        fill="rgba(217, 119, 6, 0.2)"
+        stroke="rgba(217, 119, 6, 0.4)"
+        strokeWidth={1}
+        className="pointer-events-auto cursor-help hover:fill-amber-500/40 transition-colors"
+        onMouseEnter={() => handleHover({ kind: 'furniture', id: item.id, name: item.name, description: item.description })}
+        onMouseLeave={() => handleHover(null)}
+        onClick={() => handleSelect({ kind: 'furniture', id: item.id, name: item.name, description: item.description })}
+        />
+    );
+  };
 
   return (
     <svg
@@ -84,6 +97,7 @@ export const LocalMapSVG: React.FC<LocalMapSVGProps> = ({
       height={heightPx}
       viewBox={`0 0 ${widthPx} ${heightPx}`}
       className="block bg-[#050505]"
+      style={{ fontFamily: '"Indie Flower", cursive' }}
     >
       <defs>
         <pattern id="grid" width={unit} height={unit} patternUnits="userSpaceOnUse">

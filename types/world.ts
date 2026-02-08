@@ -39,6 +39,7 @@ export interface MapMidLocation {
   size?: { width: number; height: number; unit?: string };
   buildings?: MapBuilding[];
   layout?: MapSmallLayout;
+  mapStructure?: MapStructure | string;
   description?: string;
   floor?: number;
 }
@@ -69,6 +70,47 @@ export interface MapEntrance {
   connectsTo?: string;
 }
 
+export interface MapStructureRoom {
+  id: string;
+  name: string;
+  type?: string;
+  shape?: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  points?: GeoPoint[];
+  path?: string;
+  rotation?: number;
+  description?: string;
+  color?: string;
+}
+
+export interface MapStructureDoor {
+  x: number;
+  y: number;
+  type?: string;
+  orientation?: 'horizontal' | 'vertical' | string;
+  connects: string[];
+}
+
+export interface MapStructureFeature {
+  x: number;
+  y: number;
+  type: string;
+  description?: string;
+}
+
+export interface MapStructure {
+  mapName: string;
+  LastUpdated?: string;
+  mapSize: { width: number; height: number };
+  rooms: MapStructureRoom[];
+  doors: MapStructureDoor[];
+  features: MapStructureFeature[];
+}
+
+
 export interface MapSmallLayout {
   scale: string;
   width: number;
@@ -96,7 +138,8 @@ export interface MapSmallLocation {
   parentId: string;
   coordinates?: GeoPoint;
   area?: MapArea;
-  layout: MapSmallLayout;
+  layout?: MapSmallLayout;
+  mapStructure?: MapStructure | string;
   description?: string;
   floor?: number;
 }

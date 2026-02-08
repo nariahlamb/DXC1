@@ -1,8 +1,19 @@
-﻿
-import { GameState, RawGameData, Screen, Difficulty, InventoryItem, BodyParts, PhoneThread, PhonePost, Task, PhoneState, PhoneMessage, ForumBoard, ForumPost, NewsItem, RumorItem } from "../types";
+﻿import { GameState, RawGameData, Screen, Difficulty, InventoryItem, BodyParts, PhoneThread, PhonePost, Task, PhoneState, PhoneMessage, ForumBoard, ForumPost, NewsItem, RumorItem } from "../types";
 import { generateDanMachiMap } from "./mapSystem";
 import { computeMaxCarry } from './characterMath';
 import { normalizePhoneState, normalizeWorldState } from './normalizers';
+
+// Common Item: Phone - Extracted for reuse
+export const DEFAULT_PHONE_ITEM: InventoryItem = {
+    id: 'Itm_Phone',
+    名称: '魔石通讯终端',
+    描述: '赫菲斯托丝眷族制造的便携式通讯器，已预装公会APP。',
+    数量: 1,
+    类型: 'key_item',
+    品质: 'Common',
+    价值: 5000,
+    重量: 0.5
+};
 
 export const createNewGameState = (
     name: string,
@@ -90,17 +101,8 @@ export const createNewGameState = (
         thread.消息.push(message);
     };
     
-    // Common Item: Phone
-    const phoneItem: InventoryItem = {
-        id: 'Itm_Phone',
-        名称: '魔石通讯终端',
-        描述: '赫菲斯托丝眷族制造的便携式通讯器，已预装公会APP。',
-        数量: 1,
-        类型: 'key_item',
-        品质: 'Common',
-        价值: 5000,
-        重量: 0.5
-    };
+    // Common Item: Phone (Use constant)
+    const phoneItem = { ...DEFAULT_PHONE_ITEM };
 
     // --- 难度分支逻辑 ---
     if (difficulty === Difficulty.EASY) {
@@ -185,9 +187,9 @@ export const createNewGameState = (
         initialInventory = [
             phoneItem,
             { id: 'Eq_Wpn_H', 名称: '磨损短刀', 描述: '刃口缺损，但还能勉强使用。', 数量: 1, 类型: 'weapon', 武器: { 类型: '短刀', 伤害类型: '斩击', 射程: '近战', 攻速: '快', 双手: false }, 已装备: true, 装备槽位: '主手', 攻击力: 3, 品质: 'Common', 耐久: 20, 最大耐久: 40, 价值: 1200, 重量: 0.6 },
-            { id: 'Eq_Arm_H', 名称: '旧布背心', 描述: '几乎没有防护力的旧衣。', 数量: 1, 类型: 'armor', 防具: { 类型: '布甲', 部位: '身体', 护甲等级: '轻' }, 已装备: true, 装备槽位: '身体', 防御力: 1, 品质: 'Common', 耐久: 20, 最大耐久: 30, 价值: 800, 重量: 0.5 },
-            { id: 'Eq_Leg_H', 名称: '补丁长裤', 描述: '补丁缝合的旧长裤。', 数量: 1, 类型: 'armor', 防具: { 类型: '布甲', 部位: '腿部', 护甲等级: '轻' }, 已装备: true, 装备槽位: '腿部', 防御力: 1, 品质: 'Common', 耐久: 18, 最大耐久: 25, 价值: 600, 重量: 0.5 },
-            { id: 'Eq_Boot_H', 名称: '裂口短靴', 描述: '鞋底磨损严重的短靴。', 数量: 1, 类型: 'armor', 防具: { 类型: '布甲', 部位: '足部', 护甲等级: '轻' }, 已装备: true, 装备槽位: '足部', 防御力: 0, 品质: 'Common', 耐久: 15, 最大耐久: 25, 价值: 500, 重量: 0.4 },
+            { id: 'Eq_Arm_H', 名称: '旧布背心', 描述: '几乎没有防护力的旧衣。', 数量: 1, 类型: 'armor', 防具: { 类型: '布甲', 部位: '身体',护甲等级: '轻' }, 已装备: true, 装备槽位: '身体', 防御力: 1, 品质: 'Common', 耐久: 20, 最大耐久: 30, 价值: 800, 重量: 0.5 },
+            { id: 'Eq_Leg_H', 名称: '补丁长裤', 描述: '补丁缝合的旧长裤。', 数量: 1, 类型: 'armor', 防具: { 类型: '布甲', 部位: '腿部',护甲等级: '轻' }, 已装备: true, 装备槽位: '腿部', 防御力: 1, 品质: 'Common', 耐久: 18, 最大耐久: 25, 价值: 600, 重量: 0.5 },
+            { id: 'Eq_Boot_H', 名称: '裂口短靴', 描述: '鞋底磨损严重的短靴。', 数量: 1, 类型: 'armor', 防具: { 类型: '布甲', 部位: '足部',护甲等级: '轻' }, 已装备: true, 装备槽位: '足部', 防御力: 0, 品质: 'Common', 耐久: 15, 最大耐久: 25, 价值: 500, 重量: 0.4 },
             { id: 'Itm_Pot_S', 名称: '劣质回复药', 描述: '气味刺鼻的廉价药剂。', 数量: 1, 类型: 'consumable', 恢复量: 35, 品质: 'Common', 价值: 400 },
             { id: 'Itm_Bread', 名称: '干面包', 描述: '硬得能当武器的干面包。', 数量: 1, 类型: 'consumable', 恢复量: 5, 品质: 'Common', 价值: 20 }
         ];
@@ -218,9 +220,9 @@ export const createNewGameState = (
         initialInventory = [
             { ...phoneItem, 描述: '屏幕布满裂纹，电量几乎见底。', 品质: 'Broken', 价值: 0 },
             { id: 'Eq_Wpn_X', 名称: '缺口小刀', 描述: '随身破旧的小刀，勉强能用。', 数量: 1, 类型: 'weapon', 武器: { 类型: '小刀', 伤害类型: '斩击', 射程: '近战', 攻速: '快', 双手: false }, 已装备: true, 装备槽位: '主手', 攻击力: 1, 品质: 'Broken', 耐久: 6, 最大耐久: 20, 价值: 0, 重量: 0.4 },
-            { id: 'Eq_Arm_X', 名称: '破旧外套', 描述: '缝补多次的旧外套，几乎没有防护力。', 数量: 1, 类型: 'armor', 防具: { 类型: '布甲', 部位: '身体', 护甲等级: '极低' }, 已装备: true, 装备槽位: '身体', 防御力: 0, 品质: 'Broken', 耐久: 8, 最大耐久: 20, 价值: 0 },
-            { id: 'Eq_Leg_X', 名称: '破布长裤', 描述: '边缘磨损的破旧长裤。', 数量: 1, 类型: 'armor', 防具: { 类型: '布甲', 部位: '腿部', 护甲等级: '极低' }, 已装备: true, 装备槽位: '腿部', 防御力: 0, 品质: 'Broken', 耐久: 8, 最大耐久: 20, 价值: 0 },
-            { id: 'Eq_Boot_X', 名称: '磨破布鞋', 描述: '几乎失去缓冲的旧鞋。', 数量: 1, 类型: 'armor', 防具: { 类型: '布甲', 部位: '足部', 护甲等级: '极低' }, 已装备: true, 装备槽位: '足部', 防御力: 0, 品质: 'Broken', 耐久: 6, 最大耐久: 15, 价值: 0 },
+            { id: 'Eq_Arm_X', 名称: '破旧外套', 描述: '缝补多次的旧外套，几乎没有防护力。', 数量: 1, 类型: 'armor', 防具: { 类型: '布甲', 部位: '身体',护甲等级: '极低' }, 已装备: true, 装备槽位: '身体', 防御力: 0, 品质: 'Broken', 耐久: 8, 最大耐久: 20, 价值: 0 },
+            { id: 'Eq_Leg_X', 名称: '破布长裤', 描述: '边缘磨损的破旧长裤。', 数量: 1, 类型: 'armor', 防具: { 类型: '布甲', 部位: '腿部',护甲等级: '极低' }, 已装备: true, 装备槽位: '腿部', 防御力: 0, 品质: 'Broken', 耐久: 8, 最大耐久: 20, 价值: 0 },
+            { id: 'Eq_Boot_X', 名称: '磨破布鞋', 描述: '几乎失去缓冲的旧鞋。', 数量: 1, 类型: 'armor', 防具: { 类型: '布甲', 部位: '足部',护甲等级: '极低' }, 已装备: true, 装备槽位: '足部', 防御力: 0, 品质: 'Broken', 耐久: 6, 最大耐久: 15, 价值: 0 },
             { id: 'Itm_Bag_X', 名称: '空水袋', 描述: '破旧的水袋，急需补给。', 数量: 1, 类型: 'key_item', 品质: 'Broken', 价值: 0 }
         ];
 
@@ -453,6 +455,7 @@ export const createNewGameState = (
         当前界面: Screen.GAME,
         游戏难度: difficulty,
         处理中: false,
+        规则集: 'danmachi',
         角色: {
             姓名: name,
             种族: displayRace,
@@ -623,5 +626,15 @@ export const mapRawDataToGameState = (raw: RawGameData): GameState => {
            data.世界.下次更新回合 = interval > 0 ? currentTurn + interval : undefined;
        }
    }
+    
+    // Ensure Phone Item Exists (Migration for old saves)
+    if (data.背包) {
+        const hasPhone = data.背包.some(i => i.id === 'Itm_Phone' || i.名称 === '魔石通讯终端' || i.名称 === 'Magic Stone Terminal');
+        if (!hasPhone) {
+            // Add default phone if missing
+            data.背包.unshift({ ...DEFAULT_PHONE_ITEM });
+        }
+    }
+    
    return data;
 };

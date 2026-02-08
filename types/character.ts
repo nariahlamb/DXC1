@@ -33,6 +33,8 @@ export interface MagicSpell {
     备注?: string;
     稀有?: boolean;
     标签?: string[] | string;
+    DND机制?: DndActionBinding;
+    dndBinding?: DndActionBinding;
 }
 
 export interface SkillCost {
@@ -61,6 +63,8 @@ export interface Skill {
   备注?: string;
   标签?: string[] | string;
   稀有?: boolean;
+  DND机制?: DndActionBinding;
+  dndBinding?: DndActionBinding;
 }
 
 export interface SurvivalStats {
@@ -96,6 +100,56 @@ export interface MagicSlotState {
   上限: number;
   已使用: number;
   扩展来源?: string[];
+}
+
+export type DndAbility = 'STR' | 'DEX' | 'CON' | 'INT' | 'WIS' | 'CHA';
+
+export interface DndAbilityScores {
+  STR: number;
+  DEX: number;
+  CON: number;
+  INT: number;
+  WIS: number;
+  CHA: number;
+}
+
+export interface DndSavingThrowProficiencies {
+  STR?: boolean;
+  DEX?: boolean;
+  CON?: boolean;
+  INT?: boolean;
+  WIS?: boolean;
+  CHA?: boolean;
+}
+
+export type DndSkillProficiencyLevel = 'none' | 'proficient' | 'expertise';
+
+export interface DndCharacterProfile {
+  属性值: DndAbilityScores;
+  熟练加值: number;
+  豁免熟练?: DndSavingThrowProficiencies;
+  技能熟练?: Record<string, DndSkillProficiencyLevel>;
+  被动感知?: number;
+  护甲等级?: number;
+  先攻加值?: number;
+  速度尺?: number;
+  生命骰?: string;
+  法术位?: Record<string, string>;
+  法术能力?: 'INT' | 'WIS' | 'CHA';
+  法术豁免DC?: number;
+  法术攻击加值?: number;
+}
+
+export interface DndActionBinding {
+  判定类型?: '命中' | '豁免' | '属性检定' | '伤害';
+  主属性?: DndAbility;
+  豁免属性?: DndAbility;
+  固定DC?: number;
+  伤害骰?: string;
+  附加伤害?: number;
+  熟练?: boolean;
+  专精?: boolean;
+  标签?: string[] | string;
 }
 
 export interface CharacterStats {
@@ -161,6 +215,8 @@ export interface CharacterStats {
   魔力?: number | string;
   幸运?: number | string;
   眷族?: string;
+  dndProfile?: DndCharacterProfile;
+  DND档案?: DndCharacterProfile;
 
   发展能力: FalnaAbility[];
   技能: Skill[];

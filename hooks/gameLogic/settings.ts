@@ -2,8 +2,7 @@ import { Dispatch, SetStateAction, useEffect, useState } from 'react';
 import { AppSettings, ContextModuleConfig, GameState } from '../../types';
 import { Difficulty } from '../../types/enums';
 import { DEFAULT_PROMPT_MODULES } from '../../utils/ai';
-
-const SETTINGS_KEY = 'danmachi_settings';
+import { loadSettingsFromStorage, saveSettingsToStorage } from '../../utils/storage/storageAdapter';
 
 const mergePromptModules = (
     savedModules: any[],
@@ -81,23 +80,23 @@ export const useSettingsManager = ({ defaultSettings, defaultPromptModules = DEF
     const [settings, setSettings] = useState<AppSettings>(defaultSettings);
 
     useEffect(() => {
-        const savedSettings = localStorage.getItem(SETTINGS_KEY);
-        if (!savedSettings) return;
-        try {
-            const parsed = JSON.parse(savedSettings);
-            const savedModules = Array.isArray(parsed.promptModules) ? parsed.promptModules : [];
-            const mergedPromptModules = mergePromptModules(savedModules, defaultPromptModules);
-            const mergedAiConfig = mergeAiConfig(parsed, defaultSettings);
-            setSettings({
-                ...defaultSettings,
-                ...parsed,
-                promptModules: mergedPromptModules,
-                aiConfig: mergedAiConfig,
-                memoryConfig: parsed.memoryConfig || defaultSettings.memoryConfig
+        loadSettingsFromStorage<any>()
+            .then((parsed) => {
+                if (!parsed) return;
+                const savedModules = Array.isArray(parsed.promptModules) ? parsed.promptModules : [];
+                const mergedPromptModules = mergePromptModules(savedModules, defaultPromptModules);
+                const mergedAiConfig = mergeAiConfig(parsed, defaultSettings);
+                setSettings({
+                    ...defaultSettings,
+                    ...parsed,
+                    promptModules: mergedPromptModules,
+                    aiConfig: mergedAiConfig,
+                    memoryConfig: parsed.memoryConfig || defaultSettings.memoryConfig
+                });
+            })
+            .catch((error) => {
+                console.warn('Settings corrupted', error);
             });
-        } catch (e) {
-            console.warn('Settings corrupted', e);
-        }
     }, [defaultSettings, defaultPromptModules]);
 
     useEffect(() => {
@@ -141,7 +140,9 @@ export const useSettingsManager = ({ defaultSettings, defaultPromptModules = DEF
 
     const saveSettings = (newSettings: AppSettings) => {
         setSettings(newSettings);
-        localStorage.setItem(SETTINGS_KEY, JSON.stringify(newSettings));
+        saveSettingsToStorage(newSettings).catch((error) => {
+            console.warn('saveSettings failed', error);
+        });
     };
 
     return { settings, setSettings, saveSettings };

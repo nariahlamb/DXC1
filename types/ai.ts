@@ -177,9 +177,32 @@ export interface AppSettings {
 
 // --- Tavern Command Protocol ---
 export interface TavernCommand {
-    action: 'set' | 'add' | 'push' | 'delete'; // Removed update
-    key: string;
-    value: any;
+    action:
+      | 'set'
+      | 'add'
+      | 'push'
+      | 'delete'
+      | 'set_encounter_rows'
+      | 'upsert_battle_map_rows'
+      | 'set_map_visuals'
+      | 'set_initiative'
+      | 'consume_dice_rows'
+      | 'refill_dice_pool'
+      | 'roll_dice_check'
+      | 'set_action_economy'
+      | 'spend_action_resource'
+      | 'resolve_attack_check'
+      | 'resolve_saving_throw'
+      | 'resolve_damage_roll'
+      | 'append_combat_resolution'
+      | 'append_log_summary'
+      | 'append_log_outline'
+      | 'set_action_options'
+      | 'upsert_npc'
+      | 'upsert_inventory'
+      | 'upsert_exploration_map';
+    key?: string;
+    value?: any;
 }
 
 // ActionOption can be a simple string (legacy) or a structured Tavern action option

@@ -86,7 +86,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
     logOutlines,
     fontSize = 'medium',
 
-    chatLogLimit = 30,
+    chatLogLimit = 10,
     className = '',
     enableCombatUI = true,
     isHellMode,
@@ -139,6 +139,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
   const jumpHideTimer = useRef<number | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
+  const [viewStartIdx, setViewStartIdx] = useState<number | null>(null);
   
   // Refs for scrolling
   const endRef = useRef<HTMLDivElement>(null);
@@ -160,14 +161,25 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
   const actionBgHighlight = 'bg-cyan-500/10';
   const marqueeTextClass = 'text-slate-200';
   const marqueeDuplicateClass = 'text-slate-200/50';
-  const showCombatShortcut = combatState.是否战斗中 && enableCombatUI && !isProcessing;
+  const hasResolutionEvents = !!(combatState.判定事件 && combatState.判定事件.length > 0);
+  const hasActionEconomy = !!(combatState.行动经济?.资源 && combatState.行动经济.资源.length > 0);
+  const hasBattleMapPreview = !!(combatState.视觉 || (combatState.地图 && combatState.地图.length > 0));
+  const hasCombatSignals = hasResolutionEvents || hasActionEconomy || hasBattleMapPreview;
+  const showCombatShortcut = enableCombatUI && !isProcessing && (combatState.是否战斗中 || hasCombatSignals);
   const structuredOptions = actionOptions.filter(opt => typeof opt !== 'string') as TavernActionOption[];
   const quickActionStrings = actionOptions
       .map(opt => (typeof opt === 'string' ? opt : opt.名称))
       .filter((opt): opt is string => typeof opt === 'string' && opt.trim().length > 0);
   const showQuickActions = !isProcessing && !combatState.是否战斗中 && quickActionStrings.length > 0;
   const hasCommandQueue = commandQueue.length > 0;
-  const hasMetaPanels = !!(dicePool?.length || encounters?.length || logSummaries?.length || logOutlines?.length || structuredOptions.length);
+  const hasMetaPanels = !!(dicePool?.length || encounters?.length || logSummaries?.length || logOutlines?.length || structuredOptions.length || hasResolutionEvents || hasActionEconomy || hasBattleMapPreview);
+  const hasDndProfile = !!(playerStats.DND档案 || playerStats.dndProfile);
+  const latestResolutionEvent = hasResolutionEvents && combatState.判定事件
+      ? combatState.判定事件[combatState.判定事件.length - 1]
+      : undefined;
+  const actionEconomyCurrent = hasActionEconomy && combatState.行动经济
+      ? combatState.行动经济.资源.find(row => row.单位ID === (combatState.行动经济?.当前行动者 || combatState.current_actor))
+      : undefined;
   const renderCost = (opt: TavernActionOption) => {
       const cost = opt.消耗;
       if (!cost) return opt.类型 || '';
@@ -179,10 +191,27 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
       return [opt.类型, parts.join(' / ')].filter(Boolean).join(' · ');
   };
   const handleActionOptionSelect = (text: string) => {
+      const normalized = String(text || '').trim();
+      if (!normalized) return;
+      if (combatState.是否战斗中 || showCombatUI) {
+          if (onActionOptionSelect) {
+              onActionOptionSelect(normalized);
+              return;
+          }
+          if (isProcessing) return;
+          if (setDraftInput) {
+              setDraftInput(normalized);
+          }
+          onPlayerAction('talk', normalized);
+          setShowCombatUI(false);
+          return;
+      }
+      if (setDraftInput) {
+          setDraftInput(normalized);
+          return;
+      }
       if (onActionOptionSelect) {
-          onActionOptionSelect(text);
-      } else if (setDraftInput) {
-          setDraftInput(text);
+          onActionOptionSelect(normalized);
       }
   };
   const logPaddingClass = (showQuickActions || showCombatShortcut || hasMetaPanels)
@@ -196,10 +225,20 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
   const playableTurns = uniqueTurns.filter((t: number) => t > 0);
   const orderedTurns = playableTurns.length > 0 ? playableTurns : uniqueTurns;
   const totalTurns = orderedTurns.length;
-  const limit = chatLogLimit === null ? null : (typeof chatLogLimit === 'number' ? chatLogLimit : 30);
-  const startTurnIndex = limit ? Math.max(0, totalTurns - limit) : 0;
-  const visibleTurns = orderedTurns.slice(startTurnIndex);
+  const limit = chatLogLimit === null ? null : (typeof chatLogLimit === 'number' ? chatLogLimit : 10);
+  
+  // Calculate window
+  const effectiveStartIdx = viewStartIdx !== null 
+      ? Math.max(0, Math.min(viewStartIdx, totalTurns - 1)) 
+      : (limit ? Math.max(0, totalTurns - limit) : 0);
+      
+  const effectiveEndIdx = viewStartIdx !== null
+      ? Math.min(totalTurns, effectiveStartIdx + (limit || 10))
+      : totalTurns;
+
+  const visibleTurns = orderedTurns.slice(effectiveStartIdx, effectiveEndIdx);
   const visibleTurnSet = new Set(visibleTurns);
+  
   const visibleLogs = logs.filter(l => {
       const t = typeof l.turnIndex === 'number' ? l.turnIndex : null;
       if (t === null) return limit === null;
@@ -227,29 +266,33 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
       const target = parseInt(jumpTarget, 10);
       const maxTurn = totalTurns > 0 ? (orderedTurns[orderedTurns.length - 1] as number) : 0;
       const minTurn = totalTurns > 0 ? (orderedTurns[0] as number) : 0;
+      
       if (Number.isNaN(target) || target < minTurn || target > maxTurn) {
           setJumpHint(`范围: ${minTurn}-${maxTurn || minTurn}`);
           return;
       }
-      if (!visibleTurnSet.has(target)) {
-          setJumpHint('目标楼层未渲染');
-          return;
-      }
-      const targetLog = logs.find(l => l.turnIndex === target);
-      if (!targetLog) {
-          setJumpHint('目标楼层不存在');
-          return;
-      }
-      const el = logRefs.current.get(targetLog.id);
-      if (el) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          setJumpHint(`已跳转: ${target}`);
+      
+      const idx = orderedTurns.indexOf(target);
+      if (idx !== -1) {
+          setViewStartIdx(idx);
+          setJumpHint(`已请求跳转: ${target}`);
+      } else {
+          setJumpHint('未找到目标楼层');
       }
   };
 
   const scrollToLatest = () => {
-      endRef.current?.scrollIntoView({ behavior: 'smooth' });
+      setViewStartIdx(null);
+      setTimeout(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
   };
+
+  // Scroll to suitable position when view changes
+  useEffect(() => {
+      if (viewStartIdx !== null) {
+          // When jumping to a specific history window, scroll to top to see the start of that window
+          containerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+  }, [viewStartIdx]);
 
   // Scroll Logic
   useLayoutEffect(() => {
@@ -412,7 +455,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
       return () => el.removeEventListener('wheel', handleWheel);
   }, [showQuickActions]);
 
-  if (combatState.是否战斗中 && showCombatUI && enableCombatUI) {
+  if (showCombatUI && enableCombatUI) {
       return (
           <div className={`w-full lg:w-[60%] h-full relative flex flex-col bg-iron-900/90 md:border-r md:border-bronze-800/40 ${className}`}>
               <div className="absolute top-4 right-4 z-50">
@@ -431,6 +474,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                   skills={skills}
                   magic={magic}
                   inventory={inventory || []}
+                  confidants={confidants}
                   dicePool={dicePool}
                   actionOptions={actionOptions}
                   encounters={encounters}
@@ -450,8 +494,9 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
     <div className={`w-full lg:flex-1 lg:min-w-[520px] h-full relative flex flex-col overflow-hidden ${className}`}>
 
       {/* Background Ambience - Hestia Blue Theme */}
-      <div className="absolute inset-0 z-0 pointer-events-none bg-dungeon-black" />
-      <div className="absolute inset-0 z-0 pointer-events-none bg-gradient-to-b from-hestia-blue-950/20 via-transparent to-dungeon-black/95" />
+      {/* Removed opaque bg-dungeon-black mask to allow custom background to show */}
+      <div className="absolute inset-0 z-0 pointer-events-none bg-black/40" />
+      <div className="absolute inset-0 z-0 pointer-events-none bg-gradient-to-b from-hestia-blue-950/20 via-transparent to-dungeon-black/80" />
 
       {/* Magic Circle Overlay - Static (Subtler) */}
       <div className="absolute inset-0 z-0 pointer-events-none opacity-[0.02] flex items-center justify-center overflow-hidden mix-blend-screen">
@@ -461,6 +506,12 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
             <div className="absolute w-[300px] h-[300px] border-2 border-hestia-blue-500/5 rotate-12" />
         </div>
       </div>
+
+      {hasDndProfile && (
+          <div className="absolute top-4 left-4 z-30 bg-cyan-950/40 border border-cyan-700/40 rounded-sm px-3 py-1.5 text-[10px] tracking-wide text-cyan-100">
+              DND6 引擎已加载 · STR/DEX/CON/INT/WIS/CHA
+          </div>
+      )}
 
       {isProcessing && !isStreaming && (
           <div className="absolute inset-0 z-50 bg-iron-900/50 backdrop-blur-sm flex items-center justify-center animate-in fade-in">
@@ -482,6 +533,23 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                   <Loader2 size={32} className="animate-spin" />
                   <span className="font-display tracking-widest animate-pulse">正在处理头像...</span>
               </div>
+          </div>
+      )}
+
+      {enableCombatUI && (
+          <div className="absolute top-4 right-20 z-40">
+              <button
+                type="button"
+                onClick={() => setShowCombatUI(true)}
+                className={`px-3 py-1.5 text-[11px] rounded-full border backdrop-blur-md transition-all ${
+                    hasCombatSignals
+                        ? 'bg-cyan-900/60 border-cyan-500/50 text-cyan-100 hover:bg-cyan-800/60'
+                        : 'bg-black/55 border-white/20 text-zinc-200 hover:bg-black/75'
+                }`}
+                title="常驻打开战斗面板"
+              >
+                  战斗面板
+              </button>
           </div>
       )}
 
@@ -585,7 +653,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
             </div>
         )}
 
-        {filteredLogs.map((log) => {
+        {filteredLogs.map((log, idx) => {
             const globalIndex = logIndexMap.get(log.id) ?? 0;
             const prevLog = logs[globalIndex - 1];
             const isNewTurn = log.turnIndex !== undefined && log.turnIndex > 0 && (!prevLog || log.turnIndex !== prevLog.turnIndex);
@@ -596,7 +664,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
             if (aiActionAnchor) aiActionSeen.add(aiActionKey);
 
             return (
-                <div key={log.id} ref={(el) => setLogRef(log.id, el)}>
+                <div key={`${log.id}-${globalIndex}-${idx}`} ref={(el) => setLogRef(log.id, el)}>
                     {isNewTurn && <TurnDivider turn={log.turnIndex} />}
                     {isNewTurn && <TurnThinking thinking={log.turnIndex !== undefined ? turnThinkingMap.get(log.turnIndex) : undefined} />}
                     <LogEntryItem 
@@ -662,9 +730,13 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                           <button
                             type="button"
                             onClick={() => setShowCombatUI(true)}
-                            className="bg-red-600 text-white border-2 border-red-500/60 px-8 py-3 font-display text-base md:text-xl uppercase tracking-[0.2em] hover:scale-105 transition-transform flex items-center gap-3 shadow-[0_0_20px_rgba(220,38,38,0.3)] animate-pulse rounded-sm"
+                            className={`text-white border-2 px-8 py-3 font-display text-base md:text-xl uppercase tracking-[0.2em] hover:scale-105 transition-transform flex items-center gap-3 rounded-sm ${
+                                combatState.是否战斗中
+                                    ? 'bg-red-600 border-red-500/60 shadow-[0_0_20px_rgba(220,38,38,0.3)] animate-pulse'
+                                    : 'bg-cyan-700 border-cyan-500/60 shadow-[0_0_20px_rgba(8,145,178,0.35)]'
+                            }`}
                           >
-                              <Sword size={24} /> 进入战斗面板
+                              <Sword size={24} /> {combatState.是否战斗中 ? '进入战斗面板' : '查看战斗面板'}
                           </button>
                       </div>
                   )}
@@ -709,6 +781,41 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                                           ))}
                                       </div>
                                   )}
+                                  {latestResolutionEvent && (
+                                      <div className="bg-black/40 border border-hestia-blue-500/10 rounded px-2 py-2">
+                                          <div className="text-[10px] text-hestia-blue-300 mb-1">最新判定</div>
+                                          <div className="text-[10px] text-zinc-200">
+                                              {latestResolutionEvent.行动者} · {latestResolutionEvent.动作}
+                                          </div>
+                                          <div className="text-[10px] text-zinc-400">
+                                              {latestResolutionEvent.结果 || (latestResolutionEvent.是否成功 === true ? '成功' : latestResolutionEvent.是否成功 === false ? '失败' : '处理中')}
+                                          </div>
+                                      </div>
+                                  )}
+                                  {hasActionEconomy && (
+                                      <div className="bg-black/40 border border-hestia-blue-500/10 rounded px-2 py-2">
+                                          <div className="text-[10px] text-hestia-blue-300 mb-1">行动经济</div>
+                                          <div className="text-[10px] text-zinc-300">
+                                              回合 {combatState.行动经济?.回合 || 0}
+                                          </div>
+                                          {actionEconomyCurrent ? (
+                                              <div className="text-[10px] text-zinc-200 mt-0.5">
+                                                  动作{actionEconomyCurrent.动作} / 附赠{actionEconomyCurrent.附赠} / 反应{actionEconomyCurrent.反应} / 移动{actionEconomyCurrent.移动}
+                                              </div>
+                                          ) : (
+                                              <div className="text-[10px] text-zinc-400 mt-0.5">等待当前行动者资源同步</div>
+                                          )}
+                                      </div>
+                                  )}
+                                  {hasBattleMapPreview && (
+                                      <div className="bg-black/40 border border-hestia-blue-500/10 rounded px-2 py-2">
+                                          <div className="text-[10px] text-hestia-blue-300 mb-1">战术地图</div>
+                                          <div className="text-[10px] text-zinc-300">
+                                              单位 {(combatState.地图 || []).length} · 尺寸 {combatState.视觉?.地图尺寸?.宽度 || '?'}x{combatState.视觉?.地图尺寸?.高度 || '?'}
+                                          </div>
+                                          <div className="text-[10px] text-zinc-500 mt-0.5">可通过“查看战斗面板”切到 SVG 战场。</div>
+                                      </div>
+                                  )}
                                   {structuredOptions.length > 0 && (
                                       <div className="bg-black/40 border border-hestia-blue-500/10 rounded px-2 py-2 md:col-span-2">
                                           <div className="text-[10px] text-hestia-blue-300 mb-1">可选行动</div>
@@ -737,6 +844,9 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                   )}
                   {showQuickActions && (
                       <>
+                          <div className="px-4 pb-1 text-[10px] md:text-xs uppercase tracking-widest text-hestia-blue-300/80 font-semibold">
+                              日常行动
+                          </div>
                           <div
                               ref={actionScrollRef}
                               className="flex gap-3 overflow-x-auto px-4 pb-3 custom-scrollbar snap-x touch-pan-x items-end w-full max-w-full"

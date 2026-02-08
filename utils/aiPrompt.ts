@@ -1,7 +1,7 @@
 import { P_ACTION_OPTIONS, P_COT_LOGIC_MULTI, P_PHONE_COT, P_PHONE_SYSTEM } from "../prompts";
 import { AppSettings, ContextModuleConfig, ContextModuleType, GameState, PromptModule } from "../types";
 import { DEFAULT_MEMORY_CONFIG } from "./aiDefaults";
-import { constructCombatContext, constructInventoryContext, constructMapBaseContext, constructMapContext, constructMemoryContext, constructPhoneContext, constructPhoneEnvironmentBrief, constructPhoneMemoryBrief, constructPhoneSocialBrief, constructPhoneStoryBrief, constructPhoneTrackingBrief, constructPhoneWorldBrief, constructPhoneWorldview, constructSocialContext, constructTaskContext, constructWorldContext, buildPlayerDataContext } from "./aiContext";
+import { constructCombatContext, constructInventoryContext, constructMapBaseContext, constructMapContext, constructMemoryContext, constructPhoneContext, constructPhoneEnvironmentBrief, constructPhoneMemoryBrief, constructPhoneNarrativeBackdrop, constructPhoneSocialBrief, constructPhoneStoryBrief, constructPhoneTrackingBrief, constructPhoneWorldBrief, constructPhoneWorldview, constructSocialContext, constructTaskContext, constructWorldContext, buildPlayerDataContext } from "./aiContext";
 import { Difficulty } from "../types/enums";
 
 const isCotModule = (mod: PromptModule) => mod.id === 'cot_logic' || mod.group === 'COT思维链';
@@ -341,12 +341,20 @@ export const assemblePhonePrompt = (
     gameState: GameState,
     settings: AppSettings
 ): string => {
-    const phoneContext = constructPhoneContext(gameState.手机, { perThreadLimit: 10, includeMoments: true, includePublicPosts: true, forumLimit: 6, playerName: gameState.角色?.姓名 || 'Player' });
-    const socialBrief = constructPhoneSocialBrief(gameState.社交);
-    const trackingBrief = constructPhoneTrackingBrief(gameState);
-    const envBrief = constructPhoneEnvironmentBrief(gameState);
+    const isPublicScope = /\[PHONE_POST\]|\[FORUM_AUTO\]|\[手机\/公共频道\]/i.test(playerInput || '');
+    const phoneContext = constructPhoneContext(gameState.手机, {
+        perThreadLimit: isPublicScope ? 8 : 10,
+        includeMoments: true,
+        includePublicPosts: true,
+        forumLimit: isPublicScope ? 4 : 6,
+        playerName: gameState.角色?.姓名 || 'Player'
+    });
+    const socialBrief = constructPhoneSocialBrief(gameState.社交, { redactLocation: isPublicScope });
+    const trackingBrief = constructPhoneTrackingBrief(gameState, { redactLocation: isPublicScope });
+    const envBrief = constructPhoneEnvironmentBrief(gameState, { redactLocation: isPublicScope });
     const storyBrief = constructPhoneStoryBrief(gameState);
     const worldBrief = constructPhoneWorldBrief(gameState);
+    const backdropBrief = constructPhoneNarrativeBackdrop(gameState);
     const worldview = constructPhoneWorldview(settings);
     const memoryBrief = constructPhoneMemoryBrief(gameState.记忆);
     const cot = P_PHONE_COT || "";
@@ -357,6 +365,7 @@ export const assemblePhonePrompt = (
         envBrief,
         storyBrief,
         worldBrief,
+        backdropBrief,
         memoryBrief,
         trackingBrief,
         socialBrief,

@@ -1,8 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { HardDrive, Clock, FileDown, FileUp, Database, Save, RotateCw, Trash2 } from 'lucide-react';
+import { HardDrive, Clock, FileDown, FileUp, Database, Save, RotateCw, Trash2, Github, CloudUpload, CloudDownload, KeyRound, CheckCircle2, AlertCircle } from 'lucide-react';
+import { GistService } from '../../../utils/gistService';
+import { saveGithubToken, loadGithubToken, saveGistId, loadGistId } from '../../../utils/storage/storageAdapter';
 import { GameState, SaveSlot } from '../../../types';
 import { ModalWrapper } from '../../ui/ModalWrapper';
 import clsx from 'clsx';
+import { loadAllSaveSlots } from '../../../utils/storage/storageAdapter';
 
 interface SaveManagerModalProps {
   isOpen: boolean;
@@ -25,38 +28,149 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
   const [autoSlots, setAutoSlots] = useState<SaveSlot[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const [githubToken, setGithubToken] = useState('');
+  const [githubUser, setGithubUser] = useState<any>(null);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
+
+  const loadSaveSlots = async () => {
+    const slots = await loadAllSaveSlots();
+    setSaveSlots(slots.manual);
+    setAutoSlots(slots.auto);
+  };
+
   useEffect(() => {
     if (isOpen) {
       loadSaveSlots();
+      checkGithubConnection();
     }
   }, [isOpen]);
 
-  const loadSaveSlots = () => {
-    const manual: SaveSlot[] = [];
-    for (let i = 1; i <= 3; i++) {
-      const raw = localStorage.getItem(`danmachi_save_manual_${i}`);
-      if (raw) {
-        try {
-          const data = JSON.parse(raw);
-          manual.push({ id: i, type: 'MANUAL', timestamp: data.timestamp, summary: data.summary, data: data.data });
-        } catch (e) {}
-      }
+  const checkGithubConnection = async () => {
+    const token = await loadGithubToken();
+    if (token) {
+      setGithubToken(token);
+      validateToken(token);
     }
-    setSaveSlots(manual);
-
-    const auto: SaveSlot[] = [];
-    for (let i = 1; i <= 3; i++) {
-      const raw = localStorage.getItem(`danmachi_save_auto_${i}`);
-      if (raw) {
-        try {
-          const data = JSON.parse(raw);
-          auto.push({ id: `auto_${i}`, type: 'AUTO', timestamp: data.timestamp, summary: data.summary, data: data.data });
-        } catch (e) {}
-      }
-    }
-    auto.sort((a, b) => b.timestamp - a.timestamp);
-    setAutoSlots(auto);
   };
+
+  const validateToken = async (token: string) => {
+    setIsSyncing(true);
+    try {
+      const service = new GistService(token);
+      const user = await service.validateToken();
+      if (user) {
+        setGithubUser(user);
+        // Silently check for existing backup to cache ID
+        const gist = await service.findBackupGist();
+        if (gist) {
+          await saveGistId(gist.id);
+        }
+      } else {
+        setSyncStatus({ type: 'error', message: 'Token 无效' });
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleConnectGithub = async () => {
+    if (!githubToken) return;
+    setIsSyncing(true);
+    setSyncStatus(null);
+    try {
+      await saveGithubToken(githubToken);
+      await validateToken(githubToken);
+      setSyncStatus({ type: 'success', message: '已连接 GitHub' });
+    } catch (err: any) {
+      setSyncStatus({ type: 'error', message: err.message });
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleUploadToGist = async () => {
+    if (!githubToken) return;
+    setIsSyncing(true);
+    setSyncStatus({ type: 'info', message: 'Backing up...' });
+    
+    try {
+      const service = new GistService(githubToken);
+      let gistId = await loadGistId();
+
+      // Ensure we have the latest ID if not stored
+      if (!gistId) {
+        const existing = await service.findBackupGist();
+        if (existing) gistId = existing.id;
+      }
+
+      const backupData = {
+        id: 'cloud_backup',
+        type: 'CLOUD',
+        timestamp: Date.now(),
+        summary: `Cloud Backup: ${gameState.角色?.姓名 || 'Player'} - Lv.${gameState.角色?.等级 || '1'}`,
+        data: gameState,
+        version: '3.0',
+      };
+
+      if (gistId) {
+        await service.updateBackupGist(gistId, backupData);
+        await saveGistId(gistId); // ensuring it's saved
+        setSyncStatus({ type: 'success', message: '云端备份已更新！' });
+      } else {
+        const newGist = await service.createBackupGist(backupData);
+        await saveGistId(newGist.id);
+        setSyncStatus({ type: 'success', message: '新备份已创建！' });
+      }
+    } catch (err: any) {
+      console.error(err);
+      setSyncStatus({ type: 'error', message: '备份失败: ' + err.message });
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleDownloadFromGist = async () => {
+    if (!githubToken) return;
+    if (!confirm('这将覆盖当前游戏进度，确定继续吗？')) return;
+
+    setIsSyncing(true);
+    setSyncStatus({ type: 'info', message: '正在下载...' });
+
+    try {
+      const service = new GistService(githubToken);
+      let gistId = await loadGistId();
+      
+      if (!gistId) {
+         const existing = await service.findBackupGist();
+         if (existing) {
+             gistId = existing.id;
+             await saveGistId(gistId);
+         } else {
+             throw new Error('未找到备份文件');
+         }
+      }
+
+      const data = await service.getGistContent(gistId);
+      
+      // Validate structure similar to file import
+      let stateToLoad = data.data ? data.data : data;
+      // ... (Reusing minimal validation logic, or trusting cloud data structure as it was generated by us)
+      if (stateToLoad.character && !stateToLoad.角色) stateToLoad.角色 = stateToLoad.character;
+
+      onUpdateGameState(stateToLoad);
+      setSyncStatus({ type: 'success', message: '云端存档读取成功！' });
+      setTimeout(onClose, 1500);
+    } catch (err: any) {
+      setSyncStatus({ type: 'error', message: '读取失败: ' + err.message });
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+
 
   const handleExportSave = () => {
     const exportData = {
@@ -106,20 +220,20 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
         if (!stateToLoad.地图) missingFields.push('Map');
 
         if (missingFields.length > 0) {
-          throw new Error(`Incomplete save data. Missing: ${missingFields.join(', ')}`);
+          throw new Error(`存档数据不完整，缺少: ${missingFields.join(', ')}`);
         }
 
         const summary = parsed.summary || stateToLoad.角色?.姓名 || 'Unknown Save';
         const timeStr = parsed.timestamp ? new Date(parsed.timestamp).toLocaleString() : 'Unknown Date';
 
-        if (window.confirm(`Import this save?\n\nInfo: ${summary}\nTime: ${timeStr}\n\nWARNING: Unsaved progress will be lost!`)) {
+        if (window.confirm(`导入该存档?\n\n信息: ${summary}\n时间: ${timeStr}\n\n警告: 当前未保存的进度将会丢失！`)) {
           onUpdateGameState(stateToLoad);
-          alert('Save imported successfully!');
+          alert('存档导入成功！');
           onClose();
         }
       } catch (err: any) {
         console.error('Import Error:', err);
-        alert('Import Failed: ' + err.message);
+        alert('导入失败: ' + err.message);
       }
     };
     reader.readAsText(file);
@@ -130,113 +244,215 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
     <ModalWrapper
         isOpen={isOpen}
         onClose={onClose}
-        title="Data Management"
+        title="数据管理"
         icon={<HardDrive size={20} />}
-        size="m"
+        size="l"
         theme="default"
-        className="flex flex-col"
+        className="flex flex-col h-[85vh] md:h-[600px] w-full max-w-5xl"
     >
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-8 bg-gradient-to-br from-transparent to-zinc-900/50">
+        <div className="flex-1 flex flex-col min-h-0 p-4 gap-4 bg-gradient-to-br from-zinc-900 via-zinc-900 to-black/90 text-zinc-300">
           
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+          {/* Top Section: Save Slots */}
+          <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-6 min-h-0">
             
-            {/* Auto Saves */}
-            <div className="space-y-3">
-              <h4 className="flex items-center gap-2 text-[10px] font-bold uppercase text-zinc-500 tracking-widest border-b border-white/10 pb-2">
-                 <Clock size={12} /> Auto Saves
+            {/* Auto Saves Column */}
+            <div className="flex flex-col gap-2 min-h-0 bg-white/[0.02] rounded-lg p-4">
+              <h4 className="flex items-center gap-2 text-[12px] font-bold text-zinc-500 pb-2 border-b border-white/5 shrink-0">
+                 <Clock size={14} /> 自动存档 (Auto)
               </h4>
-              {autoSlots.length > 0 ? (
-                autoSlots.map((slot) => (
-                  <div key={slot.id} className="group flex items-center gap-3 bg-black/40 border border-white/5 p-3 hover:border-blue-500/30 transition-all rounded-sm">
-                    <div className="p-2 bg-white/5 rounded-sm text-zinc-400 group-hover:text-blue-400 transition-colors">
-                        <Save size={16} />
+              <div className="overflow-y-auto custom-scrollbar flex-1 space-y-2 pr-1">
+                {autoSlots.length > 0 ? (
+                  autoSlots.map((slot) => (
+                    <div key={slot.id} className="group flex items-center gap-3 p-2 hover:bg-white/5 transition-all rounded-md shrink-0">
+                      <div className="p-2 text-zinc-500 group-hover:text-blue-400 transition-colors">
+                          <Save size={16} />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-[13px] font-medium text-zinc-300 truncate group-hover:text-white transition-colors">{slot.summary}</div>
+                        <div className="text-[10px] text-zinc-600 font-mono">{new Date(slot.timestamp).toLocaleString()}</div>
+                      </div>
+                      <button 
+                          onClick={() => { onLoadGame(slot.id); onClose(); }}
+                          className="p-2 text-zinc-500 hover:text-blue-400 hover:bg-white/5 rounded-full transition-all"
+                          title="读取存档"
+                      >
+                          <FileUp size={18} />
+                      </button>
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-xs font-bold text-zinc-300 truncate group-hover:text-white transition-colors">{slot.summary}</div>
-                      <div className="text-[10px] text-zinc-600 font-mono">{new Date(slot.timestamp).toLocaleString()}</div>
-                    </div>
-                    <button 
-                        onClick={() => { onLoadGame(slot.id); onClose(); }}
-                        className="px-3 py-1 bg-white/5 hover:bg-blue-600 hover:text-white text-[10px] font-bold uppercase tracking-wider text-zinc-400 transition-colors rounded-sm"
-                    >
-                        Load
-                    </button>
-                  </div>
-                ))
-              ) : (
-                <div className="text-zinc-600 text-xs italic px-2">No auto saves found.</div>
-              )}
+                  ))
+                ) : (
+                  <div className="text-zinc-600 text-[12px] italic px-2 py-8 text-center">暂无自动存档</div>
+                )}
+              </div>
             </div>
 
-            {/* Manual Saves */}
-            <div className="space-y-3">
-              <h4 className="flex items-center gap-2 text-[10px] font-bold uppercase text-zinc-500 tracking-widest border-b border-white/10 pb-2">
-                 <HardDrive size={12} /> Manual Slots
+            {/* Manual Slots Column */}
+            <div className="flex flex-col gap-2 min-h-0 bg-white/[0.02] rounded-lg p-4">
+              <h4 className="flex items-center gap-2 text-[12px] font-bold text-zinc-500 pb-2 border-b border-white/5 shrink-0">
+                 <HardDrive size={14} /> 手动存档 (Manual)
               </h4>
-              {[1, 2, 3].map((id) => {
-                const slot = saveSlots.find((s) => s.id === id);
-                return (
-                  <div key={id} className="group flex items-center gap-3 bg-black/40 border border-white/5 p-3 hover:border-emerald-500/30 transition-all rounded-sm">
-                    <div className="font-display text-lg w-6 text-zinc-600 group-hover:text-emerald-500 transition-colors text-center">{id}</div>
-                    <div className="flex-1 min-w-0">
-                      {slot ? (
-                        <>
-                          <div className="text-xs font-bold text-zinc-300 truncate group-hover:text-white transition-colors">{slot.summary}</div>
-                          <div className="text-[10px] text-zinc-600 font-mono">{new Date(slot.timestamp).toLocaleString()}</div>
-                        </>
-                      ) : (
-                        <div className="text-zinc-600 italic text-xs">Empty Slot</div>
-                      )}
-                    </div>
-                    <div className="flex gap-1">
-                        <button 
-                            onClick={() => { onSaveGame(id); loadSaveSlots(); }}
-                            className="p-2 hover:bg-emerald-600 hover:text-white text-zinc-500 transition-colors rounded-sm"
-                            title="Save"
-                        >
-                            <Save size={14} />
-                        </button>
-                        {slot && (
-                        <button 
-                            onClick={() => { onLoadGame(id); onClose(); }}
-                            className="p-2 hover:bg-blue-600 hover:text-white text-zinc-500 transition-colors rounded-sm"
-                            title="Load"
-                        >
-                            <RotateCw size={14} />
-                        </button>
+              <div className="overflow-y-auto custom-scrollbar flex-1 space-y-2 pr-1">
+                {[1, 2, 3].map((id) => {
+                  const slot = saveSlots.find((s) => s.id === id);
+                  return (
+                    <div key={id} className="group flex items-center gap-3 p-2 hover:bg-white/5 transition-all rounded-md shrink-0">
+                      <div className="font-display text-lg w-8 text-zinc-600 group-hover:text-emerald-500 transition-colors text-center">{id}</div>
+                      <div className="flex-1 min-w-0">
+                        {slot ? (
+                          <>
+                            <div className="text-[13px] font-medium text-zinc-300 truncate group-hover:text-white transition-colors">{slot.summary}</div>
+                            <div className="text-[10px] text-zinc-600 font-mono">{new Date(slot.timestamp).toLocaleString()}</div>
+                          </>
+                        ) : (
+                          <div className="text-zinc-700 italic text-[12px]">空槽位</div>
                         )}
+                      </div>
+                      <div className="flex gap-1">
+                          <button 
+                              onClick={() => {
+                                onSaveGame(id);
+                                setTimeout(loadSaveSlots, 150);
+                              }}
+                              className="p-2 text-zinc-500 hover:text-emerald-400 hover:bg-white/5 rounded-full transition-all"
+                              title="覆盖/保存"
+                          >
+                              <Save size={18} />
+                          </button>
+                          {slot && (
+                          <button 
+                              onClick={() => { onLoadGame(id); onClose(); }}
+                              className="p-2 text-zinc-500 hover:text-blue-400 hover:bg-white/5 rounded-full transition-all"
+                              title="读取"
+                          >
+                              <RotateCw size={18} />
+                          </button>
+                          )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          {/* Backup & Import */}
-          <div className="border-t border-white/5 pt-6 mt-4">
-            <h4 className="flex items-center gap-2 text-[10px] font-bold uppercase text-zinc-500 tracking-widest mb-4">
-              <Database size={12} /> Backup & Migration
-            </h4>
-            <div className="flex flex-col md:flex-row gap-4">
-              <button 
-                onClick={handleExportSave} 
-                className="flex-1 flex flex-col items-center justify-center p-6 border border-dashed border-white/10 bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/20 transition-all group rounded-sm"
-              >
-                <FileDown size={24} className="mb-2 text-zinc-600 group-hover:text-zinc-300 transition-colors" />
-                <span className="font-bold uppercase text-xs text-zinc-400 group-hover:text-white transition-colors">Export Save Data</span>
-                <span className="text-[10px] text-zinc-700 font-mono mt-1">Download .json</span>
-              </button>
-              
-              <div 
-                onClick={() => fileInputRef.current?.click()} 
-                className="flex-1 flex flex-col items-center justify-center p-6 border border-dashed border-white/10 bg-white/[0.02] hover:bg-white/[0.05] hover:border-blue-500/30 transition-all group cursor-pointer rounded-sm"
-              >
-                <FileUp size={24} className="mb-2 text-zinc-600 group-hover:text-blue-400 transition-colors" />
-                <span className="font-bold uppercase text-xs text-zinc-400 group-hover:text-blue-400 transition-colors">Import Save Data</span>
-                <span className="text-[10px] text-zinc-700 font-mono mt-1 group-hover:text-blue-500/70">Upload .json</span>
-                <input type="file" ref={fileInputRef} className="hidden" accept=".json" onChange={handleImportSave} />
-              </div>
-            </div>
+          {/* Bottom Section: Operations */}
+          <div className="shrink-0 grid grid-cols-1 md:grid-cols-12 gap-6 h-auto">
+             
+             {/* Local File Ops (4 cols) */}
+             <div className="md:col-span-4 bg-white/[0.02] p-4 rounded-lg flex flex-col justify-between">
+                <h4 className="flex items-center gap-2 text-[12px] font-bold text-zinc-500 mb-3">
+                  <Database size={14} /> 本地文件
+                </h4>
+                <div className="flex items-center justify-around">
+                  <button 
+                    onClick={handleExportSave} 
+                    className="flex flex-col items-center gap-1 p-2 text-zinc-500 hover:text-zinc-200 hover:bg-white/5 rounded-md transition-all group"
+                    title="导出 .json 文件"
+                  >
+                    <FileDown size={20} className="mb-0.5" />
+                    <span className="text-[10px]">导出备份</span>
+                  </button>
+                  <div className="h-8 w-px bg-white/5 mx-2"></div>
+                  <div className="relative">
+                    <button 
+                      onClick={() => fileInputRef.current?.click()} 
+                      className="flex flex-col items-center gap-1 p-2 text-zinc-500 hover:text-blue-400 hover:bg-white/5 rounded-md transition-all group"
+                      title="导入 .json 文件"
+                    >
+                      <FileUp size={20} className="mb-0.5" />
+                      <span className="text-[10px]">导入备份</span>
+                    </button>
+                    <input type="file" ref={fileInputRef} className="hidden" accept=".json" onChange={handleImportSave} />
+                  </div>
+                </div>
+             </div>
+
+             {/* Cloud Sync (8 cols) */}
+             <div className="md:col-span-8 bg-white/[0.02] p-4 rounded-lg flex flex-col justify-center gap-3 relative">
+                <div className="flex justify-between items-center mb-1">
+                   {/* Header & Status Line */}
+                   <h4 className="flex items-center gap-2 text-[12px] font-bold text-zinc-500">
+                      <Github size={14} /> 云端同步 (Gist)
+                   </h4>
+                   {syncStatus && (
+                      <div className={`flex items-center gap-1.5 text-[10px] px-2 py-0.5 rounded-full ${
+                        syncStatus.type === 'error' ? 'text-red-400 bg-red-400/10' :
+                        syncStatus.type === 'success' ? 'text-emerald-400 bg-emerald-400/10' :
+                        'text-blue-400 bg-blue-400/10'
+                      }`}>
+                        {syncStatus.type === 'error' ? <AlertCircle size={12} /> : <CheckCircle2 size={12} />}
+                        <span className="truncate max-w-[200px]">{syncStatus.message}</span>
+                      </div>
+                   )}
+                </div>
+
+                {!githubUser ? (
+                  /* Disconnected State */
+                  <div className="flex gap-3 items-center">
+                    <div className="relative flex-1 group">
+                      <KeyRound size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-600 group-hover:text-zinc-400 transition-colors" />
+                      <input 
+                        type="password" 
+                        value={githubToken}
+                        onChange={(e) => setGithubToken(e.target.value)}
+                        placeholder="请输入 GitHub Token (需gist权限)..."
+                        className="w-full bg-black/20 hover:bg-black/30 transition-colors rounded-md py-2 pl-9 pr-3 text-[12px] text-zinc-300 focus:outline-none placeholder:text-zinc-700"
+                      />
+                    </div>
+                    <button 
+                      onClick={handleConnectGithub}
+                      disabled={isSyncing || !githubToken}
+                      className="p-2 text-zinc-500 hover:text-blue-400 hover:bg-white/5 rounded-full transition-all disabled:opacity-30"
+                      title="连接 GitHub"
+                    >
+                      {isSyncing ? <RotateCw size={20} className="animate-spin" /> : <CloudUpload size={20} />}
+                    </button>
+                  </div>
+                ) : (
+                  /* Connected State */
+                  <div className="flex items-center gap-4">
+                    <div className="flex items-center gap-3 mr-auto pl-1">
+                      <img src={githubUser.avatar_url} alt={githubUser.login} className="w-8 h-8 rounded-full opacity-80" />
+                      <div className="flex flex-col leading-tight">
+                         <span className="text-[12px] font-medium text-zinc-400">{githubUser.login}</span>
+                         <span className="text-[10px] text-emerald-600/70">● 已连接</span>
+                      </div>
+                    </div>
+
+                    <div className="flex gap-4 items-center">
+                      <button 
+                        onClick={handleUploadToGist}
+                        disabled={isSyncing}
+                        className="flex flex-col items-center gap-1 p-2 text-zinc-500 hover:text-indigo-400 hover:bg-white/5 rounded-md transition-all group"
+                        title="上传当前存档"
+                      >
+                        <CloudUpload size={20} className="mb-0.5" />
+                        <span className="text-[10px]">上传</span>
+                      </button>
+                      
+                      <button 
+                        onClick={handleDownloadFromGist}
+                        disabled={isSyncing}
+                        className="flex flex-col items-center gap-1 p-2 text-zinc-500 hover:text-emerald-400 hover:bg-white/5 rounded-md transition-all group"
+                        title="下载云端存档"
+                      >
+                        <CloudDownload size={20} className="mb-0.5" />
+                        <span className="text-[10px]">下载</span>
+                      </button>
+
+                      <div className="h-8 w-px bg-white/5 mx-1"></div>
+
+                      <button 
+                        onClick={() => { setGithubUser(null); setGithubToken(''); saveGithubToken(''); setSyncStatus(null); }}
+                        className="p-2 text-zinc-600 hover:text-red-400 hover:bg-white/5 rounded-full transition-all"
+                        title="断开连接"
+                      >
+                        <RotateCw size={18} className="rotate-45" /> 
+                      </button>
+                    </div>
+                  </div>
+                )}
+             </div>
           </div>
         </div>
     </ModalWrapper>

@@ -9,4 +9,5 @@ export * from './item';
 export * from './notes';
 export * from './social';
 export * from './story';
+export * from './taverndb';
 export * from './world';

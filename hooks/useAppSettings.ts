@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react';
 import { AppSettings, ContextConfig, ContextModuleConfig } from '../types';
 import { DEFAULT_PROMPT_MODULES, DEFAULT_MEMORY_CONFIG } from '../utils/ai';
+import { loadSettingsFromStorage, saveSettingsToStorage } from '../utils/storage/storageAdapter';
 
 const DEFAULT_CONTEXT_MODULES: ContextModuleConfig[] = [
     { id: 'm_sys', type: 'SYSTEM_PROMPTS', name: '系统核心设定', enabled: true, order: 0, params: {} },
@@ -15,7 +16,14 @@ const DEFAULT_CONTEXT_MODULES: ContextModuleConfig[] = [
     { id: 'm_task', type: 'TASK_CONTEXT', name: '任务列表', enabled: true, order: 8, params: {} },
     { id: 'm_world', type: 'WORLD_CONTEXT', name: '世界动态', enabled: true, order: 9, params: {} },
     { id: 'm_story', type: 'STORY_CONTEXT', name: '剧情进度', enabled: true, order: 10, params: {} },
-    { id: 'm_mem', type: 'MEMORY_CONTEXT', name: '记忆流', enabled: true, order: 11, params: {} },
+    {
+      id: 'm_mem',
+      type: 'MEMORY_CONTEXT',
+      name: '记忆流',
+      enabled: true,
+      order: 11,
+      params: { aiOnlyContext: true, includePrecedingUser: true, contextLayerLimit: 12 }
+    },
     { id: 'm_hist', type: 'COMMAND_HISTORY', name: '指令历史', enabled: true, order: 12, params: {} },
     { id: 'm_input', type: 'USER_INPUT', name: '玩家输入', enabled: true, order: 13, params: {} },
 ];
@@ -30,7 +38,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     enableActionOptions: true,
     enableStreaming: true,
     enableCombatUI: true,
-    chatLogLimit: 30,
+    chatLogLimit: 10,
     apiProtectionEnabled: false,
     promptModules: DEFAULT_PROMPT_MODULES,
     aiConfig: {
@@ -73,10 +81,9 @@ export const useAppSettings = () => {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
 
   useEffect(() => {
-      const savedSettings = localStorage.getItem('danmachi_settings');
-      if (savedSettings) {
-          try {
-              const parsed = JSON.parse(savedSettings);
+      loadSettingsFromStorage<any>()
+          .then((parsed) => {
+              if (!parsed) return;
               let contextConfig = parsed.contextConfig;
               const renameMap: Record<string, string> = {
                   'Easy Mode': '难度-轻松',
@@ -99,13 +106,15 @@ export const useAppSettings = () => {
               const defaultIds = new Set(DEFAULT_PROMPT_MODULES.map(m => m.id));
               const extraModules = savedModules.filter((m: any) => !defaultIds.has(m.id) && m.id !== 'world_if');
               const mergedPromptModules = [...mergedDefaults, ...extraModules];
-              
+
               if (!contextConfig || Array.isArray(contextConfig.order)) {
                   contextConfig = DEFAULT_CONTEXT_CONFIG;
               } else {
                   const mergedModules = DEFAULT_CONTEXT_CONFIG.modules.map(defMod => {
                       const savedMod = contextConfig.modules?.find((m: any) => m.id === defMod.id);
-                      return savedMod ? { ...defMod, ...savedMod } : defMod;
+                      return savedMod
+                        ? { ...defMod, ...savedMod, params: { ...(defMod.params || {}), ...(savedMod.params || {}) } }
+                        : defMod;
                   });
                   contextConfig = { modules: mergedModules };
               }
@@ -136,22 +145,24 @@ export const useAppSettings = () => {
                   };
               }
 
-              setSettings({ 
-                  ...DEFAULT_SETTINGS, 
+              setSettings({
+                  ...DEFAULT_SETTINGS,
                   ...parsed,
                   promptModules: mergedPromptModules,
-                  contextConfig: contextConfig,
+                  contextConfig,
                   aiConfig: mergedAiConfig
               });
-          } catch(e) {
-              console.error("Failed to load settings", e);
-          }
-      }
+          })
+          .catch((error) => {
+              console.error('Failed to load settings', error);
+          });
   }, []);
 
   const saveSettings = (newSettings: AppSettings) => {
       setSettings(newSettings);
-      localStorage.setItem('danmachi_settings', JSON.stringify(newSettings));
+      saveSettingsToStorage(newSettings).catch((error) => {
+          console.error('Failed to save settings', error);
+      });
   };
 
   return { settings, saveSettings };

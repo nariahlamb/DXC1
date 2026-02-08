@@ -616,19 +616,31 @@ export const resolveLocationHierarchy = (mapData: WorldMapData | undefined, loca
     const macroLocations = Array.isArray(mapData.macroLocations) ? mapData.macroLocations : [];
     const midLocations = Array.isArray(mapData.midLocations) ? mapData.midLocations : [];
     const smallLocations = Array.isArray(mapData.smallLocations) ? mapData.smallLocations : [];
-    const normalize = (value?: string) => (value || '').toString().trim().toLowerCase().replace(/\s+/g, '');
+
+    // Enhanced normalization to match logic in useGameLogic.ts
+    const normalize = (value?: string) => {
+        if (!value) return '';
+        return value.toString().trim().toLowerCase().replace(/[\s·•_\-()（）[\]【】,，.。:：]/g, '');
+    };
+
     const matchByName = (name: string, list: { id: string; name: string }[]) => {
         const n = normalize(name);
         if (!n) return null;
-        return list.find(i => normalize(i.name) === n) || list.find(i => n.includes(normalize(i.name))) || null;
+        // Bidirectional fuzzy matching
+        return list.find(i => {
+            const target = normalize(i.name);
+            return target === n || target.includes(n) || n.includes(target);
+        }) || null;
     };
+
     const currentSmall = matchByName(locationName, smallLocations as any);
     const currentMid = currentSmall
         ? midLocations.find(m => m.id === (currentSmall as any).parentId) || null
         : matchByName(locationName, midLocations as any);
     const currentMacro = currentMid
         ? macroLocations.find(m => m.id === (currentMid as any).parentId) || null
-        : (macroLocations.length === 1 ? macroLocations[0] : matchByName(locationName, macroLocations as any));
+        : matchByName(locationName, macroLocations as any);
+    
     return {
         macro: currentMacro?.name,
         mid: currentMid?.name,

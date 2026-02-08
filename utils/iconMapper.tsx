@@ -94,7 +94,8 @@ import {
   LayoutGrid,
   List,
   Eye,
-  EyeOff
+  EyeOff,
+  Crown
 } from 'lucide-react';
 
 // Define a union type for both icon libraries props
@@ -242,6 +243,7 @@ export const Icons = {
   SysExit: wrapGi(GiExitDoor),
   SysPhone: wrapGi(GiSmartphone),
   SysNote: wrapGi(GiNotebook),
+  Familia: Crown,
 };
 
 export type IconName = keyof typeof Icons;

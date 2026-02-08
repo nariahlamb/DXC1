@@ -1,13 +1,17 @@
 ﻿
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { Target, Plus, Minus, Layers, Eye, EyeOff, Map as MapIcon, Info, X, ChevronDown, ListTodo, BookOpen, Clock, GitBranch, ScrollText } from 'lucide-react';
-import { WorldMapData, GeoPoint, Confidant, MapMidLocation, MapSmallLocation, Task, StoryState } from '../../types';
-import { LocalMapSVG } from '../game/map/LocalMapSVG';
+import { WorldMapData, GeoPoint, Confidant, MapMidLocation, Task, StoryState } from '../../types';
 import { MapStructureSVG } from '../game/map/MapStructureSVG';
 import { useMapRender } from '../game/map/hooks/useMapRender';
 import { parseMapStructure } from '../../utils/mapStructure';
 import { computeZoomAnchor } from '../../utils/mapMath';
 import { createEmptyWorldMap, resolveDailyMapViewState } from '../../utils/mapViewModel';
+
+const SURFACE_MIN_SCALE = 0.08;
+const SURFACE_MAX_SCALE = 2.5;
+const LAYOUT_MIN_SCALE = 0.25;
+const LAYOUT_MAX_SCALE = 5;
 
 interface MobileMapViewProps {
   worldMap: WorldMapData;
@@ -19,6 +23,8 @@ interface MobileMapViewProps {
   tasks?: Task[];
   story?: StoryState;
   onDeleteTask?: (id: string) => void;
+  onRequestMapUpdate?: (locationName?: string) => void;
+  isMapUpdating?: boolean;
 }
 
 const TasksComponent: React.FC<{ tasks: Task[], onDeleteTask?: (id: string) => void }> = ({ tasks, onDeleteTask }) => {
@@ -165,12 +171,10 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
-  const [viewMode, setViewMode] = useState<'macro' | 'mid' | 'small'>('macro');
+  const [viewMode, setViewMode] = useState<'macro' | 'mid'>('macro');
   const [activeMid, setActiveMid] = useState<MapMidLocation | null>(null);
-  const [activeSmall, setActiveSmall] = useState<MapSmallLocation | null>(null);
   const [selectedMacroId, setSelectedMacroId] = useState<string | null>(null);
   const [selectedMidId, setSelectedMidId] = useState<string | null>(null);
-  const [selectedSmallId, setSelectedSmallId] = useState<string | null>(null);
   const [layoutScale, setLayoutScale] = useState(1);
   const [layoutOffset, setLayoutOffset] = useState({ x: 0, y: 0 });
   const [layoutDragging, setLayoutDragging] = useState(false);
@@ -188,6 +192,9 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const layoutContainerRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef({ x: 0, y: 0 });
+  const autoMapRequestKeyRef = useRef<string>('');
+  const pinchStartRef = useRef<{ distance: number; scale: number } | null>(null);
+  const layoutPinchStartRef = useRef<{ distance: number; scale: number } | null>(null);
 
   const mapData = {
       ...createEmptyWorldMap(),
@@ -195,45 +202,33 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
   };
   const macroLocations = mapData.macroLocations || [];
   const midLocations = mapData.midLocations || [];
-  const smallLocations = mapData.smallLocations || [];
   const mapStructure = useMemo(() => {
-      if (viewingFloor !== 0) return null;
-      if (viewMode === 'small' && activeSmall) return parseMapStructure(activeSmall.mapStructure ?? null);
-      if (viewMode === 'mid' && activeMid) return parseMapStructure(activeMid.mapStructure ?? null);
-      return null;
-  }, [viewingFloor, viewMode, activeSmall, activeMid]);
-  const isLayoutView = viewingFloor === 0 && (
-      !!mapStructure ||
-      (viewMode === 'small' && !!activeSmall?.layout) ||
-      (viewMode === 'mid' && !!activeMid?.layout)
-  );
-  const activeLayout = (activeSmall || activeMid)?.layout;
-  const safeLayout = activeLayout
-      ? {
-          ...activeLayout,
-          rooms: Array.isArray(activeLayout.rooms) ? activeLayout.rooms : [],
-          furniture: Array.isArray(activeLayout.furniture) ? activeLayout.furniture : [],
-          entrances: Array.isArray(activeLayout.entrances) ? activeLayout.entrances : []
+      if (viewMode === 'mid' && activeMid) {
+          return parseMapStructure(activeMid.mapStructure ?? null);
       }
-      : null;
+      return null;
+  }, [viewingFloor, viewMode, activeMid]);
+  const isLayoutView = viewMode === 'mid' && viewingFloor === 0;
 
   const applyResolvedDailyView = (floorValue: number, locationName?: string) => {
-      const resolved = resolveDailyMapViewState(mapData, locationName, floorValue);
+      if (floorValue !== 0) {
+          setViewMode('macro');
+          setActiveMid(null);
+          setSelectedMidId(null);
+          return;
+      }
+      const resolved = resolveDailyMapViewState(mapData, locationName, floorValue, props.currentPos);
       setViewMode(resolved.viewMode);
       setActiveMid(resolved.activeMid);
-      setActiveSmall(resolved.activeSmall);
       setSelectedMacroId(resolved.selectedMacroId);
       setSelectedMidId(resolved.selectedMidId);
-      setSelectedSmallId(resolved.selectedSmallId);
   };
 
   const selectMacroById = (id: string) => {
       const macro = macroLocations.find(item => item.id === id);
       setSelectedMacroId(id);
       setSelectedMidId(null);
-      setSelectedSmallId(null);
       setActiveMid(null);
-      setActiveSmall(null);
       setViewMode('macro');
       if (!containerRef.current || !macro) return;
       const { clientWidth, clientHeight } = containerRef.current;
@@ -245,22 +240,8 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
       const mid = midLocations.find(item => item.id === id) || null;
       setSelectedMidId(id);
       setSelectedMacroId(mid?.parentId || selectedMacroId || null);
-      setSelectedSmallId(null);
       setActiveMid(mid);
-      setActiveSmall(null);
       setViewMode('mid');
-  };
-
-  const selectSmallById = (id: string) => {
-      const small = smallLocations.find(item => item.id === id) || null;
-      if (!small) return;
-      const mid = midLocations.find(item => item.id === small.parentId) || null;
-      setSelectedSmallId(id);
-      setSelectedMidId(small.parentId || null);
-      setSelectedMacroId(mid?.parentId || selectedMacroId || null);
-      setActiveMid(mid);
-      setActiveSmall(small);
-      setViewMode('small');
   };
 
   useEffect(() => {
@@ -269,7 +250,13 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
       setTimeout(() => {
           if (containerRef.current) {
               const { clientWidth, clientHeight } = containerRef.current;
-              setOffset({ x: -props.currentPos.x * scale + clientWidth / 2, y: -props.currentPos.y * scale + clientHeight / 2 });
+              const fitScale = Math.min(clientWidth / mapData.config.width, clientHeight / mapData.config.height) * 0.85;
+              const targetScale = Math.max(SURFACE_MIN_SCALE, Math.min(fitScale, 0.7));
+              setScale(targetScale);
+              setOffset({
+                  x: -props.currentPos.x * targetScale + clientWidth / 2,
+                  y: -props.currentPos.y * targetScale + clientHeight / 2
+              });
           }
       }, 100);
   }, [props.floor, props.location, props.worldMap]);
@@ -290,6 +277,94 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
       confidants: props.confidants
   });
 
+  const fitStructureToScreen = useCallback(() => {
+      if (!mapStructure || !layoutContainerRef.current) return;
+      const container = layoutContainerRef.current;
+      const targetScale = Math.min(
+          container.clientWidth / mapStructure.mapSize.width,
+          container.clientHeight / mapStructure.mapSize.height
+      ) * 0.9;
+      const safeScale = Math.max(LAYOUT_MIN_SCALE, Math.min(targetScale, LAYOUT_MAX_SCALE));
+      setLayoutScale(safeScale);
+      setLayoutOffset({
+          x: (container.clientWidth - mapStructure.mapSize.width * safeScale) / 2,
+          y: (container.clientHeight - mapStructure.mapSize.height * safeScale) / 2
+      });
+  }, [mapStructure]);
+
+  const fitSurfaceToScreen = useCallback((focus?: GeoPoint) => {
+      if (!containerRef.current) return;
+      const center = focus || props.currentPos;
+      const { clientWidth, clientHeight } = containerRef.current;
+      const fitScale = Math.min(clientWidth / mapData.config.width, clientHeight / mapData.config.height) * 0.85;
+      const targetScale = Math.max(SURFACE_MIN_SCALE, Math.min(fitScale, 0.7));
+      setScale(targetScale);
+      setOffset({
+          x: -center.x * targetScale + clientWidth / 2,
+          y: -center.y * targetScale + clientHeight / 2
+      });
+  }, [props.currentPos, mapData.config.width, mapData.config.height]);
+
+  const applySurfaceZoom = useCallback((deltaScale: number) => {
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const targetScale = Math.max(SURFACE_MIN_SCALE, Math.min(scale + deltaScale, SURFACE_MAX_SCALE));
+      const safeDelta = targetScale - scale;
+      if (safeDelta === 0) return;
+      const result = computeZoomAnchor({
+          scale,
+          offset,
+          deltaScale: safeDelta,
+          anchor: { x: rect.width / 2, y: rect.height / 2 }
+      });
+      setScale(result.scale);
+      setOffset(result.offset);
+  }, [scale, offset]);
+
+  const applyLayoutZoom = useCallback((deltaScale: number) => {
+      const rect = layoutContainerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const targetScale = Math.max(LAYOUT_MIN_SCALE, Math.min(layoutScale + deltaScale, LAYOUT_MAX_SCALE));
+      const safeDelta = targetScale - layoutScale;
+      if (safeDelta === 0) return;
+      const result = computeZoomAnchor({
+          scale: layoutScale,
+          offset: layoutOffset,
+          deltaScale: safeDelta,
+          anchor: { x: rect.width / 2, y: rect.height / 2 }
+      });
+      setLayoutScale(result.scale);
+      setLayoutOffset(result.offset);
+  }, [layoutScale, layoutOffset]);
+
+  const getTouchDistance = (touches: TouchList) => {
+      const first = touches[0];
+      const second = touches[1];
+      if (!first || !second) return 0;
+      return Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY);
+  };
+
+  useEffect(() => {
+      if (activeTab !== 'MAP' || !isLayoutView || !mapStructure) return;
+      const timer = window.setTimeout(() => fitStructureToScreen(), 0);
+      return () => window.clearTimeout(timer);
+  }, [activeTab, isLayoutView, mapStructure, fitStructureToScreen]);
+
+  useEffect(() => {
+      if (activeTab !== 'MAP' || !isLayoutView || !!mapStructure || !props.onRequestMapUpdate || props.isMapUpdating) return;
+      const targetId = activeMid?.id || 'mid-none';
+      const requestKey = `${viewMode}|${targetId}|${props.location || ''}|${viewingFloor}`;
+      if (autoMapRequestKeyRef.current === requestKey) return;
+      autoMapRequestKeyRef.current = requestKey;
+      props.onRequestMapUpdate(activeMid?.name || props.location);
+  }, [activeTab, isLayoutView, mapStructure, props.onRequestMapUpdate, props.isMapUpdating, viewMode, activeMid?.id, activeMid?.name, props.location, viewingFloor]);
+
+  useEffect(() => {
+      if (mapStructure) {
+          autoMapRequestKeyRef.current = '';
+      }
+  }, [mapStructure, viewMode]);
+
   useEffect(() => {
       if (!selectedMacroId && macroLocations.length > 0) {
           setSelectedMacroId(macroLocations[0].id);
@@ -305,14 +380,21 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
   };
 
   const midCandidates = uniqueById(midLocations.filter(mid => !selectedMacroId || mid.parentId === selectedMacroId));
-  const smallCandidates = uniqueById(smallLocations.filter(small => {
-      if (selectedMidId) return small.parentId === selectedMidId;
-      if (activeMid?.id) return small.parentId === activeMid.id;
-      return false;
-  }));
-
   // Touch Handlers
   const handleTouchStart = (e: React.TouchEvent) => {
+      if (e.touches.length === 2) {
+          const distance = getTouchDistance(e.touches);
+          if (distance <= 0) return;
+          if (isLayoutView) {
+              setLayoutDragging(false);
+              layoutPinchStartRef.current = { distance, scale: layoutScale };
+          } else {
+              setIsDragging(false);
+              pinchStartRef.current = { distance, scale };
+          }
+          setTouchMoved(true);
+          return;
+      }
       if (e.touches.length !== 1) return;
       if (isLayoutView) {
           setLayoutDragging(true);
@@ -326,6 +408,60 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
+      if (e.touches.length === 2) {
+          const first = e.touches[0];
+          const second = e.touches[1];
+          const distance = getTouchDistance(e.touches);
+          if (!first || !second || distance <= 0) return;
+
+          if (isLayoutView && layoutPinchStartRef.current && layoutContainerRef.current) {
+              e.preventDefault();
+              const ratio = distance / layoutPinchStartRef.current.distance;
+              const targetScale = Math.max(
+                  LAYOUT_MIN_SCALE,
+                  Math.min(layoutPinchStartRef.current.scale * ratio, LAYOUT_MAX_SCALE)
+              );
+              const safeDelta = targetScale - layoutScale;
+              if (safeDelta === 0) return;
+              const rect = layoutContainerRef.current.getBoundingClientRect();
+              const anchor = {
+                  x: (first.clientX + second.clientX) / 2 - rect.left,
+                  y: (first.clientY + second.clientY) / 2 - rect.top
+              };
+              const result = computeZoomAnchor({
+                  scale: layoutScale,
+                  offset: layoutOffset,
+                  deltaScale: safeDelta,
+                  anchor
+              });
+              setLayoutScale(result.scale);
+              setLayoutOffset(result.offset);
+          } else if (!isLayoutView && pinchStartRef.current && containerRef.current) {
+              e.preventDefault();
+              const ratio = distance / pinchStartRef.current.distance;
+              const targetScale = Math.max(
+                  SURFACE_MIN_SCALE,
+                  Math.min(pinchStartRef.current.scale * ratio, SURFACE_MAX_SCALE)
+              );
+              const safeDelta = targetScale - scale;
+              if (safeDelta === 0) return;
+              const rect = containerRef.current.getBoundingClientRect();
+              const anchor = {
+                  x: (first.clientX + second.clientX) / 2 - rect.left,
+                  y: (first.clientY + second.clientY) / 2 - rect.top
+              };
+              const result = computeZoomAnchor({
+                  scale,
+                  offset,
+                  deltaScale: safeDelta,
+                  anchor
+              });
+              setScale(result.scale);
+              setOffset(result.offset);
+          }
+          return;
+      }
+
       if (e.touches.length !== 1) return;
       const dx = e.touches[0].clientX - touchStartRef.current.x;
       const dy = e.touches[0].clientY - touchStartRef.current.y;
@@ -339,6 +475,10 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
+      if (e.touches.length < 2) {
+          pinchStartRef.current = null;
+          layoutPinchStartRef.current = null;
+      }
       setIsDragging(false);
       setLayoutDragging(false);
       if (!touchMoved && activeTab === 'MAP' && !isLayoutView) {
@@ -368,26 +508,36 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
                     {/* Simplified Map View for Mobile - Reusing existing render logic structure */}
                     {isLayoutView ? (
                         <div className="w-full h-full bg-black flex items-center justify-center text-zinc-500 text-xs">
-                            {/* Layout View Placeholder/Implementation */}
                             <div
                                 ref={layoutContainerRef}
-                                className="w-full h-full"
+                                className="w-full h-full overflow-hidden relative"
                                 onTouchStart={handleTouchStart}
                                 onTouchMove={handleTouchMove}
                                 onTouchEnd={handleTouchEnd}
                             >
                                 {mapStructure ? (
-                                    <MapStructureSVG data={mapStructure} className="w-full h-full" />
-                                ) : safeLayout ? (
-                                    <LocalMapSVG
-                                        layout={safeLayout}
-                                        layoutWidth={safeLayout.width || 800}
-                                        layoutHeight={safeLayout.height || 600}
-                                        unit={10}
-                                    />
+                                    <div
+                                        className="absolute left-0 top-0"
+                                        style={{
+                                            transform: `translate(${layoutOffset.x}px, ${layoutOffset.y}px) scale(${layoutScale})`,
+                                            transformOrigin: '0 0'
+                                        }}
+                                    >
+                                        <MapStructureSVG data={mapStructure} />
+                                    </div>
                                 ) : (
-                                    <div className="w-full h-full flex items-center justify-center text-zinc-500 text-xs">
-                                        未找到地点布局数据
+                                    <div className="w-full h-full flex items-center justify-center px-6 text-center">
+                                        <div>
+                                            <div className="text-zinc-300 text-xs mb-1">当前地点暂无 SVG 结构数据</div>
+                                            <div className="text-zinc-500 text-[10px] leading-relaxed">
+                                                请触发地图更新并返回 upsert_exploration_map（MapStructureJSON）。
+                                            </div>
+                                            {props.onRequestMapUpdate && (
+                                                <div className="text-cyan-400/85 text-[10px] mt-2">
+                                                    {props.isMapUpdating ? '正在自动请求地图更新...' : '缺失结构时会自动触发一次地图更新。'}
+                                                </div>
+                                            )}
+                                        </div>
                                     </div>
                                 )}
                             </div>
@@ -415,24 +565,27 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
                             {viewingFloor === 0 && (
                                 <div className="flex bg-black/60 border border-white/10 rounded-full p-0.5">
                                     <button
-                                        onClick={() => setViewMode('macro')}
+                                        onClick={() => {
+                                            setViewMode('macro');
+                                            setActiveMid(null);
+                                            setSelectedMidId(null);
+                                        }}
                                         className={`px-2 py-1 text-[10px] rounded-full transition-colors ${viewMode === 'macro' ? 'bg-blue-600 text-white' : 'text-zinc-400'}`}
                                     >
-                                        中视图
+                                        宏观
                                     </button>
                                     <button
-                                        onClick={() => activeMid && setViewMode('mid')}
-                                        disabled={!activeMid}
+                                        onClick={() => {
+                                            if (!activeMid && midCandidates.length > 0) {
+                                                selectMidById(midCandidates[0].id);
+                                                return;
+                                            }
+                                            if (activeMid) setViewMode('mid');
+                                        }}
+                                        disabled={!activeMid && midCandidates.length === 0}
                                         className={`px-2 py-1 text-[10px] rounded-full transition-colors ${viewMode === 'mid' ? 'bg-blue-600 text-white' : 'text-zinc-400 disabled:opacity-40'}`}
                                     >
-                                        区域
-                                    </button>
-                                    <button
-                                        onClick={() => activeSmall && setViewMode('small')}
-                                        disabled={!activeSmall}
-                                        className={`px-2 py-1 text-[10px] rounded-full transition-colors ${viewMode === 'small' ? 'bg-blue-600 text-white' : 'text-zinc-400 disabled:opacity-40'}`}
-                                    >
-                                        小视图
+                                        区域SVG
                                     </button>
                                 </div>
                             )}
@@ -495,21 +648,35 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
                                         ))}
                                     </div>
                                 )}
-                                {viewMode === 'small' && (
-                                    <div className="flex gap-1 overflow-x-auto custom-scrollbar pb-1">
-                                        {smallCandidates.slice(0, 10).map(small => (
-                                            <button
-                                                key={small.id}
-                                                onClick={() => selectSmallById(small.id)}
-                                                className={`px-2 py-1 text-[11px] rounded border transition-colors ${selectedSmallId === small.id ? 'bg-emerald-600/30 text-emerald-200 border-emerald-500/50' : 'bg-black/30 text-zinc-300 border-white/10'}`}
-                                            >
-                                                {small.name}
-                                            </button>
-                                        ))}
-                                    </div>
-                                )}
                             </div>
                         )}
+                    </div>
+
+                    <div className="absolute right-4 bottom-4 z-30 flex flex-col items-center gap-2">
+                        <div className="px-2 py-1 text-[10px] text-zinc-300 bg-black/65 border border-white/10 rounded-full backdrop-blur">
+                            {Math.round((isLayoutView ? layoutScale : scale) * 100)}%
+                        </div>
+                        <button
+                            onClick={() => (isLayoutView ? applyLayoutZoom(0.12) : applySurfaceZoom(0.12))}
+                            className="w-9 h-9 rounded-full bg-black/65 border border-white/10 text-white flex items-center justify-center active:scale-95"
+                            aria-label="放大地图"
+                        >
+                            <Plus size={16} />
+                        </button>
+                        <button
+                            onClick={() => (isLayoutView ? applyLayoutZoom(-0.12) : applySurfaceZoom(-0.12))}
+                            className="w-9 h-9 rounded-full bg-black/65 border border-white/10 text-white flex items-center justify-center active:scale-95"
+                            aria-label="缩小地图"
+                        >
+                            <Minus size={16} />
+                        </button>
+                        <button
+                            onClick={() => (isLayoutView ? fitStructureToScreen() : fitSurfaceToScreen())}
+                            className="w-9 h-9 rounded-full bg-blue-600/70 border border-blue-300/20 text-white flex items-center justify-center active:scale-95"
+                            aria-label="重置缩放"
+                        >
+                            <Target size={16} />
+                        </button>
                     </div>
                 </div>
             )}

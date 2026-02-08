@@ -180,6 +180,11 @@ const MAP_SCHEMA_INSTRUCTION = `
 【地图生成特别指令】
 请根据当前场景生成详细的战术地图数据。严格遵守以下 JSON Schema 格式，并将其放入 JSON 响应的 \`tavern_commands\` 数组中。
 
+【目标】
+- MID/SMALL 地图必须由 \`upsert_exploration_map\` + \`MapStructureJSON\` 驱动 SVG 渲染。
+- 禁止返回“仅叙事描述”或“仅空命令”。
+- 如果当前地点是室内/区域场景，必须返回地图结构命令。
+
 【探索场景（非战斗）必须使用 command: \`upsert_exploration_map\`】
 {
   "command": "upsert_exploration_map",
@@ -213,7 +218,7 @@ const MAP_SCHEMA_INSTRUCTION = `
       }
   }
 }
-*注意：MapStructureJSON 可以是对象或 JSON 字符串。*
+*注意：MapStructureJSON 必须是对象，不要输出字符串化 JSON。*
 
 【探索地图生成规则（必须遵守）】
 1. 至少包含 8-12 个区域（房间 + 走廊），必须有入口与 Boss/核心区域。
@@ -221,23 +226,52 @@ const MAP_SCHEMA_INSTRUCTION = `
 3. 房间与走廊的坐标需紧密拼接，边缘贴合，形成连通整体。
 4. 门与通道必须位于共享墙壁处（doors 连接 rooms 的 id）。
 5. 布局允许不规则，但坐标必须在 mapSize 范围内。
+6. 需要体现“可用性”：包含至少 2 个可交互/掩体特征（features）。
+7. 地图风格目标：接近“酒馆助手 DND 沉浸式仪表盘 v1.9.0 + DND仪表盘配套模板”的结构化房间表达，而非抽象块图。
+8. 返回命令时，LocationName 必须对齐当前地点中文名。
 
-【战斗场景必须使用 command: \`set_map_visuals\`】
+【输出约束】
+- 仅输出 JSON。
+- \`tavern_commands\` 至少包含 1 条 \`upsert_exploration_map\`。
+- 禁止把探索地图误用为 \`set_map_visuals\`。
+
+【战斗场景必须返回战斗视觉 + 战斗单位坐标】
 {
   "command": "set_map_visuals",
   "value": {
-      "SceneName": "<当前场景名>",
-      "VisualJSON": {
-          "mapName": "string",
-          "dimensions": { "width": 20, "height": 20 },
-          "ground": "stone/grass/wood...",
-          "terrain_objects": [
-            { "type": "wall/tree/rock...", "x": 5, "y": 5, "w": 1, "h": 1, "color": "#hex" }
-          ]
-      }
+      "地图尺寸": { "宽度": 20, "高度": 20 },
+      "地形描述": "string",
+      "特殊区域": [
+        { "名称": "掩体区", "位置": { "x": 5, "y": 5 }, "范围": 2, "效果": "半掩体" }
+      ],
+      "光照": "昏暗",
+      "天气": "潮湿"
   }
 }
-*注意：VisualJSON 必须是对象。*
+
+{
+  "command": "upsert_battle_map_rows",
+  "value": [
+    {
+      "UNIT_ID": "PC_001",
+      "名称": "主角",
+      "类型": "玩家",
+      "位置": { "x": 2, "y": 3 },
+      "生命值": { "当前": 20, "最大": 20 },
+      "状态": "正常"
+    },
+    {
+      "UNIT_ID": "ENEMY_001",
+      "名称": "哥布林",
+      "类型": "敌人",
+      "位置": { "x": 8, "y": 6 },
+      "生命值": { "当前": 12, "最大": 12 },
+      "状态": "正常"
+    }
+  ]
+}
+
+兼容写法：也可直接返回 \`战斗.视觉\` 与 \`战斗.地图\`，系统会自动转换为上述命令。
 `;
 
 export const generateWorldInfoResponse = async (
@@ -247,19 +281,37 @@ export const generateWorldInfoResponse = async (
     signal?: AbortSignal,
     onStream?: (chunk: string) => void
 ): Promise<AIResponse> => {
-    const systemPrompt = assembleFullPrompt(input, gameState, settings, []);
-    let userContent = `World Update Input: "${input}"\n请仅输出JSON。`;
+    const isMapRequest = input.includes('Tactical Map') || input.includes('Visual Layout') || input.includes('地图数据') || input.includes('战术地图');
     
-    // Inject Map Schema if requested
-    if (input.includes('Tactical Map') || input.includes('Visual Layout') || input.includes('地图数据') || input.includes('战术地图')) {
-        userContent = `SYSTEM_COMMAND_OVERRIDE: The user requires a technical data update (Map Generation).
-DO NOT generate any 'World News', 'Rumors', or narrative descriptions.
-YOU MUST RETURN ONLY THE JSON COMMAND.
+    let systemPrompt: string;
+    let userContent: string;
+    
+    if (isMapRequest) {
+        // Lightweight prompt for map generation - only include essential context
+        const currentLocation = gameState.当前地点 || '未知地点';
+        const currentFloor = gameState.当前楼层;
+        const locationContext = {
+            当前地点: currentLocation,
+            当前楼层: currentFloor,
+            场景描述: gameState.场景描述
+        };
+        
+        systemPrompt = `你是一个专业的地图数据生成器。你的唯一任务是根据地点信息生成结构化的地图数据。
+禁止生成任何叙事内容、新闻、传闻或故事。
+只输出 JSON 格式的 tavern_commands。
 
-User Request: "${input}"
+【当前场景上下文】
+${JSON.stringify(locationContext, null, 2)}
 
 ${MAP_SCHEMA_INSTRUCTION}`;
+        
+        userContent = `生成地点「${currentLocation}」的详细战术地图数据。
+只返回 JSON，包含 tavern_commands 数组，必须有 upsert_exploration_map 命令。`;
+    } else {
+        systemPrompt = assembleFullPrompt(input, gameState, settings, []);
+        userContent = `World Update Input: "${input}"\n请仅输出JSON。`;
     }
+    
     const config = resolveServiceConfig(settings, 'world');
 
     let rawText = "";

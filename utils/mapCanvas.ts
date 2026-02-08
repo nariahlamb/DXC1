@@ -227,13 +227,22 @@ export const drawWorldMapCanvas = (
             const bgX = sx - bgW / 2;
             const bgY = labelY - bgH / 2;
 
-            // Draw Label Background
-            ctx.fillStyle = "rgba(0, 0, 0, 0.75)";
+            // Draw Label Background (Glassy & Premium)
+            ctx.save();
+            ctx.fillStyle = "rgba(2, 6, 23, 0.85)"; // Deep dark blue-black
+            ctx.shadowColor = "rgba(0, 0, 0, 0.5)";
+            ctx.shadowBlur = 6;
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.15)";
+            ctx.lineWidth = 0.5;
+            
             roundRect(ctx, bgX, bgY, bgW, bgH, 4);
             ctx.fill();
+            ctx.stroke();
+            ctx.restore();
 
             // Draw Text
-            ctx.fillStyle = "#e2e8f0";
+            ctx.fillStyle = "#f8fafc";
+            ctx.font = "500 11px Inter, Roboto, sans-serif"; // Slightly smaller, refined weight
             ctx.fillText(loc.name, sx, labelY);
         });
 

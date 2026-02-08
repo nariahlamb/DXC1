@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { CharacterStats, Skill, MagicSpell, InventoryItem } from '../../types';
+import { CharacterStats, Skill, MagicSpell, InventoryItem, DndAbility, DndActionBinding } from '../../types';
 import { Sword, Zap, Shield, MessageSquare, AlertTriangle, Package, X, ChevronRight } from 'lucide-react';
 import { getItemCategory } from '../../utils/itemUtils';
 
@@ -14,6 +14,33 @@ interface ActionDockProps {
 }
 
 type MenuState = 'MAIN' | 'SKILLS' | 'ITEMS' | 'TALK';
+
+const DND_ABILITY_LABEL: Record<DndAbility, string> = {
+  STR: '力',
+  DEX: '敏',
+  CON: '体',
+  INT: '智',
+  WIS: '感',
+  CHA: '魅'
+};
+
+const DND_ABILITY_ORDER: DndAbility[] = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'];
+
+const calcDndModifier = (score?: number): number => {
+  if (!Number.isFinite(score)) return 0;
+  return Math.floor((Number(score) - 10) / 2);
+};
+
+const formatSigned = (value?: number): string => {
+  const safe = Number(value || 0);
+  return safe >= 0 ? `+${safe}` : `${safe}`;
+};
+
+const resolveDndBinding = (entry: Skill | MagicSpell): DndActionBinding | undefined => {
+  if (entry.DND机制) return entry.DND机制;
+  if ((entry as MagicSpell).dndBinding) return (entry as MagicSpell).dndBinding;
+  return undefined;
+};
 
 export const ActionDock: React.FC<ActionDockProps> = ({
   playerStats,
@@ -36,6 +63,51 @@ export const ActionDock: React.FC<ActionDockProps> = ({
   };
 
   const validConsumables = inventory.filter(i => getItemCategory(i) === 'CONSUMABLE');
+  const combinedActions = [...skills, ...magic];
+  const dndProfile = playerStats.DND档案 || playerStats.dndProfile;
+  const dndAbilityScores = dndProfile?.属性值;
+  const proficiencyBonus = dndProfile?.熟练加值 || 0;
+
+  const describeDndBinding = React.useCallback((binding?: DndActionBinding) => {
+    if (!binding) return '';
+    const parts: string[] = [];
+    if (binding.主属性) {
+      const score = dndAbilityScores?.[binding.主属性];
+      const modifier = calcDndModifier(score);
+      const withProf = binding.熟练
+        ? modifier + proficiencyBonus * (binding.专精 ? 2 : 1)
+        : modifier;
+      parts.push(`${binding.主属性}${formatSigned(withProf)}`);
+    }
+    if (binding.豁免属性) parts.push(`豁免:${binding.豁免属性}`);
+    if (binding.固定DC !== undefined) parts.push(`DC ${binding.固定DC}`);
+    if (binding.伤害骰) {
+      const suffix = binding.附加伤害 ? `${binding.伤害骰}${binding.附加伤害 > 0 ? `+${binding.附加伤害}` : binding.附加伤害}` : binding.伤害骰;
+      parts.push(`伤害:${suffix}`);
+    }
+    if (binding.判定类型) parts.push(binding.判定类型);
+    return parts.join(' · ');
+  }, [dndAbilityScores, proficiencyBonus]);
+
+  const buildDndPayload = React.useCallback((binding?: DndActionBinding) => {
+    if (!binding) return undefined;
+    const payload: any = { ...binding };
+    if (binding.主属性) {
+      const score = dndAbilityScores?.[binding.主属性];
+      const baseMod = calcDndModifier(score);
+      const prof = binding.熟练 ? proficiencyBonus * (binding.专精 ? 2 : 1) : 0;
+      payload.属性修正 = baseMod;
+      payload.熟练加值 = prof;
+      payload.命中加值 = baseMod + prof;
+    }
+    if (!payload.推荐命令) {
+      if (binding.判定类型 === '命中') payload.推荐命令 = 'resolve_attack_check';
+      if (binding.判定类型 === '豁免') payload.推荐命令 = 'resolve_saving_throw';
+      if (binding.判定类型 === '伤害') payload.推荐命令 = 'resolve_damage_roll';
+      if (binding.判定类型 === '属性检定') payload.推荐命令 = 'roll_dice_check';
+    }
+    return payload;
+  }, [dndAbilityScores, proficiencyBonus]);
 
   // Player Stats Display
   const hpPercent = (playerStats.生命值 / playerStats.最大生命值) * 100;
@@ -55,6 +127,22 @@ export const ActionDock: React.FC<ActionDockProps> = ({
             <span>STR {playerStats.能力值?.力量 ?? playerStats.力量}</span>
             <span>END {playerStats.能力值?.耐久 ?? playerStats.耐久}</span>
           </div>
+          {dndAbilityScores && (
+            <div className="mt-1 flex flex-wrap gap-1 text-[9px] font-mono text-cyan-200/80">
+              {DND_ABILITY_ORDER.map((ability) => {
+                const score = dndAbilityScores[ability];
+                const mod = calcDndModifier(score);
+                return (
+                  <span
+                    key={ability}
+                    className="px-1.5 py-0.5 rounded border border-cyan-900/40 bg-cyan-950/20"
+                  >
+                    {DND_ABILITY_LABEL[ability]} {score}({formatSigned(mod)})
+                  </span>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div className="flex-1 flex flex-col justify-center gap-2 min-w-[120px]">
@@ -108,24 +196,42 @@ export const ActionDock: React.FC<ActionDockProps> = ({
           {menu === 'SKILLS' && (
             <SubMenu title="技能与魔法" onBack={() => setMenu('MAIN')}>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
-                {[...skills, ...magic].map((s, i) => (
-                  <button
-                    key={i}
-                    onClick={() => onAction('skill', { ...s, __kind: '属性' in s ? 'MAGIC' : 'SKILL' })}
-                    className="flex items-center gap-3 p-2 bg-zinc-900 border border-zinc-800 hover:border-blue-500 hover:bg-zinc-800 text-left transition-all group"
-                  >
-                    <div className="p-2 bg-zinc-950 text-blue-500 group-hover:text-blue-400">
-                      {'属性' in s ? <Zap size={16}/> : <Sword size={16}/>}
-                    </div>
-                    <div>
-                      <div className="text-sm font-bold text-zinc-200 group-hover:text-white">{s.名称}</div>
-                      <div className="text-[10px] text-zinc-500">
-                        {'消耗' in s && typeof s.消耗 === 'string' ? s.消耗 : '特殊'}
+                {combinedActions.map((s, i) => {
+                  const isMagic = '属性' in s;
+                  const dndBinding = resolveDndBinding(s);
+                  const dndMetaText = describeDndBinding(dndBinding);
+                  const dndPayload = buildDndPayload(dndBinding);
+                  const costText = typeof s.消耗 === 'string'
+                    ? s.消耗
+                    : typeof s.消耗 === 'number'
+                      ? `消耗 ${s.消耗}`
+                      : s.消耗
+                        ? '复合消耗'
+                        : '特殊';
+                  return (
+                    <button
+                      key={i}
+                      onClick={() => onAction('skill', {
+                        ...s,
+                        __kind: isMagic ? 'MAGIC' : 'SKILL',
+                        ...(dndPayload ? { __dnd: dndPayload } : {})
+                      })}
+                      className="flex items-center gap-3 p-2 bg-zinc-900 border border-zinc-800 hover:border-blue-500 hover:bg-zinc-800 text-left transition-all group"
+                    >
+                      <div className="p-2 bg-zinc-950 text-blue-500 group-hover:text-blue-400">
+                        {isMagic ? <Zap size={16}/> : <Sword size={16}/>}
                       </div>
-                    </div>
-                  </button>
-                ))}
-                {[...skills, ...magic].length === 0 && (
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-zinc-200 group-hover:text-white truncate">{s.名称}</div>
+                        <div className="text-[10px] text-zinc-500 truncate">{costText}</div>
+                        {dndMetaText && (
+                          <div className="text-[10px] text-cyan-300 mt-0.5 truncate">{dndMetaText}</div>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+                {combinedActions.length === 0 && (
                    <div className="col-span-full text-center text-zinc-500 py-4">无可用技能</div>
                 )}
               </div>

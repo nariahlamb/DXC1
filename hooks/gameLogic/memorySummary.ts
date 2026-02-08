@@ -1,6 +1,7 @@
 import { Dispatch, SetStateAction, useState, useEffect, useRef } from 'react';
 import { AppSettings, GameState, LogEntry, MemoryEntry } from '../../types';
 import { DEFAULT_MEMORY_CONFIG, generateMemorySummary } from '../../utils/ai';
+import { appendMemorySummaryRecord, saveMemoryState } from '../../utils/storage/storageAdapter';
 
 export type MemorySummaryPhase = 'preview' | 'processing' | 'result';
 export type MemorySummaryType = 'S2M' | 'M2L';
@@ -158,6 +159,24 @@ export const useMemorySummaryManager = ({ settings, setGameState, onResumePendin
         });
 
         if (!nextState) return;
+
+        saveMemoryState(nextState.记忆, {
+            round: nextState.回合数,
+            location: nextState.当前地点
+        }).catch((error) => {
+            console.warn('memory snapshot persist failed', error);
+        });
+
+        appendMemorySummaryRecord({
+            type: currentType,
+            summary: finalSummary,
+            sourceCount,
+            timestamp: new Date().toISOString(),
+            round: nextState.回合数,
+            location: nextState.当前地点
+        }).catch((error) => {
+            console.warn('memory summary record persist failed', error);
+        });
 
         const followup = getMemorySummaryRequest(nextState);
         if (followup) {

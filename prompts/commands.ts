@@ -87,6 +87,13 @@
 □ **地图视觉信息** (set_map_visuals) - 设置战斗地图的视觉描述
   \`{"action":"set_map_visuals", "key":"gameState.战斗.视觉", "value":{"地图尺寸":{"宽度":20,"高度":15},"地形描述":"石质走廊，墙壁潮湿","光照":"昏暗","天气":"雾气弥漫"}}\`
 
+□ **探索地图结构** (upsert_exploration_map) - 以 MapStructureJSON 驱动 MID/SMALL 的 SVG 地图
+  \`{"command":"upsert_exploration_map","value":{"LocationName":"公会本部一层大厅","MapStructureJSON":{"mapName":"公会本部一层大厅","mapSize":{"width":980,"height":620},"rooms":[{"id":"hall_entry","name":"入口大厅","type":"entrance","x":40,"y":60,"width":260,"height":140},{"id":"hall_main","name":"主大厅","type":"hall","x":320,"y":60,"width":420,"height":220},{"id":"corridor_east","name":"东侧走廊","type":"corridor","x":760,"y":80,"width":120,"height":80}],"doors":[{"x":300,"y":130,"type":"door","orientation":"vertical","connects":["hall_entry","hall_main"]},{"x":750,"y":120,"type":"open","orientation":"vertical","connects":["hall_main","corridor_east"]}],"features":[{"x":500,"y":180,"type":"statue","description":"女神雕像"},{"x":840,"y":140,"type":"chest","description":"补给箱"}]}}}\`
+  - MapStructureJSON 必须是对象，不要字符串化
+  - 建议同时提供 MapStructureJSON.LastUpdated（ISO 时间）用于地图版本追踪
+  - 地图命名与功能区划必须遵循地错（DanMachi）语义，不得混入其他IP
+  - rooms/doors/features 缺失会导致 SVG 无法正确渲染
+
 □ **先攻设置** (set_initiative) - 设置战斗先攻与行动顺序
   \`{"action":"set_initiative", "key":"gameState.战斗", "value":{"initiative_order":["U_Player","U_Goblin_01"],"current_actor":"U_Player","unit_names":{"U_Player":"Bell","U_Goblin_01":"哥布林"}}}\`
 
@@ -94,6 +101,30 @@
   - 按id消耗: \`{"action":"consume_dice_rows", "key":"gameState.骰池", "value":{"ids":["Die_001","Die_002"]}}\`
   - 按数量消耗: \`{"action":"consume_dice_rows", "key":"gameState.骰池", "value":{"count":3}}\`
   - 被消耗的骰子会标记为"已使用"并从池中移除
+
+□ **骰池补充** (refill_dice_pool) - 批量补充标准骰池
+  - \`{"action":"refill_dice_pool", "value":{"count":5,"类型":["d4","d6","d8","d10","d12","d20","d100"],"用途":"战斗预备"}}\`
+  - count 表示批次数，每批会按类型列表生成一组骰子
+
+□ **DND检定** (roll_dice_check) - 执行掷骰检定并写入判定事件
+  - \`{"action":"roll_dice_check", "value":{"行动者":"Bell","动作":"察觉检定","目标":"可疑脚印","DC":15,"属性调整":2,"熟练加值":2,"优势":true,"骰子类型":"d20","消耗骰池":true,"标签":["skill_check"]}}\`
+  - 支持字段：优势/劣势、表达式(如 \`2d6+3\`)、属性/熟练/额外加值
+  - 成功后会写入 \`gameState.战斗.判定事件\`
+
+□ **行动经济初始化** (set_action_economy) - 设置回合资源池
+  - \`{"action":"set_action_economy","value":{"回合":12,"当前行动者":"U_Player","资源":[{"单位ID":"U_Player","动作":1,"附赠":1,"反应":1,"移动":30}]}}\`
+
+□ **行动资源消耗** (spend_action_resource) - 消耗动作/附赠/反应/移动
+  - \`{"action":"spend_action_resource","value":{"单位ID":"U_Player","资源":"动作","消耗":1,"原因":"进行近战攻击"}}\`
+
+□ **攻击检定** (resolve_attack_check) - 命中判定并可附带伤害结算
+  - \`{"action":"resolve_attack_check","value":{"行动者":"Bell","目标":"哥布林","动作":"长剑斩击","命中DC":14,"命中加值":5,"优势":false,"伤害表达式":"1d8","伤害加值":3,"目标UNIT_ID":"U_Goblin_01","消耗骰池":true}}\`
+
+□ **豁免检定** (resolve_saving_throw) - d20豁免对抗并可附带伤害
+  - \`{"action":"resolve_saving_throw","value":{"行动者":"哥布林","来源":"火焰术","动作":"敏捷豁免","豁免类型":"DEX","DC":15,"豁免加值":2,"失败伤害表达式":"2d6","成功伤害表达式":"1d6","目标UNIT_ID":"U_Goblin_01"}}\`
+
+□ **纯伤害掷骰** (resolve_damage_roll) - 仅结算伤害并更新目标HP
+  - \`{"action":"resolve_damage_roll","value":{"行动者":"Bell","目标":"哥布林","动作":"偷袭附伤","伤害表达式":"2d6","伤害加值":0,"目标UNIT_ID":"U_Goblin_01"}}\`
 
 □ **日志摘要** (append_log_summary) - 追加回合摘要
   \`{"action":"append_log_summary", "key":"gameState.日志摘要", "value":{"回合":15,"时间":"第3日 14:30","摘要":"Bell在地下城第7层遭遇哥布林，战斗中习得新技能","关键事件":["战斗开始","技能觉醒"]}}\`
@@ -115,7 +146,10 @@
 [扩展指令注意事项]
 - 所有扩展指令都会经过Zod验证，格式错误会被忽略并记录警告
 - set_encounter_rows/upsert_battle_map_rows/set_map_visuals 仅在战斗场景使用
+- upsert_exploration_map 用于探索场景的 MID/SMALL 地图 SVG 结构更新（优先于 canvas），且应按地错（DanMachi）地点语义补全
 - consume_dice_rows 返回被消耗的骰子列表
+- refill_dice_pool 用于预生成标准骰池；roll_dice_check 会将结果写入 判定事件
+- resolve_attack_check/resolve_saving_throw/resolve_damage_roll 会写入结构化判定流水，可同步更新目标HP
 - append_log_summary/append_log_outline 用于回合后总结和章节记录
 - set_action_options 需要检查系统设置中的enableActionOptions标志
 </指令场景与示例>`;

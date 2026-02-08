@@ -13,18 +13,32 @@ interface InventoryViewProps {
   onUnequipItem: (slotKey: string, itemName?: string, itemId?: string) => void;
   onUseItem: (item: InventoryItem) => void;
   onClose?: () => void;
+  publicLoot?: InventoryItem[];
+  lootVault?: InventoryItem[];
+  initialTab?: 'BACKPACK' | 'PUBLIC_LOOT' | 'LOOT_VAULT';
 }
 
 export const InventoryView: React.FC<InventoryViewProps> = ({
-  items, equipment, onEquipItem, onUnequipItem, onUseItem, onClose
+  items, equipment, onEquipItem, onUnequipItem, onUseItem, onClose,
+  publicLoot = [], lootVault = [], initialTab = 'BACKPACK'
 }) => {
+  const [activeTab, setActiveTab] = useState<'BACKPACK' | 'PUBLIC_LOOT' | 'LOOT_VAULT'>(initialTab);
   const [selectedItem, setSelectedItem] = useState<InventoryItem | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
 
+  // Determine current items based on tab
+  const currentItems = useMemo(() => {
+      switch (activeTab) {
+          case 'PUBLIC_LOOT': return publicLoot;
+          case 'LOOT_VAULT': return lootVault;
+          default: return items;
+      }
+  }, [activeTab, items, publicLoot, lootVault]);
+
   // Filter items
   const filteredItems = useMemo(() => {
-    let result = items ? [...items] : [];
+    let result = currentItems ? [...currentItems] : [];
     
     if (categoryFilter !== 'ALL') {
         result = result.filter(item => getItemCategory(item) === categoryFilter);
@@ -45,7 +59,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         if (rankA !== rankB) return rankB - rankA;
         return 0;
     });
-  }, [items, categoryFilter, searchTerm]);
+  }, [currentItems, categoryFilter, searchTerm]);
 
   // CATEGORIES
   const categories = [
@@ -70,6 +84,38 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             <div className="flex-1 flex flex-col min-w-0 border-r border-white/5 bg-surface-glass backdrop-blur-sm">
                  {/* Toolbar */}
                  <div className="p-4 border-b border-white/5 flex flex-col gap-4 bg-surface-overlay/50 backdrop-blur-md sticky top-0 z-20">
+                     
+                     {/* Tabs */}
+                     <div className="flex p-1 bg-black/40 rounded-lg border border-white/5 relative">
+                         <button 
+                             onClick={() => { setActiveTab('BACKPACK'); setSelectedItem(null); }}
+                             className={clsx(
+                                 "flex-1 py-2 text-[10px] font-bold uppercase tracking-widest transition-all rounded-md relative z-10",
+                                 activeTab === 'BACKPACK' ? "text-white bg-white/10 shadow-sm" : "text-zinc-500 hover:text-zinc-300"
+                             )}
+                         >
+                             背包 ({items?.length || 0})
+                         </button>
+                         <button 
+                             onClick={() => { setActiveTab('PUBLIC_LOOT'); setSelectedItem(null); }}
+                             className={clsx(
+                                 "flex-1 py-2 text-[10px] font-bold uppercase tracking-widest transition-all rounded-md relative z-10",
+                                 activeTab === 'PUBLIC_LOOT' ? "text-amber-200 bg-amber-900/40 shadow-sm" : "text-zinc-500 hover:text-amber-200/60"
+                             )}
+                         >
+                             公共战利品 ({publicLoot?.length || 0})
+                         </button>
+                         <button 
+                             onClick={() => { setActiveTab('LOOT_VAULT'); setSelectedItem(null); }}
+                             className={clsx(
+                                 "flex-1 py-2 text-[10px] font-bold uppercase tracking-widest transition-all rounded-md relative z-10",
+                                 activeTab === 'LOOT_VAULT' ? "text-purple-200 bg-purple-900/40 shadow-sm" : "text-zinc-500 hover:text-purple-200/60"
+                             )}
+                         >
+                             战利品仓库 ({lootVault?.length || 0})
+                         </button>
+                     </div>
+
                      <div className="flex items-center gap-3">
                         <div className="relative flex-1">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-content-muted" size={14} />
@@ -136,8 +182,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             <span>法利: 0</span>
                         </span>
                         <span className="flex items-center gap-2">
-                            <span className={clsx("w-1.5 h-1.5 rounded-full", items.length > 90 ? "bg-accent-red" : "bg-accent-green")} />
-                            <span>容量: {items.length} / 100</span>
+                            <span className={clsx("w-1.5 h-1.5 rounded-full", filteredItems.length > 90 ? "bg-accent-red" : "bg-accent-green")} />
+                            <span>容量: {filteredItems.length} / 100</span>
                         </span>
                      </div>
                  </div>
@@ -215,19 +261,31 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                              {/* Action Footer */}
                              <div className="pt-6 mt-auto">
                                  {(isWeaponItem(selectedItem) || isArmorItem(selectedItem)) ? (
-                                     selectedItem.已装备 ? (
-                                        <BaseButton variant="danger" className="w-full" onClick={() => onUnequipItem(getDefaultEquipSlot(selectedItem), selectedItem.名称, selectedItem.id)}>
-                                            卸下
-                                        </BaseButton>
+                                     activeTab === 'BACKPACK' ? (
+                                         selectedItem.已装备 ? (
+                                            <BaseButton variant="danger" className="w-full" onClick={() => onUnequipItem(getDefaultEquipSlot(selectedItem), selectedItem.名称, selectedItem.id)}>
+                                                卸下
+                                            </BaseButton>
+                                         ) : (
+                                            <BaseButton variant="solid" className="w-full" onClick={() => onEquipItem(selectedItem)}>
+                                                装备
+                                            </BaseButton>
+                                         )
                                      ) : (
-                                        <BaseButton variant="solid" className="w-full" onClick={() => onEquipItem(selectedItem)}>
-                                            装备
-                                        </BaseButton>
+                                         <div className="text-center text-xs text-zinc-500 py-2 border border-dashed border-zinc-700/50 rounded">
+                                             仅背包中的物品可装备
+                                         </div>
                                      )
                                  ) : getItemCategory(selectedItem) === 'CONSUMABLE' ? (
-                                     <BaseButton variant="glass" className="w-full" onClick={() => onUseItem(selectedItem)}>
-                                         使用
-                                     </BaseButton>
+                                     activeTab === 'BACKPACK' ? (
+                                         <BaseButton variant="glass" className="w-full" onClick={() => onUseItem(selectedItem)}>
+                                             使用
+                                         </BaseButton>
+                                     ) : (
+                                         <div className="text-center text-xs text-zinc-500 py-2 border border-dashed border-zinc-700/50 rounded">
+                                             仅背包中的物品可使用
+                                         </div>
+                                     )
                                  ) : null}
                              </div>
                          </div>

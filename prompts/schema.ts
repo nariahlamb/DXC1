@@ -6,6 +6,7 @@
 
 ## 1. 全局环境与元数据 (gameState)
 - \`gameState.游戏难度\`: Difficulty ("Easy" | "Normal" | "Hard" | "Hell")
+- \`gameState.规则集\`: "danmachi" | "dnd5e" (可选，默认 danmachi)
 - \`gameState.回合数\`: Number
 - \`gameState.游戏时间\`: String (格式 "第X日 HH:MM")
 - \`gameState.当前日期\`: String ("1000-01-01")
@@ -65,6 +66,16 @@
 - \`gameState.角色.隐藏基础能力.敏捷\`
 - \`gameState.角色.隐藏基础能力.魔力\`
 
+**DND 扩展档案 (可选)**
+- \`gameState.角色.DND档案.属性值\`: { STR, DEX, CON, INT, WIS, CHA }
+- \`gameState.角色.DND档案.熟练加值\`: Number
+- \`gameState.角色.DND档案.豁免熟练\`: { STR?, DEX?, CON?, INT?, WIS?, CHA? }
+- \`gameState.角色.DND档案.技能熟练\`: Record<string, "none"|"proficient"|"expertise">
+- \`gameState.角色.DND档案.被动感知\`: Number (可选)
+- \`gameState.角色.DND档案.护甲等级\`: Number (可选)
+- \`gameState.角色.DND档案.法术位\`: Record<string, string> (可选)
+- \`gameState.角色.技能[].DND机制\` / \`gameState.角色.魔法[].DND机制\`: { "判定类型", "主属性", "豁免属性", "固定DC", "伤害骰", "附加伤害", "熟练", "专精", "标签" } (可选)
+
 **资源与成长**
 - \`gameState.角色.经验值\`: Number (Excelia)
 - \`gameState.角色.法利\`: Number (金钱)
@@ -79,8 +90,8 @@
 - \`gameState.角色.魔法栏位.已使用\`: Number
 - \`gameState.角色.魔法栏位.扩展来源\`: String[]
 - \`gameState.角色.发展能力\`: Array<{ "名称", "等级", "类型", "描述", "效果", "解锁条件", "备注" }>
-- \`gameState.角色.技能\`: Array<{ "id", "名称", "类别", "描述", "效果", "触发", "持续", "冷却", "消耗", "范围", "命中", "适用", "等级", "关联发展能力", "限制", "标签", "稀有"(Bool), "备注" }>
-- \`gameState.角色.魔法\`: Array<{ "id", "名称", "咏唱", "类别", "属性", "描述", "效果", "范围", "射程", "冷却", "消耗", "施放条件", "标签", "稀有"(Bool), "备注" }>
+- \`gameState.角色.技能\`: Array<{ "id", "名称", "类别", "描述", "效果", "触发", "持续", "冷却", "消耗", "范围", "命中", "适用", "等级", "关联发展能力", "限制", "标签", "稀有"(Bool), "DND机制"(Obj), "备注" }>
+- \`gameState.角色.魔法\`: Array<{ "id", "名称", "咏唱", "类别", "属性", "描述", "效果", "范围", "射程", "冷却", "消耗", "施放条件", "标签", "稀有"(Bool), "DND机制"(Obj), "备注" }>
 - \`gameState.角色.状态\`: Array<{ "名称", "类型": "Buff" | "DeBuff", "效果", "结束时间" }>
 - \`gameState.角色.诅咒\`: Array<{ "名称", "类型": "Buff" | "DeBuff", "效果", "结束时间" }>
 
@@ -227,9 +238,11 @@
 - \`gameState.地图.surfaceLocations\`: Array<{ "id", "name", "type", "coordinates", "radius", "description", "icon", "floor" }>
 - \`gameState.地图.dungeonStructure\`: Array<{ "floorStart", "floorEnd", "name", "description", "dangerLevel", "landmarks" }>
 - \`gameState.地图.macroLocations\`: Array<{ "id", "name", "type?", "coordinates", "area": { "shape", "center?", "radius?", "width?", "height?", "points?", "note?" }, "size?", "buildings?", "layout?", "description?", "floor?" }>
-- \`gameState.地图.midLocations\`: Array<{ "id", "name", "parentId", "coordinates", "area?", "size?", "buildings?", "layout?", "description?", "floor?" }>
-- \`gameState.地图.smallLocations\`: Array<{ "id", "name", "parentId", "coordinates?", "area?", "description?", "floor?", "layout" }>
+- \`gameState.地图.midLocations\`: Array<{ "id", "name", "parentId", "coordinates", "area?", "size?", "buildings?", "layout?", "mapStructure?", "description?", "floor?" }>
+- \`gameState.地图.smallLocations\`: Array<{ "id", "name", "parentId", "coordinates?", "area?", "description?", "floor?", "layout?", "mapStructure?" }>
   - \`layout\`: { "scale", "width", "height", "rooms", "furniture", "entrances", "paths?", "notes?" }
+  - \`mapStructure\`: { "mapName", "LastUpdated?", "mapSize": { "width", "height" }, "rooms": [], "doors": [], "features": [] }
+  - MID/SMALL 结构图推荐通过 \`upsert_exploration_map\` 更新（SVG 渲染主链）
 
 ## 11. 剧情进度 (gameState.剧情)
 - \`gameState.剧情.主线\`: { "当前卷数": Number, "当前篇章": String, "当前阶段": String, "关键节点": String, "节点状态": String }
@@ -300,6 +313,18 @@
 - \`gameState.战斗.unit_names\`: Record<string, string> (可选)
 - 注：先攻字段必须通过 \`set_initiative\` action 写入并验证
 
+### 15.4b 行动经济 (gameState.战斗.行动经济)
+- \`gameState.战斗.行动经济\`: { 回合, 当前行动者?, 资源[] }
+  - \`资源[i].单位ID\`: String
+  - \`资源[i].动作\`: Number
+  - \`资源[i].附赠\`: Number
+  - \`资源[i].反应\`: Number
+  - \`资源[i].移动\`: Number
+  - \`资源[i].速度\`: Number (可选)
+- 推荐配套命令：
+  - \`set_action_economy\`：初始化/覆盖行动经济
+  - \`spend_action_resource\`：按单位扣减动作资源
+
 ### 15.5 骰池 (gameState.骰池)
 - \`gameState.骰池\`: Array<DiceRow>
   - \`id\`: String (唯一ID "Die_...")
@@ -308,6 +333,9 @@
   - \`用途\`: String (可选，说明此骰子的用途)
   - \`时间戳\`: String (可选)
   - \`已使用\`: Boolean (默认false)
+- 推荐配套命令：
+  - \`refill_dice_pool\`：预生成骰池
+  - \`roll_dice_check\`：执行检定并写入 \`gameState.战斗.判定事件\`
 
 ### 15.6 可选行动列表 (gameState.可选行动列表)
 - \`gameState.可选行动列表\`: Array<ActionOption>
@@ -361,6 +389,7 @@
 - \`战斗.地图\` 和 \`战斗.视觉\` 仅在战斗场景使用
 - \`遭遇\` 用于管理多个事件/战斗的触发状态
 - \`骰池\` 用于存储和消耗随机骰子结果
+- \`resolve_attack_check / resolve_saving_throw / resolve_damage_roll\` 用于结构化战斗判定并可同步HP变化
 - \`可选行动列表\` 需要在系统设置中启用 \`enableActionOptions\`
 - \`日志摘要\` 和 \`日志大纲\` 用于回合后总结和章节记录
 </数据结构定义>`;

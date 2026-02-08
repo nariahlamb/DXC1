@@ -23,10 +23,16 @@ export interface RawGameData {
     [key: string]: any;
 }
 
+export interface DailyDashboardState {
+  当前目标?: string;
+  最近日志?: string;
+}
+
 export interface GameState {
   当前界面: Screen;
   游戏难度: Difficulty;
   处理中: boolean;
+  规则集?: 'danmachi' | 'dnd5e';
 
   // 核心数据
   角色: CharacterStats;
@@ -81,6 +87,7 @@ export interface GameState {
   流逝时长?: string; // Time elapsed since last round (e.g., "2小时30分钟")
   战斗模式?: '非战斗' | '战斗中' | '战斗结束'; // Combat mode status
   系统通知?: string; // System notifications
+  日常仪表盘?: DailyDashboardState;
 
   [key: string]: any;
 

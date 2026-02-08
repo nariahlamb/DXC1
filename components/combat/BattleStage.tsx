@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion, LayoutGroup, AnimatePresence } from 'framer-motion';
 import { CombatUnit } from '../../types/combat-normalized';
 import { MapVisuals, BattleMapRow } from '../../types/combat';
 import { UnitCard } from './UnitCard';
 import { TacticalGrid } from './map/TacticalGrid';
 import { Grid, Map as MapIcon } from 'lucide-react';
+import { computeBattleMapAnchor, hasBattleMapData } from '../../utils/mapViewModel';
 
 interface BattleStageProps {
   enemies: CombatUnit[];
@@ -23,11 +24,18 @@ export const BattleStage: React.FC<BattleStageProps> = ({
   battleMap,
   missingMapHint = false
 }) => {
-  // Determine if Map View is possible
-  const hasMapData = !!(mapVisuals && battleMap && battleMap.length > 0);
+  const hasMapData = hasBattleMapData(mapVisuals, battleMap);
 
-  // Default to Map View if data exists, otherwise List View
   const [viewMode, setViewMode] = useState<'MAP' | 'CARDS'>(hasMapData ? 'MAP' : 'CARDS');
+  const mapAnchor = useMemo(() => computeBattleMapAnchor(battleMap), [battleMap]);
+
+  useEffect(() => {
+    if (hasMapData) {
+      setViewMode('MAP');
+      return;
+    }
+    setViewMode('CARDS');
+  }, [hasMapData]);
 
   // Simple grid background if map visuals present but using Card view
   const containerStyle = (mapVisuals && viewMode === 'CARDS') ? {
@@ -55,6 +63,12 @@ export const BattleStage: React.FC<BattleStageProps> = ({
             >
                 <Grid size={14} /> Cards
             </button>
+        </div>
+      )}
+
+      {viewMode === 'MAP' && hasMapData && mapAnchor && (
+        <div className="absolute top-4 left-4 z-40 bg-cyan-950/40 border border-cyan-700/40 rounded-sm px-3 py-2 text-[11px] text-cyan-100 max-w-xs">
+          战术地图锚点 X:{mapAnchor.x} Y:{mapAnchor.y} · 单位数 {battleMap?.length || 0}
         </div>
       )}
 

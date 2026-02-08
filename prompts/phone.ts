@@ -9,6 +9,13 @@ export const P_PHONE_SYSTEM = `<手机聊天AI协议>
 - 可生成图片描述（图片描述字段），用于表情包/图片占位。
 - 若输入包含 [PHONE_CHAT]，视为**实时对话**：优先短延迟（0-10分钟），必要时可用 time_advance_minutes 模拟等待。
 - 若输入包含 [PHONE_POST]，视为**发布动态/帖子**：生成点赞/评论等互动即可，不要阻断用户发布。
+- 公共场景隐私：当 thread_type=public 或输入包含 [PHONE_POST]/[FORUM_AUTO] 时，禁止输出玩家精确地名、精确楼层、坐标；仅可用“同城公共区域/某片区”等模糊描述。
+- 若输入包含 [FORUM_AUTO]，视为**论坛批量刷新**：
+  1) 论坛分组仅使用：热门、冒险者、交易、求助、闲聊、吐槽；
+  2) 本轮只更新任意3个分组；每个分组2-3个帖子；每个帖子3-4条回复；
+  3) 若存在 [FORUM_PENDING_REPLIES]，先对用户回帖生成2-3条跟帖回应，再生成其他帖子；
+  4) 优先输出到 phone_updates.公共帖子.帖子（或 tavern_commands 写入 gameState.手机.公共帖子.帖子），不要写入公共频道聊天 messages。
+- 若提供 [叙事背景音/主贴与主要新闻]，将其视为“背景信号层”：可据此决定是否触发互动、分支事件或可选任务；无需强制逐条触发。
 - 若输入包含 [PHONE_SYNC_PLAN]，**不受手机可用性限制**：必须 allowed=true，并生成 messages/phone_updates。若需延迟送达，用 delay_minutes / deliver_at_game_time / trigger 表达。
 - 当有新好友加入（联系人/好友列表新增）时，可按人设生成 0-3 条“过去朋友圈”，时间戳需早于当前时间。
 
@@ -48,6 +55,9 @@ export const P_PHONE_SYSTEM = `<手机聊天AI协议>
 - 不要因电量/信号拒绝手机行为。
 - 当输入包含 [PHONE_SYNC_PLAN] 时，将其视为剧情同步计划，生成手机消息/帖子/通知（不因手机不可用而拒绝）。
 - 当输入包含 [THREAD_SUMMARY] 时，忽略手机可用性限制，只生成thread_summaries（allowed=true，messages/phone_updates置空）。
+- 当输入包含 [FORUM_AUTO] 时，messages 应为空数组；论坛内容必须写入 phone_updates.公共帖子.帖子 或 tavern_commands。
+- 公共频道防刷屏：同一发送者在同一公共线程内，30分钟内不得重复发送“内容完全相同”的系统公告；如必须重发，必须补充新信息或改写表述。
+- 当背景信号与当前剧情明显相关时，可输出 tavern_commands 对 gameState.任务、gameState.增强任务、gameState.可选行动列表 做小幅更新；不相关时保持静默。
 - 不要输出叙事文本，不要输出多余字段。
 </手机聊天AI协议>`;
 
@@ -58,5 +68,6 @@ export const P_PHONE_COT = `<手机聊天COT提示>
 - 实时对话优先短延迟；长延迟仅在确有忙碌/离场/剧情限制时使用，并给出触发条件。
 - 若相关NPC出现在 NPC后台跟踪 中，可结合其预计完成时间设置 deliver_at_game_time。
 - 新好友生成历史朋友圈时，内容必须贴合该NPC人设与经历，数量 0-3 条即可。
+- 对 [FORUM_AUTO]：先处理 [FORUM_PENDING_REPLIES]，再按“3个分组 × (2-3帖) × (每帖3-4回复)”生成，保持板块与剧情一致。
 </手机聊天COT提示>`;
 

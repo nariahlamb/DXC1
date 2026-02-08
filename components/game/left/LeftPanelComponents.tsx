@@ -53,25 +53,26 @@ export const VitalBar = ({ label, current, max, color, icon }: any) => {
 };
 
 export const HexStat = ({ label, val, icon }: { label: string, val: number, icon?: React.ReactNode }) => {
-    const rank = getRankLetter(val);
-    const colorClass = getRankColor(rank);
     
     return (
-        <div className="relative w-[70px] h-[80px] flex flex-col items-center justify-center shrink-0 group">
-             {/* Hexagon Background - Flat Tech */}
-             <div className="absolute inset-0 bg-slate-900 border border-slate-700 hover:border-cyan-500/50 transition-colors"
-                  style={{ clipPath: 'polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)' }}>
+        <div className="relative w-[80px] h-[90px] flex flex-col items-center justify-center shrink-0 group">
+             {/* Hexagon Background */}
+             <div className="absolute inset-0 bg-[#0f1420] group-hover:bg-[#141b2e] transition-colors"
+                  style={{ 
+                      clipPath: 'polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)',
+                  }}>
              </div>
              
              {/* Inner Content */}
-             <div className="relative z-10 flex flex-col items-center top-[-2px]">
-                <div className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mb-0.5 flex items-center gap-1">
-                    {icon} {label.substring(0, 3)}
+             <div className="relative z-10 flex flex-col items-center -mt-1">
+                {/* Header: Icon + Label */}
+                <div className="flex items-center gap-1.5 mb-2 opacity-70">
+                     <span className="text-slate-400 [&>svg]:w-3 [&>svg]:h-3">{icon}</span>
+                     <span className="text-[10px] text-slate-400 font-bold tracking-widest font-display">{label}</span>
                 </div>
-                <div className={`text-2xl font-display font-bold ${colorClass} leading-none`}>
-                    {rank}
-                </div>
-                <div className="text-[9px] font-mono text-slate-600 group-hover:text-slate-400 transition-colors mt-0.5">
+
+                {/* Value - Large & Central */}
+                <div className="text-3xl font-serif text-slate-200 leading-none drop-shadow-lg">
                     {val}
                 </div>
              </div>

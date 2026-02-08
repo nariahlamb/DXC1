@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Clock, MapPin, Grid, CloudRain, Layers, Sun, Calendar, Maximize2, Minimize2, Swords } from 'lucide-react';
+import { Clock, MapPin, Grid, CloudRain, Layers, Sun, Calendar, Maximize2, Minimize2, Swords, RefreshCw } from 'lucide-react';
 import { GeoPoint } from '../../types';
 import { getCombatModeMeta } from '../../utils/combatUi';
 
@@ -13,9 +13,12 @@ interface MobileTopNavProps {
     isHellMode?: boolean;
     enableCombatUI?: boolean;
     onToggleCombatUI?: () => void;
+    onOpenMap?: () => void;
+    onManualMapUpdate?: () => void;
+    isMapUpdating?: boolean;
 }
 
-export const MobileTopNav: React.FC<MobileTopNavProps> = ({ time, location, locationHierarchy, weather, floor, coords, isHellMode, enableCombatUI = true, onToggleCombatUI }) => {
+export const MobileTopNav: React.FC<MobileTopNavProps> = ({ time, location, locationHierarchy, weather, floor, coords, isHellMode, enableCombatUI = true, onToggleCombatUI, onOpenMap, onManualMapUpdate, isMapUpdating }) => {
     const [isFullscreen, setIsFullscreen] = useState(false);
 
     const toggleFullscreen = () => {
@@ -90,6 +93,26 @@ export const MobileTopNav: React.FC<MobileTopNavProps> = ({ time, location, loca
 
             {/* Right: Controls */}
             <div className="flex items-center gap-3 min-w-[60px] justify-end">
+                <button
+                    type="button"
+                    onClick={onOpenMap}
+                    disabled={!onOpenMap}
+                    title="打开地图"
+                    className={`bg-transparent transition-all flex items-center justify-center h-8 w-8 ${!onOpenMap ? 'opacity-30' : 'text-guild-gold hover:text-white'}`}
+                >
+                    <MapPin size={14} />
+                </button>
+
+                <button
+                    type="button"
+                    onClick={onManualMapUpdate}
+                    disabled={!onManualMapUpdate || isMapUpdating}
+                    title={isMapUpdating ? "地图更新中..." : "手动更新地图"}
+                    className={`bg-transparent transition-all flex items-center justify-center h-8 w-8 text-dungeon-400 ${!onManualMapUpdate || isMapUpdating ? 'opacity-30' : 'hover:text-white'}`}
+                >
+                    <RefreshCw size={14} className={isMapUpdating ? "animate-spin" : ""} />
+                </button>
+
                 {/* Combat Toggle */}
                 <button
                     type="button"

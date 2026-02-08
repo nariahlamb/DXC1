@@ -17,8 +17,6 @@ interface MobileMenuOverlayProps {
         onOpenWorld: () => void;
         onOpenFamilia: () => void;
         onOpenStory: () => void;
-        onOpenContract: () => void;
-        onOpenLoot: () => void;
         onOpenLootVault: () => void;
         onOpenSaveManager: () => void;
         onOpenMemory: () => void;
@@ -190,13 +188,11 @@ export const MobileMenuOverlay: React.FC<MobileMenuOverlayProps> = ({ isOpen, on
 
                     <Section id="SOCIAL" label="社交与任务">
                         <MenuRow label="队伍" icon={Icons.Users} onClick={actions.onOpenParty} />
-                        <MenuRow label="眷族" icon={Icons.LocHome} onClick={actions.onOpenFamilia} />
+                        <MenuRow label="眷族" icon={Icons.Familia} onClick={actions.onOpenFamilia} />
                         <MenuRow label="智能终端" icon={Icons.SysPhone} onClick={() => actions.onOpenPhone('COMM')} disabled={!hasPhone} />
                     </Section>
 
                     <Section id="DATA" label="资料档案">
-                        <MenuRow label="公共战利品" icon={Icons.Loot} onClick={actions.onOpenLoot} />
-                        <MenuRow label="契约书" icon={Icons.Quest} onClick={actions.onOpenContract} />
                         <MenuRow label="记忆日志" icon={Icons.Book} onClick={actions.onOpenMemory} />
                         <MenuRow label="笔记" icon={Icons.SysNote} onClick={actions.onOpenNotes} />
                         <MenuRow label="世界百科" icon={Icons.Map} onClick={actions.onOpenWorld} />

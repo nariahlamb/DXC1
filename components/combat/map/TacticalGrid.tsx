@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useRef, useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { BattleMapRow, MapVisuals } from '../../../types/combat';
 import { MapEntityToken } from './MapEntityToken';
@@ -30,6 +30,22 @@ export const TacticalGrid: React.FC<TacticalGridProps> = ({
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const lastPos = useRef({ x: 0, y: 0 });
+
+  const staticEntities = useMemo(() => {
+    return battleMap.filter((entity) => {
+      if (entity.类型 === '障碍物' || entity.类型 === '地形') return true;
+      const sized = (entity as any).尺寸;
+      const hasHp = !!entity.生命值;
+      return !!sized && !hasHp && entity.类型 !== '玩家' && entity.类型 !== '敌人' && entity.类型 !== '友方';
+    });
+  }, [battleMap]);
+
+  const staticIds = useMemo(() => new Set(staticEntities.map(entity => entity.UNIT_ID)), [staticEntities]);
+
+  const tokenEntities = useMemo(
+    () => battleMap.filter(entity => !staticIds.has(entity.UNIT_ID)),
+    [battleMap, staticIds]
+  );
 
   // Reset view when map changes significantly
   useEffect(() => {
@@ -81,6 +97,40 @@ export const TacticalGrid: React.FC<TacticalGridProps> = ({
   // Convert map size to pixel dimensions for SVG viewBox
   const viewWidth = mapWidth * GRID_SIZE;
   const viewHeight = mapHeight * GRID_SIZE;
+
+  const getEntitySize = (entity: BattleMapRow): { width: number; height: number } => {
+    const w = Number((entity as any).尺寸?.宽度 ?? 1);
+    const h = Number((entity as any).尺寸?.高度 ?? 1);
+    return {
+      width: Number.isFinite(w) ? Math.max(1, Math.round(w)) : 1,
+      height: Number.isFinite(h) ? Math.max(1, Math.round(h)) : 1
+    };
+  };
+
+  const getTerrainStyle = (entity: BattleMapRow) => {
+    const desc = `${entity.描述 || ''} ${(entity.状态效果 || []).join(' ')}`.toLowerCase();
+    const isWall = entity.类型 === '障碍物' || /wall|墙|掩体|障碍/.test(desc);
+    const isZoneLike = /zone|区域|法术|陷阱/.test(desc);
+    if (isWall) {
+      return {
+        fill: 'rgba(106, 114, 128, 0.45)',
+        stroke: 'rgba(209, 213, 219, 0.55)',
+        dash: undefined as string | undefined
+      };
+    }
+    if (isZoneLike) {
+      return {
+        fill: 'rgba(167, 139, 250, 0.24)',
+        stroke: 'rgba(196, 181, 253, 0.7)',
+        dash: '7 4'
+      };
+    }
+    return {
+      fill: 'rgba(74, 128, 87, 0.3)',
+      stroke: 'rgba(110, 231, 183, 0.45)',
+      dash: undefined as string | undefined
+    };
+  };
 
   return (
     <div 
@@ -134,7 +184,7 @@ export const TacticalGrid: React.FC<TacticalGridProps> = ({
               {/* The Grid */}
               <rect width={viewWidth} height={viewHeight} fill="url(#tactical-grid)" />
 
-              {/* Special Zones (e.g. Terrain) would go here */}
+              {/* Special Zones from map visuals */}
               {mapVisuals?.特殊区域?.map((zone, i) => (
                   <circle 
                     key={i}
@@ -146,11 +196,46 @@ export const TacticalGrid: React.FC<TacticalGridProps> = ({
                     strokeDasharray="4 4"
                   />
               ))}
+
+              {/* Static battlefield entities (walls / terrain / zones from battle map rows) */}
+              {staticEntities.map((entity) => {
+                const size = getEntitySize(entity);
+                const style = getTerrainStyle(entity);
+                const widthPx = size.width * GRID_SIZE;
+                const heightPx = size.height * GRID_SIZE;
+                const x = entity.位置.x * GRID_SIZE + 2;
+                const y = entity.位置.y * GRID_SIZE + 2;
+                return (
+                  <g key={`static-${entity.UNIT_ID}`}>
+                    <rect
+                      x={x}
+                      y={y}
+                      width={Math.max(8, widthPx - 4)}
+                      height={Math.max(8, heightPx - 4)}
+                      rx={6}
+                      fill={style.fill}
+                      stroke={style.stroke}
+                      strokeWidth={1.5}
+                      strokeDasharray={style.dash}
+                    />
+                    <text
+                      x={x + 4}
+                      y={y + 14}
+                      fill="rgba(245, 245, 245, 0.82)"
+                      fontSize={10}
+                      fontFamily="monospace"
+                    >
+                      {entity.名称.slice(0, 6)}
+                    </text>
+                    <title>{[entity.名称, entity.描述, ...(entity.状态效果 || [])].filter(Boolean).join(' | ')}</title>
+                  </g>
+                );
+              })}
             </svg>
 
             {/* Entities Layer */}
             <AnimatePresence>
-              {battleMap.map((entity) => (
+              {tokenEntities.map((entity) => (
                 <MapEntityToken 
                   key={entity.UNIT_ID}
                   entity={entity}

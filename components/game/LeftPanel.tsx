@@ -130,7 +130,7 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({ stats, className = '', isH
   const showPhysiology = isNormalPlus && !!stats.身体部位;
 
   return (
-    <div className={`w-full lg:w-[22%] lg:min-w-[260px] lg:max-w-[320px] h-full relative flex flex-col p-0 overflow-hidden bg-[#0a0c10] border-r border-white/5 ${className}`}>
+    <div className={`w-full lg:w-[22%] lg:min-w-[260px] lg:max-w-[320px] h-full relative flex flex-col p-0 overflow-hidden bg-[#0a0c10]/90 backdrop-blur-sm border-r border-white/5 ${className}`}>
       {/* Background Decor - Tech Grid */
       /* Optimized for Hestia Blue theme consistency */}
       <div className="absolute inset-0 opacity-5 pointer-events-none"
@@ -178,7 +178,10 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({ stats, className = '', isH
 
          {/* Level Badge - Vertical on Right */}
          <div className="absolute top-0 right-0 h-full w-8 flex flex-col items-center justify-center bg-slate-900/50 border-l border-white/5 hover:bg-slate-900/80 transition-colors">
-             <div className="text-[9px] font-mono text-slate-500 rotate-90 mb-2">等级</div>
+             <div className="text-[9px] font-mono text-slate-500 mb-2 flex flex-col items-center gap-0 leading-tight">
+                 <span>等</span>
+                 <span>级</span>
+             </div>
              <div className="text-xl md:text-2xl font-display text-slate-300 group-hover:text-white transition-colors">{stats.等级}</div>
          </div>
       </div>
@@ -244,13 +247,19 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({ stats, className = '', isH
           {/* Status (Falna) */}
           <CollapsibleSection title="能力值 (STATUS)" icon={<Activity size={12}/>} defaultOpen={true}>
               {stats.能力值 && (
-                  <div className="flex flex-wrap justify-center gap-2 py-2">
-                       {/* Hexagon Grid Layout */}
-                      <HexStat label="STR" val={stats.能力值.力量} icon={<Sword size={10}/>} />
-                      <HexStat label="END" val={stats.能力值.耐久} icon={<Shield size={10}/>} />
-                      <HexStat label="DEX" val={stats.能力值.灵巧} icon={<Feather size={10}/>} />
-                      <HexStat label="AGI" val={stats.能力值.敏捷} icon={<Zap size={10}/>} />
-                      <HexStat label="MAG" val={stats.能力值.魔力} icon={<Sparkles size={10}/>} />
+                  <div className="flex flex-col items-center pt-2 pb-4">
+                       {/* Top Row: STR, END, DEX */}
+                       <div className="flex justify-center gap-1.5 relative z-10 w-full text-center">
+                           <HexStat label="STR" val={stats.能力值.力量} icon={<Sword />} />
+                           <HexStat label="END" val={stats.能力值.耐久} icon={<Shield />} />
+                           <HexStat label="DEX" val={stats.能力值.灵巧} icon={<Feather />} />
+                       </div>
+                       
+                       {/* Bottom Row: AGI, MAG (Nested) */}
+                       <div className="flex justify-center gap-1.5 -mt-6 relative z-0 w-full text-center">
+                           <HexStat label="AGI" val={stats.能力值.敏捷} icon={<Zap />} />
+                           <HexStat label="MAG" val={stats.能力值.魔力} icon={<Sparkles />} />
+                       </div>
                   </div>
               )}
           </CollapsibleSection>

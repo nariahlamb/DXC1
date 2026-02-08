@@ -1,13 +1,12 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import type { Confidant, GeoPoint, MapMidLocation, MapSmallLocation, WorldMapData } from '../../../types';
+import type { Confidant, GeoPoint, MapMidLocation, WorldMapData } from '../../../types';
 
-export type MapViewMode = 'macro' | 'mid' | 'small';
+export type MapViewMode = 'macro' | 'mid';
 
 export type MapContextValue = {
   mapData: WorldMapData;
   macroLocations: WorldMapData['macroLocations'];
   midLocations: WorldMapData['midLocations'];
-  smallLocations: WorldMapData['smallLocations'];
   currentPos: GeoPoint;
   floor: number;
   location?: string;
@@ -26,14 +25,10 @@ export type MapContextValue = {
   setViewingFloor: React.Dispatch<React.SetStateAction<number>>;
   activeMid: MapMidLocation | null;
   setActiveMid: React.Dispatch<React.SetStateAction<MapMidLocation | null>>;
-  activeSmall: MapSmallLocation | null;
-  setActiveSmall: React.Dispatch<React.SetStateAction<MapSmallLocation | null>>;
   selectedMacroId: string | null;
   setSelectedMacroId: React.Dispatch<React.SetStateAction<string | null>>;
   selectedMidId: string | null;
   setSelectedMidId: React.Dispatch<React.SetStateAction<string | null>>;
-  selectedSmallId: string | null;
-  setSelectedSmallId: React.Dispatch<React.SetStateAction<string | null>>;
   showTerritories: boolean;
   setShowTerritories: React.Dispatch<React.SetStateAction<boolean>>;
   showNPCs: boolean;
@@ -76,7 +71,6 @@ export const MapProvider = ({
   const mapData = worldMap || DEFAULT_MAP;
   const macroLocations = mapData.macroLocations || [];
   const midLocations = mapData.midLocations || [];
-  const smallLocations = mapData.smallLocations || [];
 
   const [scale, setScale] = useState(0.5);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -85,10 +79,8 @@ export const MapProvider = ({
   const [viewMode, setViewMode] = useState<MapViewMode>('macro');
   const [viewingFloor, setViewingFloor] = useState<number>(floor);
   const [activeMid, setActiveMid] = useState<MapMidLocation | null>(null);
-  const [activeSmall, setActiveSmall] = useState<MapSmallLocation | null>(null);
   const [selectedMacroId, setSelectedMacroId] = useState<string | null>(null);
   const [selectedMidId, setSelectedMidId] = useState<string | null>(null);
-  const [selectedSmallId, setSelectedSmallId] = useState<string | null>(null);
   const [showTerritories, setShowTerritories] = useState(true);
   const [showNPCs, setShowNPCs] = useState(true);
 
@@ -96,35 +88,22 @@ export const MapProvider = ({
     if (floor !== 0) {
       setViewMode('macro');
       setActiveMid(null);
-      setActiveSmall(null);
       setSelectedMidId(null);
-      setSelectedSmallId(null);
       return;
     }
 
-    const smallMatch = smallLocations.find(s => matchByName(location, s.name)) || null;
-    const midMatch = midLocations.find(m => matchByName(location, m.name)) || null;
+    const midMatch = midLocations.find(m => !!m.mapStructure && matchByName(location, m.name)) || null;
 
-    if (smallMatch) {
-      setViewMode('small');
-      setActiveSmall(smallMatch);
-      setActiveMid(midMatch);
-      setSelectedSmallId(smallMatch.id);
-      setSelectedMidId(smallMatch.parentId || midMatch?.id || null);
-    } else if (midMatch) {
+    if (midMatch) {
       setViewMode('mid');
       setActiveMid(midMatch);
-      setActiveSmall(null);
       setSelectedMidId(midMatch.id);
-      setSelectedSmallId(null);
     } else {
       setViewMode('macro');
       setActiveMid(null);
-      setActiveSmall(null);
       setSelectedMidId(null);
-      setSelectedSmallId(null);
     }
-  }, [floor, location, midLocations, smallLocations]);
+  }, [floor, location, midLocations]);
 
   useEffect(() => {
     if (!selectedMacroId && macroLocations.length > 0) {
@@ -132,14 +111,12 @@ export const MapProvider = ({
     }
   }, [macroLocations, selectedMacroId]);
 
-  const isLayoutView = viewingFloor === 0 &&
-    ((viewMode === 'small' && !!activeSmall?.layout) || (viewMode === 'mid' && !!activeMid?.layout));
+  const isLayoutView = viewingFloor === 0 && viewMode === 'mid' && !!activeMid?.mapStructure;
 
   const value = useMemo(() => ({
     mapData,
     macroLocations,
     midLocations,
-    smallLocations,
     currentPos,
     floor,
     location,
@@ -158,14 +135,10 @@ export const MapProvider = ({
     setViewingFloor,
     activeMid,
     setActiveMid,
-    activeSmall,
-    setActiveSmall,
     selectedMacroId,
     setSelectedMacroId,
     selectedMidId,
     setSelectedMidId,
-    selectedSmallId,
-    setSelectedSmallId,
     showTerritories,
     setShowTerritories,
     showNPCs,
@@ -175,7 +148,6 @@ export const MapProvider = ({
     mapData,
     macroLocations,
     midLocations,
-    smallLocations,
     currentPos,
     floor,
     location,
@@ -187,10 +159,8 @@ export const MapProvider = ({
     viewMode,
     viewingFloor,
     activeMid,
-    activeSmall,
     selectedMacroId,
     selectedMidId,
-    selectedSmallId,
     showTerritories,
     showNPCs,
     isLayoutView

@@ -67,7 +67,12 @@ export const BattleMapRowSchema = z.object({
         最大: z.number()
     }).optional(),
     图标: z.string().optional(), // Icon/symbol for display
-    描述: z.string().optional()
+    描述: z.string().optional(),
+    尺寸: z.object({
+        宽度: z.number().min(1),
+        高度: z.number().min(1)
+    }).optional(),
+    状态效果: z.array(z.string()).optional()
 });
 
 export type BattleMapRow = z.infer<typeof BattleMapRowSchema>;
@@ -121,6 +126,138 @@ export type DiceRow = z.infer<typeof DiceRowSchema>;
 
 export const DicePoolSchema = z.array(DiceRowSchema);
 export type DicePool = z.infer<typeof DicePoolSchema>;
+
+export const DiceTypeSchema = z.enum(['d4', 'd6', 'd8', 'd10', 'd12', 'd20', 'd100']);
+export type DiceType = z.infer<typeof DiceTypeSchema>;
+
+export const DicePoolRefillSchema = z.object({
+    count: z.number().int().min(1).max(200).default(10),
+    类型: z.array(DiceTypeSchema).min(1).optional(),
+    用途: z.string().optional()
+});
+
+export type DicePoolRefill = z.infer<typeof DicePoolRefillSchema>;
+
+export const RollDiceCheckSchema = z.object({
+    行动者: z.string(),
+    动作: z.string(),
+    目标: z.string().optional(),
+    DC: z.number().optional(),
+    属性调整: z.number().optional(),
+    熟练加值: z.number().optional(),
+    额外加值: z.number().optional(),
+    优势: z.boolean().optional(),
+    劣势: z.boolean().optional(),
+    骰子类型: DiceTypeSchema.default('d20'),
+    表达式: z.string().optional(),
+    消耗骰池: z.boolean().optional().default(true),
+    标签: z.array(z.string()).optional()
+});
+
+export type RollDiceCheck = z.infer<typeof RollDiceCheckSchema>;
+
+export const ActionEconomyResourceSchema = z.object({
+    单位ID: z.string(),
+    动作: z.number().min(0),
+    附赠: z.number().min(0),
+    反应: z.number().min(0),
+    移动: z.number().min(0),
+    速度: z.number().min(0).optional()
+});
+
+export const ActionEconomySchema = z.object({
+    回合: z.number().int().min(0),
+    当前行动者: z.string().optional(),
+    资源: z.array(ActionEconomyResourceSchema)
+});
+
+export type ActionEconomy = z.infer<typeof ActionEconomySchema>;
+
+export const SpendActionResourceSchema = z.object({
+    单位ID: z.string(),
+    资源: z.enum(['动作', '附赠', '反应', '移动']),
+    消耗: z.number().positive().default(1),
+    原因: z.string().optional()
+});
+
+export type SpendActionResource = z.infer<typeof SpendActionResourceSchema>;
+
+export const ResolveAttackCheckSchema = z.object({
+    行动者: z.string(),
+    目标: z.string().optional(),
+    动作: z.string(),
+    命中DC: z.number(),
+    命中加值: z.number().optional(),
+    优势: z.boolean().optional(),
+    劣势: z.boolean().optional(),
+    伤害表达式: z.string().optional(),
+    伤害加值: z.number().optional(),
+    目标UNIT_ID: z.string().optional(),
+    消耗骰池: z.boolean().optional().default(true),
+    标签: z.array(z.string()).optional()
+});
+
+export type ResolveAttackCheck = z.infer<typeof ResolveAttackCheckSchema>;
+
+export const ResolveSavingThrowSchema = z.object({
+    行动者: z.string(),
+    来源: z.string().optional(),
+    目标: z.string().optional(),
+    动作: z.string(),
+    豁免类型: z.string().optional(),
+    DC: z.number(),
+    豁免加值: z.number().optional(),
+    优势: z.boolean().optional(),
+    劣势: z.boolean().optional(),
+    失败伤害表达式: z.string().optional(),
+    成功伤害表达式: z.string().optional(),
+    伤害加值: z.number().optional(),
+    目标UNIT_ID: z.string().optional(),
+    消耗骰池: z.boolean().optional().default(true),
+    标签: z.array(z.string()).optional()
+});
+
+export type ResolveSavingThrow = z.infer<typeof ResolveSavingThrowSchema>;
+
+export const ResolveDamageRollSchema = z.object({
+    行动者: z.string(),
+    目标: z.string().optional(),
+    动作: z.string(),
+    伤害表达式: z.string(),
+    伤害加值: z.number().optional(),
+    目标UNIT_ID: z.string().optional(),
+    标签: z.array(z.string()).optional()
+});
+
+export type ResolveDamageRoll = z.infer<typeof ResolveDamageRollSchema>;
+
+export const CombatResolutionStepSchema = z.object({
+    标签: z.string(),
+    数值: z.number().optional(),
+    说明: z.string().optional(),
+    类型: z.enum(['掷骰', '对抗', '伤害', '状态', '结果', '其他']).optional()
+});
+
+export const CombatResolutionEventSchema = z.object({
+    id: z.string(),
+    时间: z.string().optional(),
+    回合: z.number().optional(),
+    行动者: z.string(),
+    目标: z.string().optional(),
+    动作: z.string(),
+    骰子: z.string().optional(),
+    掷骰: z.number().optional(),
+    修正: z.number().optional(),
+    对抗值: z.number().optional(),
+    是否成功: z.boolean().optional(),
+    伤害: z.number().optional(),
+    结果: z.string().optional(),
+    步骤: z.array(CombatResolutionStepSchema).optional(),
+    标签: z.array(z.string()).optional()
+});
+
+export const CombatResolutionLogSchema = z.array(CombatResolutionEventSchema);
+export type CombatResolutionEvent = z.infer<typeof CombatResolutionEventSchema>;
 
 // ActionOptions Contract Schema (可选行动列表)
 export const ActionOptionSchema = z.object({

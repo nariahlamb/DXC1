@@ -6,6 +6,36 @@
 
 ---
 
+## 🆕 本次开发更新（2026-02-08）
+
+### 微服务职责与调度修复（主叙事 / state / social / npcSync / npcBrain）
+- 修复 `unified` 被误识别为微服务模式的问题，现仅 `separate` 触发微服务调度。
+- 修复服务配置判定误回落到 `unified` 的问题：新增 `strictService` 解析，微服务执行仅使用对应 service 配置，不再“看起来有配置、实际走统一接口”。
+- 重构微服务门控为“信号驱动”：结合 `输入命中`、`叙事命中`、`命令信号`、`前后状态差异` 判断是否触发 `social / npcSync / npcBrain`，避免“主叙事全干”或“后台全空”。
+- 增加 `npcBrain` 轮次节流（每 2 回合至少一次，且有信号即时触发），并调整优先级为 `state -> npcSync -> social -> npcBrain`。
+- 强化服务职责过滤：阻断 `npcSync/world` 越权写入（如不应由其修改好感、记忆、角色/背包等）。
+
+### 状态服务稳定性修复
+- 命令标准化增强：`action/key/path` 统一 `trim + normalize`，减少格式噪声导致的静默失败。
+- `state` 服务增加本地 fallback：离场未补记忆时自动补 `社交记忆`；引导目标更新且无 active 任务时自动补任务。
+
+### React Key 冲突修复
+- 线程 key 冲突（`Thr001`）修复：
+  - 线程 ID 改为跨 `私聊/群聊/公共频道` 全局唯一生成。
+  - 启动时自动归一化旧存档重复线程 ID。
+  - 合并通讯列表 key 改为 `type:id` 组合键。
+- 系统日志 key 冲突（`sys-时间戳`）修复：
+  - 系统日志 ID 改为 `sys-${Date.now()}-${seq}` 唯一序列。
+  - 日志渲染层补充组合 key 兜底，兼容历史重复数据。
+
+### 本轮验证
+- `npm test -- --run tests/aiRouting.test.ts tests/aiDispatch.test.ts` ✅
+- `npm run build` ✅
+
+### 待续（下次会话可直接接）
+- 用真实游戏回合复测门控命中分布（观察 `MS GATE`：`state/sync/social/brain`）。
+- 重点回归：NPC 记忆增长、好感度补全、任务链衔接、世界更新与手机线程同步。
+
 ## 🆕 本次开发更新（2026-02-06）
 
 ### Issue 工作流执行结果

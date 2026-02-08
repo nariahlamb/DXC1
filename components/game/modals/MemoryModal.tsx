@@ -129,8 +129,8 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({ isOpen, onClose, memor
                                 TURN {turn} <span className="text-zinc-600 font-mono ml-1">[{groupedLogs[turn][0]?.gameTime || '??:??'}]</span>
                             </span>
                         </div>
-                        {groupedLogs[turn].map((log) => (
-                            <div key={log.id} className="mb-1 last:mb-0 flex gap-2">
+                        {groupedLogs[turn].map((log, idx) => (
+                            <div key={`${log.id}-${log.timestamp}-${idx}`} className="mb-1 last:mb-0 flex gap-2">
                                 <span className="text-[9px] font-bold text-zinc-500 uppercase shrink-0 min-w-[30px] text-right">{log.sender}:</span>
                                 <span className="text-[10px] font-mono text-zinc-400 leading-snug whitespace-pre-wrap">{log.text}</span>
                             </div>

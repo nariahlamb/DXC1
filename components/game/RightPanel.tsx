@@ -1,6 +1,7 @@
 
 import React from 'react';
-import { Briefcase, Users, ClipboardList, Settings, Navigation, Smartphone, LayoutGrid, FileText, User, Archive, ScrollText, Library, ChevronRight } from 'lucide-react';
+import { Briefcase, Users, ClipboardList, Settings, Navigation, Smartphone, LayoutGrid, FileText, User, ScrollText, Library, ChevronRight } from 'lucide-react';
+import { Icons } from '../../utils/iconMapper';
 
 interface RightPanelProps {
     viewMode?: 'ADVENTURE' | 'INVENTORY' | 'CHARACTER' | 'WORLD';
@@ -16,8 +17,7 @@ interface RightPanelProps {
     onOpenWorld?: () => void;
     onOpenFamilia: () => void;
     onOpenStory: () => void;
-    onOpenContract: () => void;
-    onOpenLoot: () => void;
+
     onOpenLootVault: () => void;
     onOpenSaveManager: () => void;
     onOpenMemory: () => void;
@@ -51,8 +51,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
     onOpenMap,
     onOpenCharacter,
     onOpenPhone,
-    onOpenContract,
-    onOpenLoot,
+    onOpenFamilia,
     onOpenSaveManager,
     onOpenMemory,
     onOpenNotes,
@@ -114,7 +113,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   );
 
   return (
-    <div className={`h-full relative z-20 m-0 border-l border-white/5 flex flex-col overflow-hidden transition-all duration-300 ease-in-out bg-[#0a0c10] ${isExpanded ? 'w-full lg:w-64' : 'w-16 lg:w-20'}`}
+    <div className={`h-full relative z-20 m-0 border-l border-white/5 flex flex-col overflow-hidden transition-all duration-300 ease-in-out bg-[#0a0c10]/90 backdrop-blur-sm ${isExpanded ? 'w-full lg:w-64' : 'w-16 lg:w-20'}`}
          style={{
          }}
     >
@@ -263,8 +262,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                     </div>
                 )}
 
-                <SubNavItem label="战利品" icon={<Archive size={14}/>} onClick={onOpenLoot} />
-                <SubNavItem label="契约书" icon={<FileText size={14}/>} onClick={onOpenContract} />
+                <SubNavItem label="眷族" icon={<Icons.Familia size={14}/>} onClick={onOpenFamilia} />
                 <SubNavItem label="记忆日志" icon={<ScrollText size={14}/>} onClick={onOpenMemory} />
                 <SubNavItem label="笔记" icon={<FileText size={14}/>} onClick={onOpenNotes} />
                 <SubNavItem label="API设置" icon={<Library size={14}/>} onClick={onOpenLibrary} />

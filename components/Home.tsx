@@ -2,6 +2,8 @@ import React, { useEffect, useState, useRef, Suspense, lazy } from 'react';
 import { GameState, SaveSlot } from '../types';
 import { createNewGameState } from '../utils/dataMapper';
 import { useAppSettings } from '../hooks/useAppSettings';
+import { getLatestSaveSlot, getSaveStorageKey, getManagedJson, loadAllSaveSlots } from '../utils/storage/storageAdapter';
+import { migrateLocalToIndexedDbV1 } from '../utils/storage/migrations/v1LocalToIdb';
 
 // Lazy Load Modals
 const SettingsModal = lazy(() => import('./game/modals/SettingsModal').then(m => ({ default: m.SettingsModal })));
@@ -28,86 +30,43 @@ export const Home: React.FC<HomeProps> = ({ onStart, onNewGame }) => {
   
   useEffect(() => {
       const timer = setTimeout(() => setLoaded(true), 100);
+      migrateLocalToIndexedDbV1().catch((error) => {
+        console.warn('local->idb migration skipped', error);
+      });
       return () => clearTimeout(timer);
   }, []);
 
-  const loadSaveSlots = () => {
-    const manual: SaveSlot[] = [];
-    for (let i = 1; i <= 3; i++) {
-        const raw = localStorage.getItem(`danmachi_save_manual_${i}`);
-        if (!raw) continue;
-        try {
-            const data = JSON.parse(raw);
-            manual.push({ id: i, type: 'MANUAL', timestamp: data.timestamp, summary: data.summary, data: data.data });
-        } catch {}
-    }
-    setSaveSlots(manual);
-
-    const auto: SaveSlot[] = [];
-    for (let i = 1; i <= 3; i++) {
-        const raw = localStorage.getItem(`danmachi_save_auto_${i}`);
-        if (!raw) continue;
-        try {
-            const data = JSON.parse(raw);
-            auto.push({ id: `auto_${i}`, type: 'AUTO', timestamp: data.timestamp, summary: data.summary, data: data.data });
-        } catch {}
-    }
-    auto.sort((a, b) => b.timestamp - a.timestamp);
-    setAutoSlots(auto);
+  const loadSaveSlots = async () => {
+    const slots = await loadAllSaveSlots();
+    setSaveSlots(slots.manual);
+    setAutoSlots(slots.auto);
   };
 
-  const handleLoadGame = (slotId: number | string) => {
-    const isAuto = String(slotId).startsWith('auto');
-    const targetKey = isAuto ? `danmachi_save_${slotId}` : `danmachi_save_manual_${slotId}`;
-    const savedData = localStorage.getItem(targetKey);
-    if (!savedData) {
-        alert("未找到该存档。");
+  const handleLoadGame = async (slotId: number | string) => {
+    const targetKey = getSaveStorageKey(slotId);
+    const parsedData = await getManagedJson<any>(targetKey);
+    if (!parsedData) {
+        alert('未找到该存档。');
         return;
     }
+
     try {
-        const parsedData = JSON.parse(savedData);
         const stateToLoad = parsedData.data ? parsedData.data : parsedData;
         setIsLoadModalOpen(false);
         onStart(stateToLoad);
-    } catch (e) {
-        alert("存档损坏 / Save Data Corrupted");
+    } catch (error) {
+        alert('存档损坏 / Save Data Corrupted');
     }
   };
 
   const handleOpenLoadModal = () => {
-    loadSaveSlots();
-    setIsLoadModalOpen(true);
+    loadSaveSlots().finally(() => {
+      setIsLoadModalOpen(true);
+    });
   };
 
-  const getLatestSave = (): SaveSlot | null => {
-    const candidates: SaveSlot[] = [];
-    const pushSlot = (key: string, id: number | string, type: 'AUTO' | 'MANUAL') => {
-      const raw = localStorage.getItem(key);
-      if (!raw) return;
-      try {
-        const data = JSON.parse(raw);
-        candidates.push({
-          id,
-          type,
-          timestamp: data.timestamp ?? 0,
-          summary: data.summary,
-          data: data.data ? data.data : data
-        });
-      } catch {}
-    };
-
-    for (let i = 1; i <= 3; i++) {
-      pushSlot(`danmachi_save_auto_${i}`, `auto_${i}`, 'AUTO');
-      pushSlot(`danmachi_save_manual_${i}`, i, 'MANUAL');
-    }
-
-    if (candidates.length === 0) return null;
-    candidates.sort((a, b) => b.timestamp - a.timestamp);
-    return candidates[0];
-  };
-
-  const handleQuickContinue = () => {
-    const latest = getLatestSave();
+  const handleQuickContinue = async () => {
+    const latest = await getLatestSaveSlot();
     if (!latest) {
       handleOpenLoadModal();
       return;
