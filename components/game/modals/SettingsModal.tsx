@@ -155,6 +155,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [showSidebar, setShowSidebar] = useState(true);
   const [formData, setFormData] = useState<AppSettings>(settings);
   const [avatarPreview, setAvatarPreview] = useState(avatarUrl);
+  const wasOpenRef = useRef(false);
 
   // Prompt Manager States
   const [activePromptModuleId, setActivePromptModuleId] = useState<string | null>(null);
@@ -185,13 +186,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   // Init Data
   useEffect(() => {
-      if(isOpen) {
+      if (isOpen && !wasOpenRef.current) {
           setFormData(settings);
           setAvatarPreview(avatarUrl);
+          setCurrentView(initialView || 'VISUALS');
           loadSaveSlots();
           setShowSidebar(true);
       }
-  }, [isOpen, settings, avatarUrl]);
+
+      wasOpenRef.current = isOpen;
+  }, [isOpen, settings, avatarUrl, initialView]);
 
   const loadSaveSlots = async () => {
       const slots = await loadAllSaveSlots();

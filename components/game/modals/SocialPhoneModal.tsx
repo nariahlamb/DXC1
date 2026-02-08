@@ -1147,9 +1147,18 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
               <button
                 onClick={handleSend}
                 disabled={isActiveThreadProcessing || !inputText.trim()}
-                className={`px-3 py-2 font-bold uppercase transition-colors rounded-sm ${isActiveThreadProcessing ? 'bg-zinc-700 text-zinc-500 cursor-not-allowed' : 'bg-blue-600 text-white hover:bg-blue-500'}`}
+                className={`min-w-[3.75rem] px-3 py-2 font-bold uppercase transition-colors rounded-sm border ${isActiveThreadProcessing ? 'bg-zinc-700 text-zinc-500 border-zinc-700 cursor-not-allowed' : 'bg-blue-600 text-white border-blue-500/70 hover:bg-blue-500'}`}
               >
-                {isActiveThreadProcessing ? <Loader2 size={16} className="animate-spin" /> : (editingMessageId ? '保存' : <Send size={16} />)}
+                {isActiveThreadProcessing ? (
+                  <Loader2 size={16} className="animate-spin" />
+                ) : editingMessageId ? (
+                  '保存'
+                ) : (
+                  <>
+                    <span className="md:hidden text-xs tracking-wider">发送</span>
+                    <Send size={16} className="hidden md:block" />
+                  </>
+                )}
               </button>
             </div>
           </div>
