@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Clock, MapPin, Grid, CloudRain, Layers, Sun, Maximize2, Minimize2, Swords, RefreshCw, CloudFog, CloudLightning, Snowflake, Moon, Cloud } from 'lucide-react';
 import { GeoPoint } from '../../types';
-import { getCombatModeMeta } from '../../utils/combatUi';
 import { BaseButton } from '../ui/base/BaseButton';
 
 interface TopNavProps {
@@ -74,8 +73,6 @@ export const TopNav: React.FC<TopNavProps> = ({
     ? (locationHierarchy?.small || locationHierarchy?.mid || locationHierarchy?.macro || location)
     : (location || locationHierarchy?.macro || '未知地点');
   const subLocation = locationHierarchy?.small ? locationHierarchy?.mid : (locationHierarchy?.mid ? locationHierarchy?.macro : '');
-
-  const combatMeta = getCombatModeMeta(enableCombatUI);
 
   return (
     <div className="w-full relative z-[60] shrink-0">
@@ -184,7 +181,6 @@ export const TopNav: React.FC<TopNavProps> = ({
                     variant={enableCombatUI ? "danger" : "ghost"}
                     size="icon"
                     onClick={onToggleCombatUI}
-                    title={combatMeta.actionLabel}
                     className="rounded-full w-9 h-9"
                 >
                     <Swords size={16} className={enableCombatUI ? "animate-pulse" : ""} />

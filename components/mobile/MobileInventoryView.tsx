@@ -13,6 +13,9 @@ interface MobileInventoryViewProps {
   onEquipItem: (item: InventoryItem) => void;
   onUnequipItem: (slotKey: string, itemName?: string, itemId?: string) => void;
   onUseItem: (item: InventoryItem) => void;
+  publicLoot?: InventoryItem[];
+  lootVault?: InventoryItem[];
+  initialTab?: 'BACKPACK' | 'PUBLIC_LOOT' | 'LOOT_VAULT';
 }
 
 export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
@@ -20,16 +23,33 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
     equipment: _equipment, // Intentionally unused - equipped status comes from items prop
     onEquipItem,
     onUnequipItem,
-    onUseItem
+    onUseItem,
+    publicLoot = [],
+    lootVault = [],
+    initialTab = 'BACKPACK',
 }) => {
+  const [sourceTab, setSourceTab] = useState<'BACKPACK' | 'PUBLIC_LOOT' | 'LOOT_VAULT'>(initialTab);
   const [activeTab, setActiveTab] = useState<string>('ALL');
   const [selectedItem, setSelectedItem] = useState<InventoryItem | null>(null);
 
+  React.useEffect(() => {
+      setSourceTab(initialTab);
+      setSelectedItem(null);
+  }, [initialTab]);
+
+  React.useEffect(() => {
+      setSelectedItem(null);
+  }, [sourceTab]);
+
   // Use items directly from props - equipped status is already set by parent
   // The equipment prop is kept for API compatibility but not used for derivation
-  const allItems = useMemo(() => {
+  const currentItems = useMemo(() => {
+      if (sourceTab === 'PUBLIC_LOOT') return Array.isArray(publicLoot) ? publicLoot : [];
+      if (sourceTab === 'LOOT_VAULT') return Array.isArray(lootVault) ? lootVault : [];
       return Array.isArray(items) ? items : [];
-  }, [items]);
+  }, [sourceTab, items, publicLoot, lootVault]);
+
+  const allItems = useMemo(() => currentItems, [currentItems]);
 
   const TAB_LABELS: Record<string, string> = {
       'ALL': '全部',
@@ -64,8 +84,44 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
       });
   }, [allItems, activeTab]);
 
-  return (
+    return (
     <div className="w-full h-full relative flex flex-col bg-surface-base animate-in fade-in duration-300 overflow-hidden">
+
+        <div className="h-12 bg-black/35 border-b border-white/5 flex items-center px-2 gap-2 overflow-x-auto no-scrollbar shrink-0">
+            <button
+                onClick={() => setSourceTab('BACKPACK')}
+                className={clsx(
+                    'px-3 py-1.5 rounded-md text-[11px] font-bold uppercase tracking-wider whitespace-nowrap transition-all border',
+                    sourceTab === 'BACKPACK'
+                        ? 'bg-white/10 text-white border-white/20'
+                        : 'bg-black/20 text-zinc-400 border-white/5 hover:text-zinc-200'
+                )}
+            >
+                背包 ({items.length})
+            </button>
+            <button
+                onClick={() => setSourceTab('PUBLIC_LOOT')}
+                className={clsx(
+                    'px-3 py-1.5 rounded-md text-[11px] font-bold uppercase tracking-wider whitespace-nowrap transition-all border',
+                    sourceTab === 'PUBLIC_LOOT'
+                        ? 'bg-amber-900/35 text-amber-200 border-amber-500/30'
+                        : 'bg-black/20 text-zinc-400 border-white/5 hover:text-amber-200/80'
+                )}
+            >
+                公共战利品 ({publicLoot.length})
+            </button>
+            <button
+                onClick={() => setSourceTab('LOOT_VAULT')}
+                className={clsx(
+                    'px-3 py-1.5 rounded-md text-[11px] font-bold uppercase tracking-wider whitespace-nowrap transition-all border',
+                    sourceTab === 'LOOT_VAULT'
+                        ? 'bg-purple-900/35 text-purple-200 border-purple-500/30'
+                        : 'bg-black/20 text-zinc-400 border-white/5 hover:text-purple-200/80'
+                )}
+            >
+                仓库 ({lootVault.length})
+            </button>
+        </div>
         
         {/* Top Category Filter (Horizontal Scroll) */}
         <div className="h-14 bg-surface-glass backdrop-blur-md border-b border-white/5 flex items-center px-3 gap-3 overflow-x-auto no-scrollbar shrink-0 z-10 mask-fade-right">
@@ -171,14 +227,26 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
                                     卸下
                                 </BaseButton>
                             ) : (
-                                <BaseButton variant="solid" onClick={() => { onEquipItem(selectedItem); setSelectedItem(null); }}>
-                                    装备
-                                </BaseButton>
+                                sourceTab === 'BACKPACK' ? (
+                                    <BaseButton variant="solid" onClick={() => { onEquipItem(selectedItem); setSelectedItem(null); }}>
+                                        装备
+                                    </BaseButton>
+                                ) : (
+                                    <div className="text-xs text-zinc-500 flex items-center justify-center border border-dashed border-zinc-700/50 rounded-lg px-3">
+                                        仅背包物品可装备
+                                    </div>
+                                )
                             )
                         ) : getItemCategory(selectedItem) === 'CONSUMABLE' ? (
-                            <BaseButton variant="glass" onClick={() => { onUseItem(selectedItem); setSelectedItem(null); }}>
-                                使用
-                            </BaseButton>
+                            sourceTab === 'BACKPACK' ? (
+                                <BaseButton variant="glass" onClick={() => { onUseItem(selectedItem); setSelectedItem(null); }}>
+                                    使用
+                                </BaseButton>
+                            ) : (
+                                <div className="text-xs text-zinc-500 flex items-center justify-center border border-dashed border-zinc-700/50 rounded-lg px-3">
+                                    仅背包物品可使用
+                                </div>
+                            )
                         ) : (
                             <div />
                         )}

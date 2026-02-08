@@ -559,6 +559,9 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                         onEquipItem={handleEquipItem}
                         onUnequipItem={queueUnequipItem}
                         onUseItem={queueUseItem}
+                        publicLoot={gameState.公共战利品}
+                        lootVault={gameState.战利品}
+                        initialTab={inventoryTab}
                      />
                  )}
                  {mobileActiveTab === 'MENU' && (
@@ -578,6 +581,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                             onOpenWorld: () => setActiveModal('WORLD'),
                             onOpenFamilia: () => setActiveModal('FAMILIA'),
                             onOpenStory: () => setActiveModal('STORY'),
+                            onOpenDashboard: () => setActiveModal('DAILY_DASHBOARD'),
                             onOpenLootVault: () => { setInventoryTab('LOOT_VAULT'); setMobileActiveTab('INVENTORY'); },
                             onOpenSaveManager: () => setActiveModal('SAVE_MANAGER'),
                             onOpenMemory: () => setActiveModal('MEMORY'),
@@ -590,7 +594,14 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                      />
                  )}
             </div>
-            <MobileBottomNav onTabSelect={handleMobileTabChange} activeTab={mobileActiveTab} isHellMode={isHellMode} />
+            <MobileBottomNav
+                onTabSelect={handleMobileTabChange}
+                activeTab={mobileActiveTab}
+                isHellMode={isHellMode}
+                hasPhone={hasMagicPhone}
+                unreadMessages={unreadPhoneCount}
+                activeTasks={activeTaskCount}
+            />
         </div>
 
         {/* --- Modals --- */}

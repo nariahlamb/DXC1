@@ -536,23 +536,6 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
           </div>
       )}
 
-      {enableCombatUI && (
-          <div className="absolute top-4 right-20 z-40">
-              <button
-                type="button"
-                onClick={() => setShowCombatUI(true)}
-                className={`px-3 py-1.5 text-[11px] rounded-full border backdrop-blur-md transition-all ${
-                    hasCombatSignals
-                        ? 'bg-cyan-900/60 border-cyan-500/50 text-cyan-100 hover:bg-cyan-800/60'
-                        : 'bg-black/55 border-white/20 text-zinc-200 hover:bg-black/75'
-                }`}
-                title="常驻打开战斗面板"
-              >
-                  战斗面板
-              </button>
-          </div>
-      )}
-
       {/* Floating Tools Button */}
       <div
         ref={toolsRef}

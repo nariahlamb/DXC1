@@ -6,7 +6,7 @@ import { MapStructureSVG } from '../game/map/MapStructureSVG';
 import { useMapRender } from '../game/map/hooks/useMapRender';
 import { parseMapStructure } from '../../utils/mapStructure';
 import { computeZoomAnchor } from '../../utils/mapMath';
-import { createEmptyWorldMap, resolveDailyMapViewState } from '../../utils/mapViewModel';
+import { createEmptyWorldMap, resolveDailyMapViewState, matchLocationName } from '../../utils/mapViewModel';
 
 const SURFACE_MIN_SCALE = 0.08;
 const SURFACE_MAX_SCALE = 2.5;
@@ -202,6 +202,10 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
   };
   const macroLocations = mapData.macroLocations || [];
   const midLocations = mapData.midLocations || [];
+  const macroCandidates = useMemo(() => {
+      const withChildren = macroLocations.filter(macro => midLocations.some(mid => mid.parentId === macro.id));
+      return withChildren.length > 0 ? withChildren : macroLocations;
+  }, [macroLocations, midLocations]);
   const mapStructure = useMemo(() => {
       if (viewMode === 'mid' && activeMid) {
           return parseMapStructure(activeMid.mapStructure ?? null);
@@ -210,6 +214,19 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
   }, [viewingFloor, viewMode, activeMid]);
   const isLayoutView = viewMode === 'mid' && viewingFloor === 0;
 
+  const pickDefaultMidId = useCallback((macroId?: string | null, locationName?: string) => {
+      const scopedPool = midLocations.filter(mid => !macroId || mid.parentId === macroId);
+      const pool = scopedPool.length > 0 ? scopedPool : midLocations;
+      if (pool.length === 0) return null;
+
+      const renderablePool = pool.filter(mid => !!mid.mapStructure);
+      const byNameWithStructure = renderablePool.find(mid => matchLocationName(locationName || props.location, mid.name));
+      const anyRenderable = renderablePool[0] || null;
+      const byName = pool.find(mid => matchLocationName(locationName || props.location, mid.name)) || null;
+
+      return (byNameWithStructure || anyRenderable || byName || pool[0])?.id || null;
+  }, [midLocations, props.location]);
+
   const applyResolvedDailyView = (floorValue: number, locationName?: string) => {
       if (floorValue !== 0) {
           setViewMode('macro');
@@ -217,11 +234,35 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
           setSelectedMidId(null);
           return;
       }
+
       const resolved = resolveDailyMapViewState(mapData, locationName, floorValue, props.currentPos);
-      setViewMode(resolved.viewMode);
-      setActiveMid(resolved.activeMid);
-      setSelectedMacroId(resolved.selectedMacroId);
-      setSelectedMidId(resolved.selectedMidId);
+
+      let nextViewMode: 'macro' | 'mid' = resolved.viewMode;
+      let nextActiveMid = resolved.activeMid;
+      let nextSelectedMidId = resolved.selectedMidId;
+      let nextSelectedMacroId = resolved.selectedMacroId || resolved.activeMid?.parentId || null;
+
+      if (nextViewMode === 'mid') {
+          const preferredMidId = pickDefaultMidId(nextSelectedMacroId, locationName);
+          const preferredMid = preferredMidId
+              ? midLocations.find(item => item.id === preferredMidId) || null
+              : null;
+
+          if (preferredMid) {
+              nextActiveMid = preferredMid;
+              nextSelectedMidId = preferredMid.id;
+              nextSelectedMacroId = preferredMid.parentId || nextSelectedMacroId;
+          } else {
+              nextViewMode = 'macro';
+              nextActiveMid = null;
+              nextSelectedMidId = null;
+          }
+      }
+
+      setViewMode(nextViewMode);
+      setActiveMid(nextViewMode === 'mid' ? nextActiveMid : null);
+      setSelectedMacroId(nextSelectedMacroId);
+      setSelectedMidId(nextViewMode === 'mid' ? nextSelectedMidId : null);
   };
 
   const selectMacroById = (id: string) => {
@@ -242,6 +283,13 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
       setSelectedMacroId(mid?.parentId || selectedMacroId || null);
       setActiveMid(mid);
       setViewMode('mid');
+  };
+
+  const enterMidView = () => {
+      const preferredId = pickDefaultMidId(selectedMacroId, props.location);
+      if (preferredId) {
+          selectMidById(preferredId);
+      }
   };
 
   useEffect(() => {
@@ -350,14 +398,23 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
       return () => window.clearTimeout(timer);
   }, [activeTab, isLayoutView, mapStructure, fitStructureToScreen]);
 
+  const requestTargetName = useMemo(() => {
+      if (activeMid?.name) return activeMid.name;
+      if (selectedMacroId) {
+          return macroCandidates.find(macro => macro.id === selectedMacroId)?.name;
+      }
+      return undefined;
+  }, [activeMid?.name, selectedMacroId, macroCandidates]);
+
   useEffect(() => {
       if (activeTab !== 'MAP' || !isLayoutView || !!mapStructure || !props.onRequestMapUpdate || props.isMapUpdating) return;
+      if (!requestTargetName) return;
       const targetId = activeMid?.id || 'mid-none';
-      const requestKey = `${viewMode}|${targetId}|${props.location || ''}|${viewingFloor}`;
+      const requestKey = `${viewMode}|${targetId}|${requestTargetName}|${viewingFloor}`;
       if (autoMapRequestKeyRef.current === requestKey) return;
       autoMapRequestKeyRef.current = requestKey;
-      props.onRequestMapUpdate(activeMid?.name || props.location);
-  }, [activeTab, isLayoutView, mapStructure, props.onRequestMapUpdate, props.isMapUpdating, viewMode, activeMid?.id, activeMid?.name, props.location, viewingFloor]);
+      props.onRequestMapUpdate(requestTargetName);
+  }, [activeTab, isLayoutView, mapStructure, props.onRequestMapUpdate, props.isMapUpdating, viewMode, activeMid?.id, requestTargetName, viewingFloor]);
 
   useEffect(() => {
       if (mapStructure) {
@@ -366,10 +423,10 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
   }, [mapStructure, viewMode]);
 
   useEffect(() => {
-      if (!selectedMacroId && macroLocations.length > 0) {
-          setSelectedMacroId(macroLocations[0].id);
+      if (!selectedMacroId && macroCandidates.length > 0) {
+          setSelectedMacroId(macroCandidates[0].id);
       }
-  }, [selectedMacroId, macroLocations]);
+  }, [selectedMacroId, macroCandidates]);
 
   const uniqueById = <T extends { id: string }>(items: T[]) => {
       const map = new Map<string, T>();
@@ -379,7 +436,11 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
       return Array.from(map.values());
   };
 
-  const midCandidates = uniqueById(midLocations.filter(mid => !selectedMacroId || mid.parentId === selectedMacroId));
+  const midCandidates = useMemo(() => {
+      const scoped = uniqueById(midLocations.filter(mid => !selectedMacroId || mid.parentId === selectedMacroId));
+      const renderable = scoped.filter(mid => !!mid.mapStructure);
+      return renderable.length > 0 ? renderable : scoped;
+  }, [midLocations, selectedMacroId]);
   // Touch Handlers
   const handleTouchStart = (e: React.TouchEvent) => {
       if (e.touches.length === 2) {
@@ -576,11 +637,11 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
                                     </button>
                                     <button
                                         onClick={() => {
-                                            if (!activeMid && midCandidates.length > 0) {
-                                                selectMidById(midCandidates[0].id);
+                                            if (!activeMid) {
+                                                enterMidView();
                                                 return;
                                             }
-                                            if (activeMid) setViewMode('mid');
+                                            setViewMode('mid');
                                         }}
                                         disabled={!activeMid && midCandidates.length === 0}
                                         className={`px-2 py-1 text-[10px] rounded-full transition-colors ${viewMode === 'mid' ? 'bg-blue-600 text-white' : 'text-zinc-400 disabled:opacity-40'}`}
@@ -624,7 +685,7 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
                                 <div className="text-[10px] text-zinc-400 mb-1 uppercase tracking-wide">地图聚焦</div>
                                 {viewMode === 'macro' && (
                                     <div className="flex gap-1 overflow-x-auto custom-scrollbar pb-1">
-                                        {macroLocations.slice(0, 8).map(macro => (
+                                        {macroCandidates.slice(0, 8).map(macro => (
                                             <button
                                                 key={macro.id}
                                                 onClick={() => selectMacroById(macro.id)}

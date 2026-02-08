@@ -1,6 +1,7 @@
 
 import React, { useState, useRef, useCallback } from 'react';
 import { Icons } from '../../utils/iconMapper';
+import { Calendar, ScrollText } from 'lucide-react';
 
 interface MobileMenuOverlayProps {
     isOpen: boolean;
@@ -17,6 +18,7 @@ interface MobileMenuOverlayProps {
         onOpenWorld: () => void;
         onOpenFamilia: () => void;
         onOpenStory: () => void;
+        onOpenDashboard?: () => void;
         onOpenLootVault: () => void;
         onOpenSaveManager: () => void;
         onOpenMemory: () => void;
@@ -187,6 +189,8 @@ export const MobileMenuOverlay: React.FC<MobileMenuOverlayProps> = ({ isOpen, on
                     </Section>
 
                     <Section id="SOCIAL" label="社交与任务">
+                        <MenuRow label="委托任务" icon={Icons.Quest} onClick={actions.onOpenTasks} />
+                        <MenuRow label="剧情档案" icon={ScrollText} onClick={actions.onOpenStory} />
                         <MenuRow label="队伍" icon={Icons.Users} onClick={actions.onOpenParty} />
                         <MenuRow label="眷族" icon={Icons.Familia} onClick={actions.onOpenFamilia} />
                         <MenuRow label="智能终端" icon={Icons.SysPhone} onClick={() => actions.onOpenPhone('COMM')} disabled={!hasPhone} />
@@ -200,6 +204,7 @@ export const MobileMenuOverlay: React.FC<MobileMenuOverlayProps> = ({ isOpen, on
                     </Section>
 
                     <Section id="SYSTEM" label="系统">
+                        <MenuRow label="日常仪表盘" icon={Calendar} onClick={actions.onOpenDashboard || (() => {})} />
                         <MenuRow label="存档 & 读取" icon={Icons.SysSave} onClick={actions.onOpenSaveManager} />
                         <MenuRow label="系统设置" icon={Icons.Settings} onClick={actions.onOpenSettings} />
                     </Section>
@@ -209,4 +214,3 @@ export const MobileMenuOverlay: React.FC<MobileMenuOverlayProps> = ({ isOpen, on
         </div>
     );
 };
-
