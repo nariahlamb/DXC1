@@ -7,19 +7,31 @@ import { ensurePhoneStateBase } from './gameLogic/phoneUtils';
 import { applyDynamicLandmarks } from '../utils/mapDynamic';
 import { ensureDerivedStats, migrateNpcActionsToTracking } from './gameLogic/state';
 import { applyFamousIpFirstTurnEnrichment, fetchFamousIpProfileWithAI } from '../utils/ipCharacterEnrichment';
-import { generateDungeonMasterResponse, generatePhoneResponse, generateWorldInfoResponse, DEFAULT_PROMPT_MODULES, DEFAULT_MEMORY_CONFIG, dispatchAIRequest, extractThinkingBlocks, parseAIResponseText, mergeThinkingSegments, resolveServiceConfig, generateServiceCommands, buildNpcSimulationSnapshots, buildIntersectionHintBlock } from '../utils/ai';
+import { generateDungeonMasterResponse, generatePhoneResponse, generateWorldInfoResponse, DEFAULT_PROMPT_MODULES, DEFAULT_MEMORY_CONFIG, dispatchAIRequest, extractThinkingBlocks, parseAIResponseText, mergeThinkingSegments, resolveServiceConfig, generateServiceCommands, buildNpcSimulationSnapshots, buildIntersectionHintBlock, generateMemorySummary } from '../utils/ai';
 import { Difficulty } from '../types/enums';
 import { normalizePhoneState } from '../utils/normalizers';
 import { createMicroserviceQueue } from '../utils/microserviceQueue';
+import { filterStoryCommands, getAiRoutingProfile, shouldUseNarrativeOnlyPipeline } from '../utils/aiRouting';
+import { shouldUseNpcMemoryFallback } from '../utils/npcMemoryFallback';
 import { useCommandQueue, CommandItem, CommandKind } from './gameLogic/commandQueue';
 import { useSettingsManager } from './gameLogic/settings';
 import { useMemorySummaryManager } from './gameLogic/memorySummary';
+import { getManagedJson, getSaveStorageKey, loadMemoryState, saveMemoryState, saveSlotToStorage } from '../utils/storage/storageAdapter';
+import { parseMapStructure } from '../utils/mapStructure';
 import {
     handleSetEncounterRows,
     handleUpsertBattleMapRows,
     handleSetMapVisuals,
     handleSetInitiative,
     handleConsumeDiceRows,
+    handleRefillDicePool,
+    handleRollDiceCheck,
+    handleSetActionEconomy,
+    handleSpendActionResource,
+    handleResolveAttackCheck,
+    handleResolveSavingThrow,
+    handleResolveDamageRoll,
+    handleAppendCombatResolution,
     handleAppendLogSummary,
     handleAppendLogOutline,
     handleSetActionOptions,
@@ -57,7 +69,14 @@ const DEFAULT_CONTEXT_MODULES: ContextModuleConfig[] = [
     { id: 'm_task', type: 'TASK_CONTEXT', name: '任务列表', enabled: true, order: 9, params: {} },
     { id: 'm_story', type: 'STORY_CONTEXT', name: '剧情进度', enabled: true, order: 10, params: {} },
     { id: 'm_contract', type: 'CONTRACT_CONTEXT', name: '契约书', enabled: true, order: 11, params: {} },
-    { id: 'm_mem', type: 'MEMORY_CONTEXT', name: '记忆流', enabled: true, order: 12, params: {} },
+    {
+        id: 'm_mem',
+        type: 'MEMORY_CONTEXT',
+        name: '记忆流',
+        enabled: true,
+        order: 12,
+        params: { aiOnlyContext: true, includePrecedingUser: true, contextLayerLimit: 12 }
+    },
     { id: 'm_hist', type: 'COMMAND_HISTORY', name: '指令历史', enabled: true, order: 13, params: {} },
     { id: 'm_input', type: 'USER_INPUT', name: '玩家输入', enabled: true, order: 14, params: {} },
 ];
@@ -107,9 +126,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
 };
 
 const MICROSERVICE_PRIORITIES: Record<string, number> = {
+    state: 0,
     npcSync: 1,
-    npcBrain: 2,
-    social: 3,
+    social: 2,
+    npcBrain: 3,
     world: 4,
     phone: 5,
     memory: 6
@@ -138,11 +158,26 @@ const generateNextId = (prefix: string, list: any[]): string => {
 
 const generateLegacyId = () => Date.now().toString(36) + Math.random().toString(36).substr(2, 9);
 
+const normalizeLocationName = (value: unknown): string => {
+    if (typeof value !== 'string') return '';
+    return value
+        .trim()
+        .toLowerCase()
+        .replace(/[\s·•_\-()（）[\]【】,，.。:：]/g, '');
+};
+
+const isSameLocation = (a?: unknown, b?: unknown): boolean => {
+    const na = normalizeLocationName(a);
+    const nb = normalizeLocationName(b);
+    if (!na || !nb) return false;
+    return na.includes(nb) || nb.includes(na);
+};
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+
 const createStorageSnapshot = (state: GameState): GameState => {
-    // Deep clone to ensure all nested objects like Map, Memory, Loot are preserved
     const copy = structuredClone(state);
 
-    // Clean logs to save space
     if (copy.日志) {
         copy.日志 = copy.日志.map((l: any) => {
             const { snapshot, rawResponse, ...cleanLog } = l;
@@ -150,12 +185,19 @@ const createStorageSnapshot = (state: GameState): GameState => {
         });
     }
 
-    // Ensure all critical subsections exist
-    if (!copy.地图) copy.地图 = state.地图; // Fallback if deep clone missed something weird (unlikely with JSON.parse)
+    if (!copy.地图) copy.地图 = state.地图;
     if (!copy.战利品) copy.战利品 = [];
     if (!copy.记忆) copy.记忆 = { lastLogIndex: 0, instant: [], shortTerm: [], mediumTerm: [], longTerm: [] };
 
     return copy;
+};
+
+const isMemorySystemEmpty = (memory?: MemorySystem | null): boolean => {
+    if (!memory) return true;
+    const shortCount = Array.isArray(memory.shortTerm) ? memory.shortTerm.length : 0;
+    const mediumCount = Array.isArray(memory.mediumTerm) ? memory.mediumTerm.length : 0;
+    const longCount = Array.isArray(memory.longTerm) ? memory.longTerm.length : 0;
+    return shortCount === 0 && mediumCount === 0 && longCount === 0;
 };
 
 type DurabilityAction = 'attack' | 'skill' | 'magic' | 'guard';
@@ -258,33 +300,101 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     const [draftInput, setDraftInput] = useState<string>('');
     const [snapshotState, setSnapshotState] = useState<GameState | null>(null);
     const [phoneNotifications, setPhoneNotifications] = useState<{ id: string; title: string; message: string }[]>([]);
+    const [isMapUpdating, setIsMapUpdating] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const microserviceQueueRef = useRef(createMicroserviceQueue());
     const silentUpdateInFlight = useRef(false);
     const lastWorldUpdateRef = useRef<number | null>(null);
     const lastWorldIntervalRef = useRef<number | null>(null);
+    const lastNpcBrainEnqueueTurnRef = useRef<number>(0);
     const abortControllerRef = useRef<AbortController | null>(null);
     const phoneSummaryInFlight = useRef<Set<string>>(new Set());
+    const npcMemorySummaryInFlight = useRef<Set<string>>(new Set());
+    const npcTrackingSummaryInFlight = useRef(false);
+    const forumAutoInFlightRef = useRef(false);
+    const lastForumAutoTurnRef = useRef<number | null>(null);
+    const forumPendingUserReplyQueueRef = useRef<Array<{
+        replyId: string;
+        postId: string;
+        postTitle: string;
+        boardName: string;
+        replyContent: string;
+        replyTime: string;
+    }>>([]);
     const handleAIInteractionRef = useRef<((...args: any[]) => void) | null>(null);
 
     useEffect(() => {
-        if (gameState.回合数 >= 1) {
-            const slotNum = Math.max(1, ((gameState.回合数 - 1) % 3) + 1);
-            const saveKey = `danmachi_save_auto_${slotNum}`;
-            const optimizedState = createStorageSnapshot(gameState);
-            const saveData: SaveSlot = {
-                id: `auto_${slotNum}`,
-                type: 'AUTO',
-                timestamp: Date.now(),
-                summary: `AUTO: Lv.${optimizedState.角色.等级} ${optimizedState.当前地点}`,
-                data: optimizedState,
-                version: '3.0'
-            };
-            try {
-                localStorage.setItem(saveKey, JSON.stringify(saveData));
-            } catch (e) { console.error("Auto-save quota exceeded", e); }
+        setGameState(prev => {
+            if (!prev.手机) return prev;
+            const before = JSON.stringify({
+                dialog: prev.手机.对话,
+                pending: prev.手机.待发送
+            });
+            const next = structuredClone(prev);
+            ensurePhoneStateBase(next);
+            const after = JSON.stringify({
+                dialog: next.手机?.对话,
+                pending: next.手机?.待发送
+            });
+            return before === after ? prev : next;
+        });
+    }, []);
+
+    useEffect(() => {
+        if (gameState.回合数 < 1) {
+            return;
         }
+
+        const slotNum = Math.max(1, ((gameState.回合数 - 1) % 3) + 1);
+        const saveKey = `danmachi_save_auto_${slotNum}`;
+        const optimizedState = createStorageSnapshot(gameState);
+        const saveData: SaveSlot = {
+            id: `auto_${slotNum}`,
+            type: 'AUTO',
+            timestamp: Date.now(),
+            summary: `AUTO: Lv.${optimizedState.角色.等级} ${optimizedState.当前地点}`,
+            data: optimizedState,
+            version: '3.0'
+        };
+
+        saveSlotToStorage(saveKey, saveData)
+            .then(() => saveMemoryState(optimizedState.记忆, {
+                saveKey,
+                round: optimizedState.回合数,
+                location: optimizedState.当前地点
+            }))
+            .catch((error) => {
+                console.error('Auto-save failed', error);
+            });
     }, [gameState.回合数, gameState.当前地点, gameState.角色.头像, gameState.角色.等级, gameState.社交]);
+
+    useEffect(() => {
+        saveMemoryState(gameState.记忆, {
+            round: gameState.回合数,
+            location: gameState.当前地点
+        }).catch((error) => {
+            console.warn('persist memory snapshot failed', error);
+        });
+    }, [gameState.记忆, gameState.回合数, gameState.当前地点]);
+
+    useEffect(() => {
+        const social = Array.isArray(gameState.社交) ? gameState.社交 : [];
+        social.forEach((npc, index) => {
+            if ((npc?.记忆?.length || 0) > 20) {
+                void compressNpcMemoryIfNeeded(gameState, index);
+            }
+        });
+        if ((gameState.世界?.NPC后台跟踪?.length || 0) > 20) {
+            void compressNpcTrackingIfNeeded(gameState);
+        }
+    }, [
+        gameState.社交,
+        gameState.世界?.NPC后台跟踪,
+        gameState.回合数,
+        settings.aiConfig?.mode,
+        settings.aiConfig?.services?.memory?.apiKey,
+        settings.aiConfig?.unified?.apiKey
+    ]);
 
     useEffect(() => {
         if (!gameState.地图) return;
@@ -337,46 +447,79 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             data: optimizedState,
             version: '3.0'
         };
-        try {
-            localStorage.setItem(saveKey, JSON.stringify(saveData));
-            console.log(`Saved to ${saveKey}`);
-        } catch (e) { alert("保存失败：本地存储空间不足"); }
+        saveSlotToStorage(saveKey, saveData)
+            .then(() => saveMemoryState(optimizedState.记忆, {
+                saveKey,
+                round: optimizedState.回合数,
+                location: optimizedState.当前地点
+            }))
+            .then(() => {
+                console.log(`Saved to ${saveKey}`);
+            })
+            .catch(() => {
+                alert('保存失败：本地存储空间不足');
+            });
     };
 
     const loadGame = (slotId: number | string) => {
-        let targetKey = `danmachi_save_manual_${slotId}`;
-        if (String(slotId).startsWith('auto')) targetKey = `danmachi_save_${slotId}`;
-        const raw = localStorage.getItem(targetKey);
-        if (raw) {
-            try {
-                const parsed = JSON.parse(raw);
-                let state = parsed.data || parsed;
+        const targetKey = getSaveStorageKey(slotId);
+        getManagedJson<any>(targetKey).then((parsed) => {
+            if (!parsed) {
+                return;
+            }
 
-                // Inject Global Settings
-                const globalSys = localStorage.getItem('danmachi_system_settings_global');
-                if (globalSys) {
-                    try {
-                        const globalSettings = JSON.parse(globalSys);
+            let state = parsed.data || parsed;
+            Promise.all([
+                getManagedJson<any>('danmachi_system_settings_global'),
+                loadMemoryState(targetKey)
+            ])
+                .then(([globalSettings, memoryBackup]) => {
+                    if (globalSettings) {
                         state = {
                             ...state,
                             系统设置: { ...(state.系统设置 || {}), ...globalSettings }
                         };
-                    } catch(e) {}
-                }
-
-                setGameState(ensureDerivedStats(state));
-            } catch(e) { console.error("Load failed", e); }
-        }
+                    }
+                    if (isMemorySystemEmpty(state.记忆) && memoryBackup) {
+                        state = {
+                            ...state,
+                            记忆: memoryBackup
+                        };
+                    }
+                    setGameState(ensureDerivedStats(state));
+                })
+                .catch(() => {
+                    setGameState(ensureDerivedStats(state));
+                });
+        }).catch((error) => {
+            console.error('Load failed', error);
+        });
     };
 
     const updateStateByPath = (state: any, path: string, value: any, action: string): { success: boolean, error?: string } => {
-        let cleanPath = path.startsWith('gameState.') ? path.replace('gameState.', '') : path;
+        const normalizedAction = String(action || '').trim().toLowerCase();
+        const rawPath = String(path || '').trim();
+        if (!rawPath) return { success: false, error: 'Empty path' };
+        let cleanPath = rawPath.startsWith('gameState.') ? rawPath.replace('gameState.', '') : rawPath;
         cleanPath = cleanPath.replace(/^character\./, '角色.');
         cleanPath = cleanPath.replace(/^inventory\./, '背包.');
         cleanPath = cleanPath.replace(/^confidants\./, '社交.');
+        cleanPath = cleanPath.replace(/^social(?=\.|\[|$)/i, '社交');
         cleanPath = cleanPath.replace(/^time/, '游戏时间');
         cleanPath = cleanPath.replace(/^location/, '当前地点');
-        // A-009 FIX: Normalize mid-path EN aliases (e.g., "角色.strength" -> "角色.力量")
+        const isSocialPath = /^社交(?=\.|\[|$)/.test(cleanPath);
+        if (isSocialPath) {
+            cleanPath = cleanPath.replace(/\.affinity$/i, '.好感度');
+            cleanPath = cleanPath.replace(/\.favorability$/i, '.好感度');
+            cleanPath = cleanPath.replace(/\.relationshipStatus$/i, '.关系状态');
+            cleanPath = cleanPath.replace(/\.isPresent$/i, '.是否在场');
+            cleanPath = cleanPath.replace(/\.hasContactInfo$/i, '.已交换联系方式');
+            cleanPath = cleanPath.replace(/\.specialAttention$/i, '.特别关注');
+            cleanPath = cleanPath.replace(/\.locationDetail$/i, '.位置详情');
+            cleanPath = cleanPath.replace(/\.recentMemory$/i, '.记忆');
+            cleanPath = cleanPath.replace(/\.memory$/i, '.记忆');
+            cleanPath = cleanPath.replace(/\.memories$/i, '.记忆');
+        }
         cleanPath = cleanPath.replace(/\.strength$/, '.力量');
         cleanPath = cleanPath.replace(/\.vitality$/, '.耐久');
         cleanPath = cleanPath.replace(/\.dexterity$/, '.灵巧');
@@ -400,16 +543,35 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         }
         const lastKey = parts[parts.length - 1];
         try {
-            if (action === 'set') current[lastKey] = value;
-            else if (action === 'add') {
+            if (normalizedAction === 'set') {
+                if (lastKey === '记忆' && !Array.isArray(value)) {
+                    const memoryList = Array.isArray(current[lastKey]) ? current[lastKey] : [];
+                    const normalizedEntry = typeof value === 'string'
+                        ? { 内容: value, 时间戳: state?.游戏时间 || '未知' }
+                        : (value && typeof value === 'object'
+                            ? {
+                                内容: String((value as any).内容 ?? (value as any).content ?? ''),
+                                时间戳: String((value as any).时间戳 ?? (value as any).timestamp ?? state?.游戏时间 ?? '未知')
+                            }
+                            : null);
+                    if (normalizedEntry && normalizedEntry.内容) {
+                        current[lastKey] = [...memoryList, normalizedEntry];
+                    } else {
+                        current[lastKey] = memoryList;
+                    }
+                } else {
+                    current[lastKey] = value;
+                }
+            }
+            else if (normalizedAction === 'add') {
                 const oldVal = current[lastKey] || 0;
                 if (typeof oldVal === 'number') current[lastKey] = oldVal + (typeof value === 'number' ? value : parseFloat(value) || 0);
-            } else if (action === 'push') {
+            } else if (normalizedAction === 'push') {
                 if (!Array.isArray(current[lastKey])) {
                     if (current[lastKey] === undefined) current[lastKey] = [];
                     else return { success: false, error: `Target '${lastKey}' is not array` };
                 }
-                if (lastKey === '背包' || path.includes('inventory') || lastKey === '公共战利品' || lastKey === '战利品') {
+                if (lastKey === '背包' || rawPath.includes('inventory') || lastKey === '公共战利品' || lastKey === '战利品') {
                     const newItem = value as InventoryItem;
                     const compItem: InventoryItem = { ...newItem, id: newItem.id, 名称: newItem.名称, 描述: newItem.描述, 数量: newItem.数量 || 1, 类型: newItem.类型 || 'loot' };
 
@@ -431,8 +593,12 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                         if (!compItem.id) compItem.id = generateNextId("Item", current[lastKey]);
                         current[lastKey].push(compItem);
                     }
-                } else current[lastKey].push(value);
-            } else if (action === 'delete') {
+                } else if (lastKey === '记忆' && Array.isArray(value)) {
+                    current[lastKey].push(...value);
+                } else {
+                    current[lastKey].push(value);
+                }
+            } else if (normalizedAction === 'delete') {
                if (Array.isArray(current) && !isNaN(parseInt(lastKey))) current.splice(parseInt(lastKey), 1);
                else delete current[lastKey];
             }
@@ -440,20 +606,537 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         } catch (e: any) { return { success: false, error: e.message }; }
     };
 
+    const extractExplorationMapPayload = (
+        payload: any,
+        fallbackLocationName: string
+    ): { locationName: string; mapStructure: any } | null => {
+        if (!payload || typeof payload !== 'object') return null;
+        const nestedValue = payload.value && typeof payload.value === 'object' ? payload.value : null;
+        const source = nestedValue || payload;
+        const locationName = [
+            source.LocationName,
+            source.locationName,
+            source.location,
+            source.name,
+            source.mapName,
+            fallbackLocationName
+        ].find((item) => typeof item === 'string' && item.trim()) || '';
+
+        let mapStructure = source.MapStructureJSON
+            ?? source.mapStructure
+            ?? source.map_structure
+            ?? source.MapStructure
+            ?? source.structure
+            ?? source.structure_json
+            ?? source.mapStructureJSON;
+
+        if (!mapStructure && (source.rooms || source.mapSize || source.doors || source.features)) {
+            mapStructure = source;
+        }
+
+        if (!mapStructure) return null;
+        return {
+            locationName: String(locationName || '').trim(),
+            mapStructure
+        };
+    };
+
+    const resolvePreferredMapLocationName = (state: GameState): string => {
+        const current = typeof state.当前地点 === 'string' ? state.当前地点.trim() : '';
+        if (current) return current;
+        const small = (state.地图?.smallLocations || []).find(loc => !!loc?.name)?.name;
+        if (small) return small;
+        const mid = (state.地图?.midLocations || []).find(loc => !!loc?.name)?.name;
+        if (mid) return mid;
+        return '当前区域';
+    };
+
+    const hasRenderableStructureForLocation = (state: GameState, locationName: unknown): boolean => {
+        const smallLocs = Array.isArray(state.地图?.smallLocations) ? state.地图!.smallLocations : [];
+        const midLocs = Array.isArray(state.地图?.midLocations) ? state.地图!.midLocations : [];
+        const targets = [...smallLocs, ...midLocs].filter(loc => isSameLocation(locationName, loc?.name));
+        if (targets.length === 0) return false;
+        return targets.some(loc => !!parseMapStructure((loc as any)?.mapStructure ?? null));
+    };
+
+    const buildFallbackMapStructure = (locationName: string, width: number, height: number) => {
+        const mapWidth = clamp(Math.round(width || 800), 600, 1800);
+        const mapHeight = clamp(Math.round(height || 600), 420, 1400);
+        const unit = Math.max(26, Math.round(mapWidth / 24));
+        const room = (
+            id: string,
+            name: string,
+            type: string,
+            x: number,
+            y: number,
+            w: number,
+            h: number,
+            color: string,
+            points?: { x: number; y: number }[]
+        ) => ({
+            id,
+            name,
+            type,
+            shape: 'rectangular',
+            x,
+            y,
+            width: w,
+            height: h,
+            color,
+            points
+        });
+
+        const rooms = [
+            room('room_entrance', '入口回廊', 'entrance', unit * 1, unit * 8, unit * 4, unit * 3, '#1f2d46'),
+            room('room_guard', '警戒前厅', 'hall', unit * 5, unit * 7, unit * 5, unit * 4, '#243c5a'),
+            room(
+                'room_west',
+                '侧廊',
+                'corridor',
+                unit * 10,
+                unit * 7,
+                unit * 2,
+                unit * 9,
+                '#0f2e5c',
+                [
+                    { x: unit * 10, y: unit * 7 + 3 },
+                    { x: unit * 12 - 2, y: unit * 7 },
+                    { x: unit * 12, y: unit * 16 - 3 },
+                    { x: unit * 10 + 2, y: unit * 16 }
+                ]
+            ),
+            room(
+                'room_center',
+                '主厅',
+                'hall',
+                unit * 12,
+                unit * 6,
+                unit * 7,
+                unit * 6,
+                '#274a68',
+                [
+                    { x: unit * 12 + 2, y: unit * 6 + 2 },
+                    { x: unit * 19 - 1, y: unit * 6 },
+                    { x: unit * 19, y: unit * 12 - 2 },
+                    { x: unit * 12, y: unit * 12 }
+                ]
+            ),
+            room('room_archive', '资料室', 'room', unit * 19, unit * 6, unit * 4, unit * 4, '#3d3b5f'),
+            room('room_storage', '储藏区', 'room', unit * 19, unit * 10, unit * 4, unit * 4, '#4f4340'),
+            room(
+                'room_corridor',
+                '下行走廊',
+                'corridor',
+                unit * 8,
+                unit * 13,
+                unit * 8,
+                unit * 2,
+                '#143449',
+                [
+                    { x: unit * 8 + 1, y: unit * 13 },
+                    { x: unit * 16 - 1, y: unit * 13 + 1 },
+                    { x: unit * 16, y: unit * 15 - 1 },
+                    { x: unit * 8, y: unit * 15 }
+                ]
+            ),
+            room('room_vault', '物资库', 'room', unit * 5, unit * 15, unit * 6, unit * 4, '#52463e'),
+            room(
+                'room_core',
+                '核心区',
+                'boss',
+                unit * 13,
+                unit * 15,
+                unit * 8,
+                unit * 4,
+                '#5d4b3a',
+                [
+                    { x: unit * 13 + 2, y: unit * 15 + 1 },
+                    { x: unit * 21 - 2, y: unit * 15 },
+                    { x: unit * 21, y: unit * 19 - 2 },
+                    { x: unit * 13, y: unit * 19 }
+                ]
+            )
+        ];
+
+        const door = (x: number, y: number, connects: string[], orientation: 'horizontal' | 'vertical' = 'vertical', type = 'door') => ({
+            x,
+            y,
+            type,
+            orientation,
+            connects
+        });
+
+        const doors = [
+            door(unit * 5, unit * 9, ['room_entrance', 'room_guard']),
+            door(unit * 10, unit * 9, ['room_guard', 'room_west']),
+            door(unit * 12, unit * 9, ['room_west', 'room_center']),
+            door(unit * 19, unit * 8, ['room_center', 'room_archive']),
+            door(unit * 19, unit * 12, ['room_center', 'room_storage']),
+            door(unit * 14, unit * 13, ['room_center', 'room_corridor'], 'horizontal'),
+            door(unit * 9, unit * 15, ['room_corridor', 'room_vault'], 'horizontal'),
+            door(unit * 16, unit * 15, ['room_corridor', 'room_core'], 'horizontal')
+        ];
+
+        const features = [
+            { x: unit * 14, y: unit * 8, type: 'cover', description: '翻倒石柱，提供半掩体' },
+            { x: unit * 20, y: unit * 8, type: 'statue', description: '破损雕像' },
+            { x: unit * 20, y: unit * 12, type: 'chest', description: '封存补给箱' },
+            { x: unit * 16, y: unit * 17, type: 'altar', description: '核心祭坛' }
+        ];
+
+        return {
+            mapName: locationName || '当前区域',
+            mapSize: { width: mapWidth, height: mapHeight },
+            rooms,
+            doors,
+            features
+        };
+    };
+
+    const buildFallbackExplorationMapCommand = (state: GameState, locationNameHint?: string): TavernCommand => {
+        const locationName = locationNameHint || resolvePreferredMapLocationName(state);
+        const smallLocs = Array.isArray(state.地图?.smallLocations) ? state.地图!.smallLocations : [];
+        const midLocs = Array.isArray(state.地图?.midLocations) ? state.地图!.midLocations : [];
+        const target =
+            smallLocs.find(loc => isSameLocation(locationName, loc?.name))
+            || midLocs.find(loc => isSameLocation(locationName, loc?.name))
+            || smallLocs[0]
+            || midLocs[0]
+            || null;
+        const width = target?.area?.width ?? 800;
+        const height = target?.area?.height ?? 600;
+        return {
+            command: 'upsert_exploration_map',
+            value: {
+                LocationName: target?.name || locationName || '当前区域',
+                MapStructureJSON: buildFallbackMapStructure(target?.name || locationName || '当前区域', width, height)
+            }
+        } as TavernCommand;
+    };
+
+    const normalizeExplorationMapCommand = (cmd: TavernCommand, fallbackLocationName: string): TavernCommand => {
+        const action = (cmd as any)?.action ?? (cmd as any)?.type ?? (cmd as any)?.command ?? (cmd as any)?.mode;
+        if (action !== 'upsert_exploration_map') return cmd;
+        const extracted = extractExplorationMapPayload((cmd as any)?.value ?? (cmd as any)?.payload ?? cmd, fallbackLocationName);
+        if (!extracted) return cmd;
+        return {
+            ...(cmd as any),
+            command: 'upsert_exploration_map',
+            value: {
+                LocationName: extracted.locationName || fallbackLocationName,
+                MapStructureJSON: extracted.mapStructure
+            }
+        } as TavernCommand;
+    };
+
+    const handleUpsertExplorationMapStructure = (state: GameState, payload: any): { success: boolean; error?: string } => {
+        if (!state.地图) {
+            appendDebugLog({
+                hid: 'H3',
+                loc: 'hooks/useGameLogic.ts:handleUpsertExplorationMapStructure',
+                msg: 'upsert_exploration_map: missing map in state',
+                data: { hasPayload: !!payload }
+            });
+            return { success: false, error: 'GameState.地图 not initialized' };
+        }
+        const extracted = extractExplorationMapPayload(payload, typeof state.当前地点 === 'string' ? state.当前地点 : '');
+        if (!extracted) {
+            appendDebugLog({
+                hid: 'H3',
+                loc: 'hooks/useGameLogic.ts:handleUpsertExplorationMapStructure',
+                msg: 'upsert_exploration_map: missing MapStructureJSON',
+                data: { hasPayload: !!payload, locationName: payload?.LocationName }
+            });
+            return { success: false, error: 'Missing MapStructureJSON in payload' };
+        }
+
+        const payloadLocationName = extracted.locationName;
+        const stateLocationName = typeof state.当前地点 === 'string' ? state.当前地点 : '';
+        const candidateNames = Array.from(new Set([payloadLocationName, stateLocationName].filter(Boolean)));
+        const locationName = candidateNames[0] || '';
+        const debugBase = {
+            locationName,
+            payloadLocationName,
+            stateLocationName,
+            candidateNames,
+            hasMapStructure: !!extracted?.mapStructure,
+            mapStructureType: typeof extracted?.mapStructure
+        };
+        if (!locationName) {
+            appendDebugLog({
+                hid: 'H3',
+                loc: 'hooks/useGameLogic.ts:handleUpsertExplorationMapStructure',
+                msg: 'upsert_exploration_map: missing location name',
+                data: { ...debugBase }
+            });
+            return { success: false, error: 'No location name provided or in state' };
+        }
+
+        let mapStructure = extracted.mapStructure;
+        if (typeof mapStructure === 'string') {
+            try {
+                mapStructure = JSON.parse(mapStructure);
+            } catch (e) {
+                appendDebugLog({
+                    hid: 'H3',
+                    loc: 'hooks/useGameLogic.ts:handleUpsertExplorationMapStructure',
+                    msg: 'upsert_exploration_map: invalid MapStructureJSON',
+                    data: { ...debugBase }
+                });
+                return { success: false, error: 'MapStructureJSON is invalid JSON string' };
+            }
+        }
+
+        const coerceNumber = (value: any, fallback: number) => {
+            if (typeof value === 'number' && Number.isFinite(value)) return value;
+            if (typeof value === 'string') {
+                const parsed = parseFloat(value);
+                if (Number.isFinite(parsed)) return parsed;
+            }
+            return fallback;
+        };
+
+        const pickFirst = (...values: any[]) => values.find(v => v !== undefined && v !== null);
+
+        const toArray = (value: any): any[] => {
+            if (Array.isArray(value)) return value;
+            if (value && typeof value === 'object' && Array.isArray(value.list)) return value.list;
+            return [];
+        };
+
+        const normalizeMapStructure = (raw: any, fallbackName: string) => {
+            if (!raw || typeof raw !== 'object') return raw;
+            const nameCandidate = pickFirst(raw.mapName, raw.name, raw.地图名, raw.LocationName);
+            const mapName = typeof nameCandidate === 'string' && nameCandidate.trim()
+                ? nameCandidate.trim()
+                : fallbackName || 'Tactical Map';
+            const rawSize = pickFirst(raw.mapSize, raw.size, raw.地图尺寸, {});
+            const width = coerceNumber(pickFirst(rawSize.width, rawSize.w, rawSize.宽度), 800);
+            const height = coerceNumber(pickFirst(rawSize.height, rawSize.h, rawSize.高度), 600);
+            const rooms = toArray(pickFirst(raw.rooms, raw.Rooms, raw.房间))
+                .filter((room: any) => room && typeof room === 'object')
+                .map((room: any, idx: number) => {
+                    const roomWidth = coerceNumber(pickFirst(room.width, room.w, room.宽度), 0);
+                    const roomHeight = coerceNumber(pickFirst(room.height, room.h, room.高度), 0);
+                    if (roomWidth <= 0 || roomHeight <= 0) return null;
+                    return {
+                        ...room,
+                        id: String(pickFirst(room.id, room.roomId, `room_${idx + 1}`)),
+                        name: String(pickFirst(room.name, room.label, room.名称, room.id, `Room ${idx + 1}`)),
+                        x: coerceNumber(pickFirst(room.x, room.left, room.posX, room.左), 0),
+                        y: coerceNumber(pickFirst(room.y, room.top, room.posY, room.上), 0),
+                        width: roomWidth,
+                        height: roomHeight
+                    };
+                })
+                .filter(Boolean);
+            const doors = toArray(pickFirst(raw.doors, raw.Doors, raw.门))
+                .filter((door: any) => door && typeof door === 'object')
+                .map((door: any) => ({
+                    ...door,
+                    x: coerceNumber(pickFirst(door.x, door.posX, door.左), 0),
+                    y: coerceNumber(pickFirst(door.y, door.posY, door.上), 0),
+                    connects: Array.isArray(door.connects) ? door.connects.map(String) : []
+                }));
+            const features = toArray(pickFirst(raw.features, raw.Features, raw.地物, raw.objects))
+                .filter((feature: any) => feature && typeof feature === 'object')
+                .map((feature: any) => ({
+                    ...feature,
+                    x: coerceNumber(pickFirst(feature.x, feature.posX, feature.左), 0),
+                    y: coerceNumber(pickFirst(feature.y, feature.posY, feature.上), 0),
+                    type: String(pickFirst(feature.type, feature.kind, feature.类型, 'feature'))
+                }));
+            return {
+                ...raw,
+                mapName,
+                mapSize: { width, height },
+                rooms,
+                doors,
+                features
+            };
+        };
+
+        mapStructure = normalizeMapStructure(mapStructure, stateLocationName || payloadLocationName || locationName);
+        appendDebugLog({
+            hid: 'H3',
+            loc: 'hooks/useGameLogic.ts:handleUpsertExplorationMapStructure',
+            msg: 'upsert_exploration_map: normalized structure',
+            data: {
+                ...debugBase,
+                mapName: mapStructure?.mapName,
+                mapSize: mapStructure?.mapSize,
+                roomCount: Array.isArray(mapStructure?.rooms) ? mapStructure.rooms.length : 0
+            }
+        });
+
+        const smallLocs = Array.isArray(state.地图.smallLocations) ? state.地图.smallLocations : [];
+        const midLocs = Array.isArray(state.地图.midLocations) ? state.地图.midLocations : [];
+        const matchByName = (name: string, list: { name?: string }[]) =>
+            list.findIndex(l => !!l?.name && (l.name === name || name.includes(l.name) || l.name.includes(name)));
+
+        let targetSmallIndex = -1;
+        let matchedName = '';
+        for (const candidate of candidateNames) {
+            const idx = matchByName(candidate, smallLocs);
+            if (idx !== -1) {
+                targetSmallIndex = idx;
+                matchedName = candidate;
+                break;
+            }
+        }
+        
+        if (targetSmallIndex !== -1) {
+            state.地图.smallLocations[targetSmallIndex].mapStructure = mapStructure;
+            appendDebugLog({
+                hid: 'H3',
+                loc: 'hooks/useGameLogic.ts:handleUpsertExplorationMapStructure',
+                msg: 'upsert_exploration_map: applied to small location',
+                data: { ...debugBase, target: 'small', index: targetSmallIndex, matchedName }
+            });
+            const parentMidId = state.地图.smallLocations[targetSmallIndex].parentId;
+            if (parentMidId) {
+                const parentMidIndex = midLocs.findIndex(m => m.id === parentMidId);
+                if (parentMidIndex !== -1 && !midLocs[parentMidIndex].mapStructure) {
+                    midLocs[parentMidIndex].mapStructure = mapStructure;
+                    appendDebugLog({
+                        hid: 'H3',
+                        loc: 'hooks/useGameLogic.ts:handleUpsertExplorationMapStructure',
+                        msg: 'upsert_exploration_map: propagated to parent mid location',
+                        data: { ...debugBase, target: 'mid-propagate', index: parentMidIndex, parentMidId }
+                    });
+                }
+            }
+            return { success: true };
+        }
+
+        // 2. Search Mid Locations (if the user is viewing a broader area)
+        let targetMidIndex = -1;
+        matchedName = '';
+        for (const candidate of candidateNames) {
+            const idx = matchByName(candidate, midLocs);
+            if (idx !== -1) {
+                targetMidIndex = idx;
+                matchedName = candidate;
+                break;
+            }
+        }
+
+        if (targetMidIndex !== -1) {
+             state.地图.midLocations[targetMidIndex].mapStructure = mapStructure;
+             appendDebugLog({
+                 hid: 'H3',
+                 loc: 'hooks/useGameLogic.ts:handleUpsertExplorationMapStructure',
+                 msg: 'upsert_exploration_map: applied to mid location',
+                 data: { ...debugBase, target: 'mid', index: targetMidIndex, matchedName }
+             });
+             const targetMidId = state.地图.midLocations[targetMidIndex].id;
+             const childSmallIndices = smallLocs
+                 .map((item, idx) => ({ item, idx }))
+                 .filter(row => row.item?.parentId === targetMidId);
+             if (childSmallIndices.length > 0) {
+                 const bestChild = childSmallIndices.find(row => candidateNames.some(name => isSameLocation(name, row.item?.name)))
+                     || childSmallIndices.find(row => !parseMapStructure((row.item as any)?.mapStructure ?? null))
+                     || childSmallIndices[0];
+                 if (bestChild) {
+                     state.地图.smallLocations[bestChild.idx].mapStructure = mapStructure;
+                     appendDebugLog({
+                         hid: 'H3',
+                         loc: 'hooks/useGameLogic.ts:handleUpsertExplorationMapStructure',
+                         msg: 'upsert_exploration_map: propagated to child small location',
+                         data: {
+                             ...debugBase,
+                             target: 'small-propagate',
+                             index: bestChild.idx,
+                             childName: bestChild.item?.name
+                         }
+                     });
+                 }
+             }
+             return { success: true };
+        }
+
+        // 3. Fallback: Create a NEW Small Location attached to the most likely Mid Location
+        // Find a default parent (e.g. current location or first mid location)
+        // We use the first mid location as fallback parent if no better guess
+        const fallbackName = stateLocationName || payloadLocationName || locationName;
+        const parentMatch = matchByName(fallbackName, midLocs);
+        const parentId = parentMatch !== -1 ? midLocs[parentMatch].id : (midLocs.length > 0 ? midLocs[0].id : 'unknown');
+        const newId = `Loc_${Date.now()}`;
+        
+        const newSmallLoc: any = {
+            id: newId,
+            name: fallbackName || locationName,
+            parentId: parentId,
+            description: 'Tactical Map',
+            type: 'DUNGEON_ROOM',
+            coordinates: { x: 0, y: 0 }, // Relative ?
+            mapStructure: mapStructure,
+            area: { width: mapStructure.mapSize?.width || 800, height: mapStructure.mapSize?.height || 600 }
+        };
+
+        if (!state.地图.smallLocations) state.地图.smallLocations = [];
+        state.地图.smallLocations.push(newSmallLoc);
+
+        appendDebugLog({
+            hid: 'H3',
+            loc: 'hooks/useGameLogic.ts:handleUpsertExplorationMapStructure',
+            msg: 'upsert_exploration_map: created fallback small location',
+            data: { ...debugBase, target: 'fallback', parentId, newId, fallbackName }
+        });
+
+        return { success: true };
+    };
+
     const processTavernCommands = (state: GameState, commands: TavernCommand[]): { newState: GameState, logs: LogEntry[] } => {
         let nextState = structuredClone(state);
         const systemLogs: LogEntry[] = [];
+        let systemLogSeq = 0;
+        const nextSystemLogId = () => `sys-${Date.now()}-${(systemLogSeq++).toString(36)}`;
         if (Array.isArray(commands)) {
             commands.forEach(cmd => {
                 try {
-                    const normalizedAction = (cmd as any)?.action ?? (cmd as any)?.type ?? (cmd as any)?.command;
-                    const normalizedKey = (cmd as any)?.key ?? (cmd as any)?.path;
-                    if (!normalizedAction || !normalizedKey) {
-                        // B-003 FIX: Escalate missing action/key to user-facing logs
+                    const normalizedAction = String(
+                        (cmd as any)?.action
+                        ?? (cmd as any)?.type
+                        ?? (cmd as any)?.command
+                        ?? (cmd as any)?.mode
+                        ?? ''
+                    ).trim().toLowerCase();
+                    const normalizedKeyRaw = (cmd as any)?.key ?? (cmd as any)?.path;
+                    const normalizedKey = typeof normalizedKeyRaw === 'string' ? normalizedKeyRaw.trim() : normalizedKeyRaw;
+                    const isSpecialAttentionMutation = typeof normalizedKey === 'string'
+                        && /^gameState\.社交(?:\[\d+\]|\.\d+)\.特别关注$/.test(normalizedKey);
+                    if (isSpecialAttentionMutation) {
+                        return;
+                    }
+                    const actionWithoutKey = new Set([
+                        'set_encounter_rows',
+                        'upsert_battle_map_rows',
+                        'set_map_visuals',
+                        'set_initiative',
+                        'consume_dice_rows',
+                        'refill_dice_pool',
+                        'roll_dice_check',
+                        'set_action_economy',
+                        'spend_action_resource',
+                        'resolve_attack_check',
+                        'resolve_saving_throw',
+                        'resolve_damage_roll',
+                        'append_combat_resolution',
+                        'append_log_summary',
+                        'append_log_outline',
+                        'set_action_options',
+                        'upsert_npc',
+                        'set_action_options',
+                        'upsert_npc',
+                        'upsert_inventory',
+                        'upsert_exploration_map'
+                    ]);
+                    if (!normalizedAction || (!normalizedKey && !actionWithoutKey.has(normalizedAction))) {
                         const errorMsg = `指令错误：缺少 action/key 字段`;
                         console.warn('Command failed: missing action/key', cmd);
                         systemLogs.push({
-                            id: `sys-${Date.now()}`,
+                            id: nextSystemLogId(),
                             sender: '系统',
                             text: errorMsg,
                             timestamp: Date.now(),
@@ -473,7 +1156,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                         case 'upsert_battle_map_rows':
                             result = handleUpsertBattleMapRows(nextState, (cmd as any)?.value, (msg) => {
                                 systemLogs.push({
-                                    id: `sys-${Date.now()}`,
+                                    id: nextSystemLogId(),
                                     sender: '系统',
                                     text: msg,
                                     timestamp: Date.now(),
@@ -485,7 +1168,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                         case 'set_map_visuals':
                             result = handleSetMapVisuals(nextState, (cmd as any)?.value, (msg) => {
                                 systemLogs.push({
-                                    id: `sys-${Date.now()}`,
+                                    id: nextSystemLogId(),
                                     sender: '系统',
                                     text: msg,
                                     timestamp: Date.now(),
@@ -497,7 +1180,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                         case 'set_initiative':
                             result = handleSetInitiative(nextState, (cmd as any)?.value, (msg) => {
                                 systemLogs.push({
-                                    id: `sys-${Date.now()}`,
+                                    id: nextSystemLogId(),
                                     sender: '系统',
                                     text: msg,
                                     timestamp: Date.now(),
@@ -509,13 +1192,101 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                         case 'consume_dice_rows':
                             result = handleConsumeDiceRows(nextState, (cmd as any)?.value, (msg) => {
                                 systemLogs.push({
-                                    id: `sys-${Date.now()}`,
+                                    id: nextSystemLogId(),
                                     sender: '系统',
                                     text: msg,
                                     timestamp: Date.now(),
                                     type: 'system' as const
                                 });
                             });
+                            handled = true;
+                            break;
+                        case 'refill_dice_pool':
+                            result = handleRefillDicePool(nextState, (cmd as any)?.value, (msg) => {
+                                systemLogs.push({
+                                    id: nextSystemLogId(),
+                                    sender: '系统',
+                                    text: msg,
+                                    timestamp: Date.now(),
+                                    type: 'system' as const
+                                });
+                            });
+                            handled = true;
+                            break;
+                        case 'roll_dice_check':
+                            result = handleRollDiceCheck(nextState, (cmd as any)?.value, (msg) => {
+                                systemLogs.push({
+                                    id: nextSystemLogId(),
+                                    sender: '系统',
+                                    text: msg,
+                                    timestamp: Date.now(),
+                                    type: 'system' as const
+                                });
+                            });
+                            handled = true;
+                            break;
+                        case 'set_action_economy':
+                            result = handleSetActionEconomy(nextState, (cmd as any)?.value, (msg) => {
+                                systemLogs.push({
+                                    id: nextSystemLogId(),
+                                    sender: '系统',
+                                    text: msg,
+                                    timestamp: Date.now(),
+                                    type: 'system' as const
+                                });
+                            });
+                            handled = true;
+                            break;
+                        case 'spend_action_resource':
+                            result = handleSpendActionResource(nextState, (cmd as any)?.value, (msg) => {
+                                systemLogs.push({
+                                    id: nextSystemLogId(),
+                                    sender: '系统',
+                                    text: msg,
+                                    timestamp: Date.now(),
+                                    type: 'system' as const
+                                });
+                            });
+                            handled = true;
+                            break;
+                        case 'resolve_attack_check':
+                            result = handleResolveAttackCheck(nextState, (cmd as any)?.value, (msg) => {
+                                systemLogs.push({
+                                    id: nextSystemLogId(),
+                                    sender: '系统',
+                                    text: msg,
+                                    timestamp: Date.now(),
+                                    type: 'system' as const
+                                });
+                            });
+                            handled = true;
+                            break;
+                        case 'resolve_saving_throw':
+                            result = handleResolveSavingThrow(nextState, (cmd as any)?.value, (msg) => {
+                                systemLogs.push({
+                                    id: nextSystemLogId(),
+                                    sender: '系统',
+                                    text: msg,
+                                    timestamp: Date.now(),
+                                    type: 'system' as const
+                                });
+                            });
+                            handled = true;
+                            break;
+                        case 'resolve_damage_roll':
+                            result = handleResolveDamageRoll(nextState, (cmd as any)?.value, (msg) => {
+                                systemLogs.push({
+                                    id: nextSystemLogId(),
+                                    sender: '系统',
+                                    text: msg,
+                                    timestamp: Date.now(),
+                                    type: 'system' as const
+                                });
+                            });
+                            handled = true;
+                            break;
+                        case 'append_combat_resolution':
+                            result = handleAppendCombatResolution(nextState, (cmd as any)?.value);
                             handled = true;
                             break;
                         case 'append_log_summary':
@@ -538,6 +1309,10 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                             result = handleUpsertInventory(nextState, (cmd as any)?.value);
                             handled = true;
                             break;
+                        case 'upsert_exploration_map':
+                            result = handleUpsertExplorationMapStructure(nextState, (cmd as any)?.value);
+                            handled = true;
+                            break;
                     }
 
                     // B-002 FIX: Check validation results and log errors to system logs
@@ -545,7 +1320,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                         const errorMsg = `指令验证失败 [${normalizedAction}]: ${result.error}`;
                         console.warn(errorMsg);
                         systemLogs.push({
-                            id: `sys-${Date.now()}`,
+                            id: nextSystemLogId(),
                             sender: '系统',
                             text: errorMsg,
                             timestamp: Date.now(),
@@ -561,7 +1336,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                             const errorMsg = `路径更新失败 [${normalizedKey}]: ${pathResult.error}`;
                             console.warn(errorMsg);
                             systemLogs.push({
-                                id: `sys-${Date.now()}`,
+                                id: nextSystemLogId(),
                                 sender: '系统',
                                 text: errorMsg,
                                 timestamp: Date.now(),
@@ -575,7 +1350,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     const errorMsg = `指令执行异常 [${action} ${key}]: ${e instanceof Error ? e.message : String(e)}`;
                     console.warn(errorMsg, e);
                     systemLogs.push({
-                        id: `sys-${Date.now()}`,
+                        id: nextSystemLogId(),
                         sender: '系统',
                         text: errorMsg,
                         timestamp: Date.now(),
@@ -630,16 +1405,295 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
 
     const isMicroserviceMode = () => {
         const mode = settings.aiConfig?.mode;
-        // Allow 'separate' explicitly, OR 'unified' if it's treated as capable of dispatching services
-        return mode === 'separate' || mode === 'unified';
+        return mode === 'separate';
     };
 
     const isServiceConfigured = (serviceKey: string) => {
         try {
-            const resolved = resolveServiceConfig(settings, serviceKey);
+            const resolved = resolveServiceConfig(settings, serviceKey, { strictService: true });
             return !!resolved?.apiKey;
         } catch (e) {
             return false;
+        }
+    };
+
+    const clampAffinity = (value: number) => Math.max(0, Math.min(100, value));
+
+    const buildFallbackSummary = (lines: string[], maxLen: number = 180) => {
+        const merged = lines
+            .map(line => String(line || '').trim())
+            .filter(Boolean)
+            .join('；')
+            .replace(/\s+/g, ' ')
+            .trim();
+        if (!merged) return '无关键变化。';
+        return merged.length > maxLen ? `${merged.slice(0, maxLen)}...` : merged;
+    };
+
+    const summarizeLinesWithApi = async (lines: string[], sender: string) => {
+        if (!Array.isArray(lines) || lines.length === 0) return '无关键变化。';
+        const memConfig = resolveServiceConfig(settings, 'memory');
+        if (!memConfig?.apiKey) {
+            return buildFallbackSummary(lines);
+        }
+        try {
+            const pseudoLogs = lines.map((line, idx) => ({
+                id: `tmp-${idx}`,
+                sender,
+                text: line,
+                timestamp: Date.now() + idx
+            })) as any;
+            const summary = await generateMemorySummary(pseudoLogs, 'S2M', settings);
+            const text = String(summary || '').trim();
+            return text || buildFallbackSummary(lines);
+        } catch (error) {
+            console.warn('[NPC Summary] memory api summarize failed, fallback to local summary', error);
+            return buildFallbackSummary(lines);
+        }
+    };
+
+    const extractInteractionNpcIndices = (
+        state: GameState,
+        playerInput: string,
+        logs: { sender: string; text: string }[],
+        commands: TavernCommand[]
+    ): number[] => {
+        const indices = new Set<number>();
+        const social = Array.isArray(state.社交) ? state.社交 : [];
+        const combinedTexts = [playerInput, ...(logs || []).map(l => `${l?.sender || ''}:${l?.text || ''}`)];
+
+        social.forEach((npc, index) => {
+            const name = String(npc?.姓名 || '').trim();
+            if (!name) return;
+            const mentionedInText = combinedTexts.some(text => typeof text === 'string' && text.includes(name));
+            const speakerMatched = (logs || []).some(log => String(log?.sender || '').trim() === name);
+            if (mentionedInText || speakerMatched) {
+                indices.add(index);
+            }
+        });
+
+        (commands || []).forEach(cmd => {
+            const action = String((cmd as any)?.action ?? (cmd as any)?.type ?? (cmd as any)?.command ?? '').trim().toLowerCase();
+            const key = String((cmd as any)?.key ?? (cmd as any)?.path ?? '').trim();
+            const indexMatch = key.match(/^gameState\.社交(?:\[(\d+)\]|\.(\d+))/);
+            if (indexMatch) {
+                indices.add(Number(indexMatch[1] ?? indexMatch[2]));
+            }
+            if (action === 'upsert_npc') {
+                const payload = Array.isArray((cmd as any)?.value) ? (cmd as any).value : [(cmd as any)?.value];
+                payload.forEach((npc: any) => {
+                    const name = String(npc?.姓名 || '').trim();
+                    if (!name) return;
+                    const idx = social.findIndex(row => String(row?.姓名 || '').trim() === name);
+                    if (idx >= 0) indices.add(idx);
+                });
+            }
+        });
+
+        return Array.from(indices).filter(idx => Number.isFinite(idx) && idx >= 0 && idx < social.length);
+    };
+
+    const NEGATIVE_INTERACTION_KEYWORDS = ['威胁', '辱骂', '攻击', '欺骗', '背叛', '勒索', '恐吓', '仇恨', '杀', '讨厌', '滚开'];
+    const POSITIVE_INTERACTION_KEYWORDS = ['谢谢', '感谢', '帮助', '合作', '支持', '关心', '鼓励', '道歉', '守护', '赞同', '送你', '信任'];
+
+    const deriveInteractionAffinityDelta = (
+        input: string,
+        logs: { sender: string; text: string }[],
+        npcName: string
+    ): number => {
+        const related = [
+            input,
+            ...(logs || [])
+                .filter(log => log?.sender === npcName || String(log?.text || '').includes(npcName))
+                .map(log => log?.text || '')
+        ].join(' ');
+        const text = related.toLowerCase();
+        if (!text.trim()) return 1;
+        if (NEGATIVE_INTERACTION_KEYWORDS.some(word => text.includes(word))) return -1;
+        if (POSITIVE_INTERACTION_KEYWORDS.some(word => text.includes(word))) return 2;
+        return 1;
+    };
+
+    const trimDialogueForMemory = (text: string, maxLength: number = 26) => {
+        const normalized = String(text || '').replace(/\s+/g, ' ').trim();
+        if (!normalized) return '';
+        return normalized.length > maxLength ? `${normalized.slice(0, maxLength)}…` : normalized;
+    };
+
+    const deriveInteractionTone = (text: string): 'positive' | 'negative' | 'neutral' => {
+        const normalized = String(text || '').toLowerCase();
+        if (!normalized.trim()) return 'neutral';
+        if (NEGATIVE_INTERACTION_KEYWORDS.some(word => normalized.includes(word))) return 'negative';
+        if (POSITIVE_INTERACTION_KEYWORDS.some(word => normalized.includes(word))) return 'positive';
+        return 'neutral';
+    };
+
+    const buildInteractionMemoryContent = (
+        npcName: string,
+        input: string,
+        logs: { sender: string; text: string }[],
+        location: string,
+        playerName: string,
+        roundNumber: number
+    ) => {
+        const resolvedPlayerName = String(playerName || '{{user}}').trim() || '{{user}}';
+        const npcReply = (logs || [])
+            .find(log => log?.sender === npcName && typeof log?.text === 'string')
+            ?.text || '';
+        const playerLine = (logs || [])
+            .find(log => log?.sender === resolvedPlayerName && typeof log?.text === 'string')
+            ?.text || input || '';
+
+        const topic = trimDialogueForMemory(playerLine || npcReply || input || '普通交流', 30);
+        const reaction = trimDialogueForMemory(npcReply || playerLine || '暂无明确回应', 30);
+        const tone = deriveInteractionTone(`${playerLine} ${npcReply}`);
+        const toneSummary = tone === 'positive'
+            ? '更愿意继续信任与合作'
+            : tone === 'negative'
+                ? '保持谨慎并重新评估关系'
+                : '维持观察，关系平稳推进';
+
+        return `【NPC视角回忆·第${Math.max(1, roundNumber)}轮】我在${location || '当前地点'}与${resolvedPlayerName}互动，主题是“${topic}”。我当时的回应是“${reaction}”，这让我对${resolvedPlayerName}${toneSummary}。`;
+    };
+
+    const ensureNpcInteractionContinuity = (
+        prevState: GameState,
+        nextState: GameState,
+        interactionNpcIndices: number[],
+        input: string,
+        logs: { sender: string; text: string }[]
+    ): GameState => {
+        if (!Array.isArray(interactionNpcIndices) || interactionNpcIndices.length === 0) return nextState;
+        if (!Array.isArray(nextState.社交) || nextState.社交.length === 0) return nextState;
+        if (!shouldUseNpcMemoryFallback(settings.aiConfig?.mode)) return nextState;
+        const nextSocial = [...nextState.社交];
+        let changed = false;
+
+        interactionNpcIndices.forEach(index => {
+            const npc = nextSocial[index];
+            if (!npc) return;
+            const prevNpc = prevState.社交?.[index];
+            const prevMemoryLen = prevNpc?.记忆?.length ?? 0;
+            const nextMemories = Array.isArray(npc.记忆) ? [...npc.记忆] : [];
+            let memoryMutated = false;
+
+            const roundNumber = prevMemoryLen + 1;
+            const content = buildInteractionMemoryContent(
+                npc.姓名,
+                input,
+                logs,
+                nextState.当前地点 || prevState.当前地点 || '当前地点',
+                nextState.角色?.姓名 || prevState.角色?.姓名 || '{{user}}',
+                roundNumber
+            );
+            const timestamp = nextState.游戏时间 || prevState.游戏时间 || '未知';
+
+            if (nextMemories.length <= prevMemoryLen) {
+                const latest = nextMemories[nextMemories.length - 1];
+                const duplicated = !!latest && latest.内容 === content && latest.时间戳 === timestamp;
+                if (!duplicated) {
+                    nextMemories.push({ 内容: content, 时间戳: timestamp });
+                    memoryMutated = true;
+                    changed = true;
+                }
+            } else {
+                const latestIndex = nextMemories.length - 1;
+                const latest = nextMemories[latestIndex];
+                const hasNpcPerspectiveSummary = String(latest?.内容 || '').startsWith('【NPC视角回忆·第');
+                if (!hasNpcPerspectiveSummary) {
+                    const nextTimestamp = latest?.时间戳 || timestamp;
+                    const duplicated = latest?.内容 === content && nextTimestamp === latest?.时间戳;
+                    if (!duplicated) {
+                        nextMemories[latestIndex] = { 内容: content, 时间戳: nextTimestamp };
+                        memoryMutated = true;
+                        changed = true;
+                    }
+                }
+            }
+
+            const prevAffinity = typeof prevNpc?.好感度 === 'number' ? prevNpc!.好感度 : 0;
+            const currentAffinity = typeof npc.好感度 === 'number' ? npc.好感度 : prevAffinity;
+            let targetAffinity = currentAffinity;
+            if (currentAffinity === prevAffinity) {
+                const delta = deriveInteractionAffinityDelta(input, logs, npc.姓名);
+                targetAffinity = clampAffinity(currentAffinity + delta);
+            }
+
+            if (targetAffinity !== currentAffinity || memoryMutated) {
+                nextSocial[index] = {
+                    ...npc,
+                    好感度: targetAffinity,
+                    记忆: nextMemories
+                };
+                changed = true;
+            }
+        });
+
+        return changed ? { ...nextState, 社交: nextSocial } : nextState;
+    };
+
+    const compressNpcMemoryIfNeeded = async (snapshot: GameState, npcIndex: number) => {
+        const npc = snapshot.社交?.[npcIndex];
+        if (!npc || !Array.isArray(npc.记忆) || npc.记忆.length <= 20) return;
+        const npcKey = String(npc.id || npc.姓名 || npcIndex);
+        if (npcMemorySummaryInFlight.current.has(npcKey)) return;
+        npcMemorySummaryInFlight.current.add(npcKey);
+        try {
+            const memoryList = npc.记忆;
+            const overflow = memoryList.slice(0, memoryList.length - 19);
+            const summaryText = await summarizeLinesWithApi(
+                overflow.map(item => item?.内容 || ''),
+                npc.姓名 || 'NPC'
+            );
+            const summaryEntry = {
+                内容: `【记忆归档】${summaryText}`,
+                时间戳: snapshot.游戏时间 || overflow[overflow.length - 1]?.时间戳 || '未知'
+            };
+            setGameState(prev => {
+                const current = prev.社交?.[npcIndex];
+                if (!current || !Array.isArray(current.记忆) || current.记忆.length <= 20) return prev;
+                const currentTail = current.记忆.slice(-19);
+                const nextMemories = [summaryEntry, ...currentTail];
+                const nextSocial = [...(prev.社交 || [])];
+                nextSocial[npcIndex] = { ...current, 记忆: nextMemories };
+                return { ...prev, 社交: nextSocial };
+            });
+        } finally {
+            npcMemorySummaryInFlight.current.delete(npcKey);
+        }
+    };
+
+    const compressNpcTrackingIfNeeded = async (snapshot: GameState) => {
+        const tracking = snapshot.世界?.NPC后台跟踪;
+        if (!Array.isArray(tracking) || tracking.length <= 20) return;
+        if (npcTrackingSummaryInFlight.current) return;
+        npcTrackingSummaryInFlight.current = true;
+        try {
+            const overflow = tracking.slice(0, tracking.length - 19);
+            const summaryText = await summarizeLinesWithApi(
+                overflow.map(item => `${item?.NPC || '未知'}:${item?.当前行动 || ''} ${item?.进度 || ''}`.trim()),
+                'NPC后台跟踪'
+            );
+            const summaryRow = {
+                NPC: '系统归档',
+                当前行动: 'NPC后台跟踪摘要',
+                位置: '归档',
+                进度: summaryText,
+                预计完成: snapshot.游戏时间 || '未知'
+            };
+            setGameState(prev => {
+                const current = prev.世界?.NPC后台跟踪;
+                if (!Array.isArray(current) || current.length <= 20) return prev;
+                return {
+                    ...prev,
+                    世界: {
+                        ...prev.世界,
+                        NPC后台跟踪: [summaryRow, ...current.slice(-19)]
+                    }
+                };
+            });
+        } finally {
+            npcTrackingSummaryInFlight.current = false;
         }
     };
     
@@ -657,7 +1711,9 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             当前楼层: state.当前楼层,
             世界坐标: state.世界坐标
         };
-        const socialBrief = (state.社交 || []).map(c => ({
+        const socialBrief = (state.社交 || []).map((c, index) => ({
+            索引: index,
+            ID: c.id,
             姓名: c.姓名,
             是否在场: c.是否在场,
             位置详情: c.位置详情,
@@ -666,7 +1722,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             关系状态: c.关系状态,
             是否队友: c.是否队友,
             特别关注: c.特别关注,
-            记忆末条: c.记忆 && c.记忆.length > 0 ? c.记忆[c.记忆.length - 1].内容 : ''
+            近期记忆: c.记忆 && c.记忆.length > 0 ? c.记忆.slice(-3).map(m => m.内容) : []
         }));
         const payload: any = {
             ...base,
@@ -719,9 +1775,224 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         return payloadText;
     };
 
+    const getCommandActionAndKey = (cmd: any): { action: string; key: string } => ({
+        action: String(cmd?.action ?? cmd?.type ?? cmd?.command ?? cmd?.mode ?? '').trim().toLowerCase(),
+        key: String(cmd?.key ?? cmd?.path ?? '').trim()
+    });
+
+    type CommandSignals = {
+        hasSocialMutation: boolean;
+        hasPresenceMutation: boolean;
+        hasTrackingMutation: boolean;
+        hasLocationMutation: boolean;
+    };
+
+    const extractCommandSignals = (commands: any[]): CommandSignals => {
+        const signals: CommandSignals = {
+            hasSocialMutation: false,
+            hasPresenceMutation: false,
+            hasTrackingMutation: false,
+            hasLocationMutation: false
+        };
+        if (!Array.isArray(commands) || commands.length === 0) return signals;
+        for (const cmd of commands) {
+            const { action, key } = getCommandActionAndKey(cmd);
+            if (action === 'upsert_npc') {
+                signals.hasSocialMutation = true;
+                signals.hasPresenceMutation = true;
+            }
+            if (key) {
+                if (/^gameState\.社交(?:\[\d+\]|\.\d+)?/.test(key)) {
+                    signals.hasSocialMutation = true;
+                }
+                if (/^gameState\.社交(?:\[\d+\]|\.\d+)\.(是否在场|当前状态|位置详情|坐标)$/.test(key)) {
+                    signals.hasPresenceMutation = true;
+                }
+                if (/^gameState\.(当前地点|世界坐标)(?:\.|$)/.test(key)) {
+                    signals.hasLocationMutation = true;
+                }
+                if (key.includes('NPC后台跟踪')) {
+                    signals.hasTrackingMutation = true;
+                }
+            }
+        }
+        return signals;
+    };
+
+    const extractStructuredActionOptions = (response: any): ActionOption[] => {
+        if (!response || typeof response !== 'object') return [];
+        const direct = Array.isArray(response.action_options) ? response.action_options : null;
+        if (direct && direct.length > 0) return direct as ActionOption[];
+
+        const candidates = [
+            response?.可选行动列表,
+            response?.战斗?.可选行动列表,
+            response?.gameState?.可选行动列表,
+            response?.state?.可选行动列表
+        ];
+        for (const candidate of candidates) {
+            if (Array.isArray(candidate) && candidate.length > 0) {
+                return candidate as ActionOption[];
+            }
+        }
+        return [];
+    };
+
+    const augmentCommandsWithStructuredCombatPayload = (
+        response: any,
+        rawCommands: TavernCommand[]
+    ): TavernCommand[] => {
+        const commands = Array.isArray(rawCommands) ? [...rawCommands] : [];
+        if (!response || typeof response !== 'object') return commands;
+
+        const existingActions = new Set(
+            commands.map((cmd: any) =>
+                String(cmd?.action ?? cmd?.type ?? cmd?.command ?? cmd?.mode ?? '')
+                    .trim()
+                    .toLowerCase()
+            )
+        );
+
+        const combatCandidates = [
+            response?.战斗,
+            response?.gameState?.战斗,
+            response?.state?.战斗
+        ].filter((row: any) => row && typeof row === 'object');
+
+        let visuals: any = response?.战斗视觉;
+        let battleMap: any = response?.战斗地图;
+
+        for (const combat of combatCandidates) {
+            if (!visuals && combat?.视觉 && typeof combat.视觉 === 'object') {
+                visuals = combat.视觉;
+            }
+            if (!battleMap && Array.isArray(combat?.地图)) {
+                battleMap = combat.地图;
+            }
+            if (!visuals && combat?.战斗视觉 && typeof combat.战斗视觉 === 'object') {
+                visuals = combat.战斗视觉;
+            }
+            if (!battleMap && Array.isArray(combat?.战斗地图)) {
+                battleMap = combat.战斗地图;
+            }
+        }
+
+        if (visuals && !existingActions.has('set_map_visuals')) {
+            commands.push({ command: 'set_map_visuals', value: visuals } as TavernCommand);
+        }
+        if (Array.isArray(battleMap) && battleMap.length > 0 && !existingActions.has('upsert_battle_map_rows')) {
+            commands.push({ command: 'upsert_battle_map_rows', value: battleMap } as TavernCommand);
+        }
+        return commands;
+    };
+
+    const applyStateServiceFallbacks = (
+        prevState: GameState,
+        nextState: GameState,
+        commands: any[],
+        stateSnapshot: GameState
+    ): { state: GameState; appliedFallbacks: string[] } => {
+        const appliedFallbacks: string[] = [];
+        let patched = nextState;
+        const allowNpcMemoryFallback = shouldUseNpcMemoryFallback(settings.aiConfig?.mode);
+
+        // Fallback A: social leave without memory append
+        const leaveByCommand = new Set<number>();
+        const leaveByDiff = new Set<number>();
+        const memoryPushIndices = new Set<number>();
+        for (const cmd of commands) {
+            const { action, key } = getCommandActionAndKey(cmd);
+            const leaveMatch = key.match(/^gameState\.社交(?:\[(\d+)\]|\.(\d+))\.是否在场$/);
+            if (leaveMatch && action === 'set' && cmd?.value === false) {
+                leaveByCommand.add(Number(leaveMatch[1] ?? leaveMatch[2]));
+            }
+            const memMatch = key.match(/^gameState\.社交(?:\[(\d+)\]|\.(\d+))\.记忆$/);
+            if (memMatch && action === 'push') {
+                memoryPushIndices.add(Number(memMatch[1] ?? memMatch[2]));
+            }
+            if (action === 'upsert_npc' && cmd?.value?.姓名 && cmd?.value?.记忆新增 === true) {
+                const idx = (patched.社交 || []).findIndex(npc => npc?.姓名 === cmd.value.姓名);
+                if (idx >= 0) memoryPushIndices.add(idx);
+            }
+        }
+        (patched.社交 || []).forEach((npc, idx) => {
+            const prevPresent = prevState.社交?.[idx]?.是否在场;
+            const nextPresent = npc?.是否在场;
+            if (prevPresent !== false && nextPresent === false) {
+                leaveByDiff.add(idx);
+            }
+        });
+
+        const leaveIndices = new Set<number>([...leaveByCommand, ...leaveByDiff]);
+        if (allowNpcMemoryFallback && leaveIndices.size > 0) {
+            const social = Array.isArray(patched.社交) ? [...patched.社交] : [];
+            let socialChanged = false;
+            for (const idx of leaveIndices) {
+                if (memoryPushIndices.has(idx)) continue;
+                const npc = social[idx];
+                if (!npc) continue;
+                const baseMem = Array.isArray(npc.记忆) ? [...npc.记忆] : [];
+                const beforeLen = prevState.社交?.[idx]?.记忆?.length ?? 0;
+                if (baseMem.length > beforeLen) continue;
+                const latestNpcLine = [...(stateSnapshot.日志 || [])]
+                    .reverse()
+                    .find(l => l?.sender === npc.姓名 && typeof l?.text === 'string');
+                const content = latestNpcLine?.text
+                    ? `告别互动：${latestNpcLine.text.slice(0, 48)}`
+                    : `在${patched.当前地点 || prevState.当前地点 || '当前地点'}与${npc.姓名}结束互动并分开行动。`;
+                const timestamp = patched.游戏时间 || prevState.游戏时间 || '未知';
+                const last = baseMem[baseMem.length - 1];
+                const duplicated = !!last && last.内容 === content && last.时间戳 === timestamp;
+                if (!duplicated) {
+                    baseMem.push({ 内容: content, 时间戳: timestamp });
+                    social[idx] = { ...npc, 记忆: baseMem };
+                    socialChanged = true;
+                }
+            }
+            if (socialChanged) {
+                patched = { ...patched, 社交: social };
+                appliedFallbacks.push('social-memory');
+            }
+        }
+
+        // Fallback B: guide updated but no active task remains
+        const hasActiveTask = Array.isArray(patched.任务) && patched.任务.some(t => t?.状态 === 'active');
+        const guideTarget = patched.剧情?.引导?.当前目标?.trim();
+        if (!hasActiveTask && guideTarget) {
+            const tasks = Array.isArray(patched.任务) ? [...patched.任务] : [];
+            const hasSameActive = tasks.some(t => t?.状态 === 'active' && (t?.标题 === guideTarget || t?.描述 === guideTarget));
+            if (!hasSameActive) {
+                const id = generateNextId('Tsk', tasks as any[]);
+                tasks.push({
+                    id,
+                    标题: guideTarget.length > 28 ? `${guideTarget.slice(0, 28)}...` : guideTarget,
+                    描述: guideTarget,
+                    状态: 'active',
+                    奖励: '待定',
+                    评级: 'E',
+                    接取时间: patched.游戏时间 || prevState.游戏时间 || '未知',
+                    日志: [{
+                        时间戳: patched.游戏时间 || prevState.游戏时间 || '未知',
+                        内容: `根据剧情引导自动生成任务：${guideTarget}`
+                    }]
+                } as Task);
+                patched = { ...patched, 任务: tasks };
+                appliedFallbacks.push('task-guide');
+            }
+        }
+
+        return { state: patched, appliedFallbacks };
+    };
+
     const enqueueMicroserviceTask = (serviceKey: string, input: string, stateSnapshot: GameState, priority: number) => {
-        if (!isMicroserviceMode()) return;
-        if (!isServiceConfigured(serviceKey)) return;
+        if (!isMicroserviceMode()) {
+            pushDebugToast('MS', `${serviceKey} skip: mode`);
+            return;
+        }
+        if (!isServiceConfigured(serviceKey)) {
+            pushDebugToast('MS', `${serviceKey} skip: config`);
+            return;
+        }
         microserviceQueueRef.current.enqueue(async () => {
             pushDebugToast('MS', `${serviceKey} start`);
             try {
@@ -743,10 +2014,17 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
 
                 // Security: Filter commands based on service role to prevent state clobbering
                 const validCommands = result.tavern_commands.filter((cmd: any) => {
-                    const k = String(cmd?.key || '');
-                    if (serviceKey === 'npcSync' && (k.includes('好感度') || k.includes('记忆') || k.includes('关系'))) return false;
+                    const k = String(cmd?.key ?? cmd?.path ?? '').trim();
+                    const action = String(cmd?.action ?? cmd?.type ?? cmd?.command ?? '').trim().toLowerCase();
+                    if (serviceKey === 'npcSync') {
+                        if (action === 'upsert_npc') return false;
+                        if (k.includes('好感度') || k.includes('记忆') || k.includes('关系')) return false;
+                    }
                     if (serviceKey === 'social' && (k.includes('世界') || k.includes('战斗') || k.includes('背包'))) return false;
-                    if (serviceKey === 'world' && (k.includes('好感度') || k.includes('角色') || k.includes('背包'))) return false;
+                    if (serviceKey === 'world') {
+                        if (action === 'upsert_npc') return false;
+                        if (k.includes('好感度') || k.includes('角色') || k.includes('背包')) return false;
+                    }
                     return true;
                 });
 
@@ -755,7 +2033,50 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                      return;
                 }
 
-                setGameState(prev => processTavernCommands(prev, validCommands).newState);
+                setGameState(prev => {
+                    const before = {
+                        location: prev.当前地点,
+                        gameTime: prev.游戏时间,
+                        task0: prev.任务?.[0]?.状态,
+                        social0Memory: prev.社交?.[0]?.记忆?.length ?? 0,
+                        social1Memory: prev.社交?.[1]?.记忆?.length ?? 0
+                    };
+                    const processed = processTavernCommands(prev, validCommands);
+                    let next = processed.newState;
+                    let appliedFallbacks: string[] = [];
+                    if (serviceKey === 'state') {
+                        const fallbackResult = applyStateServiceFallbacks(prev, next, validCommands, stateSnapshot);
+                        next = fallbackResult.state;
+                        appliedFallbacks = fallbackResult.appliedFallbacks;
+                    }
+                    const after = {
+                        location: next.当前地点,
+                        gameTime: next.游戏时间,
+                        task0: next.任务?.[0]?.状态,
+                        social0Memory: next.社交?.[0]?.记忆?.length ?? 0,
+                        social1Memory: next.社交?.[1]?.记忆?.length ?? 0
+                    };
+                    if (processed.logs.length > 0) {
+                        next.日志 = [...(next.日志 || []), ...processed.logs];
+                    }
+                    if (shouldDebugMicroservice()) {
+                        console.warn('[DXC][MS APPLY]', serviceKey, {
+                            commandKeys: validCommands.map((cmd: any) => cmd?.key || cmd?.path || cmd?.command || cmd?.action),
+                            socialOps: validCommands
+                                .filter((cmd: any) => typeof (cmd?.key || cmd?.path) === 'string' && String(cmd?.key || cmd?.path).includes('gameState.社交'))
+                                .map((cmd: any) => ({ action: cmd?.action || cmd?.type, key: cmd?.key || cmd?.path, value: cmd?.value })),
+                            appliedFallbacks,
+                            before,
+                            after,
+                            systemLogCount: processed.logs.length,
+                            systemLogs: processed.logs.slice(0, 6).map(l => l.text)
+                        });
+                    }
+                    if (appliedFallbacks.length > 0) {
+                        pushDebugToast('MS', `${serviceKey} fallback=${appliedFallbacks.join(',')}`);
+                    }
+                    return next;
+                });
                 pushDebugToast('MS', `${serviceKey} applied=${validCommands.length}`);
             } catch (e) {
                 const message = e instanceof Error ? e.message : 'unknown error';
@@ -781,13 +2102,26 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         }, { priority: MICROSERVICE_PRIORITIES.phone });
     };
 
+    const getAllPhoneThreads = (dialog: any): PhoneThread[] => {
+        if (!dialog) return [];
+        return [
+            ...(Array.isArray(dialog.私聊) ? dialog.私聊 : []),
+            ...(Array.isArray(dialog.群聊) ? dialog.群聊 : []),
+            ...(Array.isArray(dialog.公共频道) ? dialog.公共频道 : [])
+        ];
+    };
+
+    const generatePhoneThreadId = (dialog: any): string => {
+        return generateNextId('Thr', getAllPhoneThreads(dialog));
+    };
+
     const upsertPhoneThread = (phone: any, threadType: 'private' | 'group' | 'public', title: string, members?: string[]) => {
         const dialog = phone.对话 || { 私聊: [], 群聊: [], 公共频道: [] };
         const list = threadType === 'private' ? dialog.私聊 : threadType === 'group' ? dialog.群聊 : dialog.公共频道;
         let thread = list.find((t: PhoneThread) => t.标题 === title && t.类型 === threadType);
         if (!thread) {
             thread = {
-                id: generateNextId('Thr', list),
+                id: generatePhoneThreadId(dialog),
                 类型: threadType,
                 标题: title,
                 成员: members && members.length > 0 ? members : [title],
@@ -900,6 +2234,41 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         (window as any).__DXC_DEBUG_BUILD = DEBUG_BUILD_TAG;
     }
 
+    const DEBUG_SESSION_ID = 'DBG-map-update-wrong-panel-2026-02-07';
+    const DEBUG_LOG_PATH = '.workflow/.debug/DBG-map-update-wrong-panel-2026-02-07/debug.log';
+    const DEBUG_LOG_KEY = '__DXC_DEBUG_LOG';
+
+    const shouldDebugProbe = () => {
+        if (typeof window === 'undefined') return false;
+        return localStorage.getItem('dxc_debug_ms') === '1';
+    };
+
+    const appendDebugLog = (payload: { hid: string; loc: string; msg: string; data?: any }) => {
+        if (!shouldDebugProbe()) return;
+        try {
+            const entry = {
+                sid: DEBUG_SESSION_ID,
+                hid: payload.hid,
+                loc: payload.loc,
+                msg: payload.msg,
+                data: { ...(payload.data || {}), debugLogPath: DEBUG_LOG_PATH },
+                ts: Date.now()
+            };
+            const line = JSON.stringify(entry);
+            if (typeof window !== 'undefined') {
+                const existing = (window as any)[DEBUG_LOG_KEY] || '';
+                (window as any)[DEBUG_LOG_KEY] = `${existing}${line}\n`;
+            }
+            if (typeof localStorage !== 'undefined') {
+                const prev = localStorage.getItem(DEBUG_LOG_KEY) || '';
+                localStorage.setItem(DEBUG_LOG_KEY, `${prev}${line}\n`);
+            }
+            console.info('[DXC-DBG]', line);
+        } catch (_) {
+            // ignore debug logging failures
+        }
+    };
+
     const shouldDebugMicroservice = () => {
         if (typeof window === 'undefined') return false;
         return localStorage.getItem('dxc_debug_ms') === '1';
@@ -907,6 +2276,12 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
 
     const pushDebugToast = (title: string, message: string) => {
         if (!shouldDebugMicroservice()) return;
+        if (typeof window !== 'undefined') {
+            const w = window as any;
+            if (!Array.isArray(w.__DXC_DEBUG_EVENTS)) w.__DXC_DEBUG_EVENTS = [];
+            w.__DXC_DEBUG_EVENTS.push({ ts: Date.now(), title, message });
+        }
+        console.warn(`[DXC][DEBUG][${title}] ${message}`);
         pushPhoneNotification(`DEBUG ${title}`, message);
     };
 
@@ -932,12 +2307,15 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         if (!shouldDebugMicroservice()) return;
         if (typeof window === 'undefined') return;
         const summarizeConfig = (serviceKey: string) => {
-            const cfg = resolveServiceConfig(settings, serviceKey);
+            const cfg = resolveServiceConfig(settings, serviceKey, { strictService: true });
+            const runtime = resolveServiceConfig(settings, serviceKey);
             return {
                 hasKey: !!cfg?.apiKey,
                 provider: cfg?.provider,
                 baseUrl: cfg?.baseUrl,
-                modelId: cfg?.modelId
+                modelId: cfg?.modelId,
+                runtimeProvider: runtime?.provider,
+                runtimeModelId: runtime?.modelId
             };
         };
         (window as any).__dxcDebugToast = (msg?: string) => {
@@ -956,6 +2334,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 nextWorldUpdateTurn: gameState.世界?.下次更新回合,
                 services: {
                     world: summarizeConfig('world'),
+                    state: summarizeConfig('state'),
                     memory: summarizeConfig('memory'),
                     social: summarizeConfig('social'),
                     npcSync: summarizeConfig('npcSync'),
@@ -963,9 +2342,21 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     phone: summarizeConfig('phone')
                 }
             }),
+            state: () => ({
+                location: gameState.当前地点,
+                gameTime: gameState.游戏时间,
+                turn: gameState.回合数,
+                task0: gameState.任务?.[0]?.状态,
+                taskTitles: (gameState.任务 || []).map(t => `${t.id}:${t.标题}:${t.状态}`),
+                socialNames: (gameState.社交 || []).map(c => c.姓名),
+                social0Memory: gameState.社交?.[0]?.记忆?.length ?? 0,
+                social1Memory: gameState.社交?.[1]?.记忆?.length ?? 0
+            }),
             last: () => ({
                 ms: (window as any).__DXC_MS_LAST,
-                world: (window as any).__DXC_WORLD_LAST
+                world: (window as any).__DXC_WORLD_LAST,
+                debugEvents: (window as any).__DXC_DEBUG_EVENTS || [],
+                msQueue: (window as any).__DXC_MSQ_STATE || {}
             }),
             forceWorldUpdate: () => {
                 handleWorldInfoUpdate('debug-force', gameState);
@@ -1070,10 +2461,20 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         if (response.phone_updates) nextState = mergePhoneState(nextState, response.phone_updates);
         if (response.messages) nextState = enqueuePhoneMessages(nextState, response.messages, playerName);
         if (response.tavern_commands && response.tavern_commands.length > 0) {
-            const hasPhonePayload = !!response.phone_updates || (Array.isArray(response.messages) && response.messages.length > 0);
-            const commands = hasPhonePayload
-                ? response.tavern_commands.filter(cmd => !(typeof cmd?.key === 'string' && cmd.key.startsWith('gameState.手机')))
-                : response.tavern_commands;
+            const hasPhoneUpdates = !!response.phone_updates;
+            const hasMessages = Array.isArray(response.messages) && response.messages.length > 0;
+            const getCommandKey = (cmd: any) => String(cmd?.key || cmd?.path || '');
+            const commands = hasPhoneUpdates
+                ? response.tavern_commands.filter(cmd => !getCommandKey(cmd).startsWith('gameState.手机'))
+                : hasMessages
+                    ? response.tavern_commands.filter(cmd => {
+                        const key = getCommandKey(cmd);
+                        if (!key.startsWith('gameState.手机')) return true;
+                        // Keep forum writes so PHONE_POST/FORUM_AUTO can still land in 公共帖子.
+                        if (key.startsWith('gameState.手机.公共帖子')) return true;
+                        return false;
+                    })
+                    : response.tavern_commands;
             if (commands.length > 0) {
                 nextState = processTavernCommands(nextState, commands).newState;
             }
@@ -1309,19 +2710,30 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             
             let nextStateForPhoneSync: GameState | null = null;
             setLastAIThinking(aiResponse.thinking || '');
-            const rawCommandsForService = Array.isArray(aiResponse.tavern_commands) ? aiResponse.tavern_commands : [];
+            const routingProfile = getAiRoutingProfile(settings);
+            const useNarrativeOnlyPipeline = shouldUseNarrativeOnlyPipeline(settings, isServiceConfigured('state'));
+            pushDebugToast(
+                'MS ROUTE',
+                `mode=${settings.aiConfig?.mode || 'unknown'} only=${useNarrativeOnlyPipeline ? 'Y' : 'N'} stateCfg=${isServiceConfigured('state') ? 'Y' : 'N'}`
+            );
+            const rawCommandsForService = augmentCommandsWithStructuredCombatPayload(
+                aiResponse,
+                Array.isArray(aiResponse.tavern_commands) ? aiResponse.tavern_commands : []
+            );
+            const rawCommandSignals = extractCommandSignals(rawCommandsForService);
+            const storyCommandsForService = filterStoryCommands(rawCommandsForService, useNarrativeOnlyPipeline);
 
             const phoneSyncEnabled = !!aiResponse.phone_sync_plan && isPhoneApiConfigured(settings);
             let filteredCommandsForService = phoneSyncEnabled
-                ? rawCommandsForService.filter(cmd => !(typeof cmd?.key === 'string' && cmd.key.startsWith('gameState.手机')))
-                : rawCommandsForService;
+                ? storyCommandsForService.filter(cmd => !(typeof cmd?.key === 'string' && cmd.key.startsWith('gameState.手机')))
+                : storyCommandsForService;
 
             // A-011 FIX: In Microservice Mode, strip most World/Social writes to avoid clobbering.
             // Keep a narrow allowlist for NPC presence bootstrap from main narrative.
             if (isMicroserviceMode()) {
                 filteredCommandsForService = filteredCommandsForService.filter(cmd => {
                     const k = String(cmd?.key || '');
-                    const action = String(cmd?.action ?? cmd?.type ?? cmd?.command ?? '').toLowerCase();
+                    const action = String((cmd as any)?.action ?? (cmd as any)?.type ?? (cmd as any)?.command ?? '').toLowerCase();
                     if (k.startsWith('gameState.世界')) return false;
                     if (k.includes('NPC后台跟踪')) return false;
                     if (k.startsWith('gameState.社交')) {
@@ -1333,122 +2745,129 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     return true;
                 });
             }
+            const filteredCommandSignals = extractCommandSignals(filteredCommandsForService);
 
             const responseLogsForService = Array.isArray(aiResponse.logs) ? aiResponse.logs : [];
             const narrativeForService = aiResponse.narrative || '';
             const logsForService = responseLogsForService.length > 0
                 ? responseLogsForService
                 : (narrativeForService ? [{ sender: '旁白', text: narrativeForService }] : []);
-            setGameState(prev => {
-                if (aiResponse.rawResponse) setLastAIResponse(aiResponse.rawResponse);
-                if (aiResponse.action_options) setCurrentOptions(aiResponse.action_options || []);
+            if (aiResponse.rawResponse) setLastAIResponse(aiResponse.rawResponse);
+            const resolvedActionOptions = extractStructuredActionOptions(aiResponse);
+            if (resolvedActionOptions.length > 0) setCurrentOptions(resolvedActionOptions);
 
-                const responseId = generateLegacyId();
-                const responseSnapshot = JSON.stringify(createStorageSnapshot(stateWithUserLog));
-                const rawCommands = rawCommandsForService;
-                const commands = filteredCommandsForService;
-                let logs = responseLogsForService;
-                const narrative = narrativeForService;
-                
-                if (logs.length === 0 && !narrative && aiResponse.rawResponse) {
-                    logs = [{ sender: "system", text: `(数据解析异常，原始响应):\n${aiResponse.rawResponse}` }];
+            const responseId = generateLegacyId();
+            const responseSnapshot = JSON.stringify(createStorageSnapshot(stateWithUserLog));
+            const commands = filteredCommandsForService;
+            let logs = responseLogsForService;
+            const narrative = narrativeForService;
+            const interactionNpcIndices = contextType === 'ACTION'
+                ? extractInteractionNpcIndices(stateWithUserLog, input, logsForService, commands)
+                : [];
+
+            if (logs.length === 0 && !narrative && aiResponse.rawResponse) {
+                logs = [{ sender: "system", text: `(数据解析异常，原始响应):\n${aiResponse.rawResponse}` }];
+            }
+
+            let { newState } = processTavernCommands(stateWithUserLog, commands);
+            const wearAction = contextType === 'ACTION' ? classifyDurabilityAction(input) : null;
+            if (wearAction) {
+                newState = applyDurabilityWear(newState, wearAction);
+            }
+            if (contextType === 'ACTION' && interactionNpcIndices.length > 0) {
+                newState = ensureNpcInteractionContinuity(
+                    stateWithUserLog,
+                    newState,
+                    interactionNpcIndices,
+                    input,
+                    logsForService
+                );
+            }
+
+            let ipEnrichmentApplied = false;
+            let ipEnrichmentProfileId = '';
+            if (shouldRunIpEnrichment) {
+                const enrichmentResult = applyFamousIpFirstTurnEnrichment(newState, firstTurnIpProfile);
+                if (enrichmentResult.applied) {
+                    newState = enrichmentResult.state;
+                    ipEnrichmentApplied = true;
+                    ipEnrichmentProfileId = enrichmentResult.profileId || '';
                 }
+            }
 
-                let { newState } = processTavernCommands(prev, commands);
-                const wearAction = contextType === 'ACTION' ? classifyDurabilityAction(input) : null;
-                if (wearAction) {
-                    newState = applyDurabilityWear(newState, wearAction);
-                }
+            const newLogs: LogEntry[] = [];
+            const aiLogGameTime = newState.游戏时间;
 
-                let ipEnrichmentApplied = false;
-                let ipEnrichmentProfileId = '';
-                if (shouldRunIpEnrichment) {
-                    const enrichmentResult = applyFamousIpFirstTurnEnrichment(newState, firstTurnIpProfile);
-                    if (enrichmentResult.applied) {
-                        newState = enrichmentResult.state;
-                        ipEnrichmentApplied = true;
-                        ipEnrichmentProfileId = enrichmentResult.profileId || '';
-                    }
-                }
+            if (aiResponse.shortTerm) {
+                if (!newState.记忆.shortTerm) newState.记忆.shortTerm = [];
+                newState.记忆.shortTerm.push({
+                    content: aiResponse.shortTerm,
+                    timestamp: aiLogGameTime,
+                    turnIndex: turnIndex
+                });
+            } else {
+                const fallbackSummary = logs.map(l => l.text).join(' ').substring(0, 100) + "...";
+                newState.记忆.shortTerm.push({
+                    content: `[Auto-Gen] ${fallbackSummary}`,
+                    timestamp: aiLogGameTime,
+                    turnIndex: turnIndex
+                });
+            }
 
-                const newLogs: LogEntry[] = [];
-                const aiLogGameTime = newState.游戏时间;
-
-                // 1-to-1 Mapping: AI generates shortTerm summary for THIS turn
-                if (aiResponse.shortTerm) {
-                    if (!newState.记忆.shortTerm) newState.记忆.shortTerm = [];
-                    newState.记忆.shortTerm.push({
-                        content: aiResponse.shortTerm,
-                        timestamp: aiLogGameTime,
-                        turnIndex: turnIndex
-                    });
-                } else {
-                    // Fallback: Use logs summary if AI forgot to generate shortTerm
-                    const fallbackSummary = logs.map(l => l.text).join(' ').substring(0, 100) + "...";
-                    newState.记忆.shortTerm.push({
-                        content: `[Auto-Gen] ${fallbackSummary}`,
-                        timestamp: aiLogGameTime,
-                        turnIndex: turnIndex
-                    });
-                }
-
-                if (logs.length > 0) {
-                    logs.forEach((l, idx) => {
-                        let sender = l.sender;
-                        if (sender === 'narrative' || sender === '旁白' || sender === 'narrator') sender = '旁白';
-                        
-                        const rawData = aiResponse.rawResponse;
-                        const thinking = idx === 0 ? aiResponse.thinking : undefined;
-                        const repairNote = idx === 0 ? aiResponse.repairNote : undefined;
-
-                        newLogs.push({ 
-                            id: generateLegacyId(), 
-                            text: l.text, 
-                            sender: sender, 
-                            timestamp: Date.now() + idx, 
-                            turnIndex, 
-                            gameTime: aiLogGameTime,
-                            rawResponse: rawData,
-                            thinking,
-                            repairNote,
-                            responseId,
-                            snapshot: responseSnapshot
-                        });
-                    });
-                } else if (narrative) {
-                     newLogs.push({ 
-                         id: generateLegacyId(), 
-                         text: narrative, 
-                         sender: '旁白', 
-                         timestamp: Date.now(), 
-                         turnIndex, 
-                         gameTime: aiLogGameTime,
-                         rawResponse: aiResponse.rawResponse,
-                         thinking: aiResponse.thinking,
-                         repairNote: aiResponse.repairNote,
-                         responseId,
-                         snapshot: responseSnapshot
-                     });
-                }
-                if (ipEnrichmentApplied) {
+            if (logs.length > 0) {
+                logs.forEach((l, idx) => {
+                    let sender = l.sender;
+                    if (sender === 'narrative' || sender === '旁白' || sender === 'narrator') sender = '旁白';
+                    const rawData = aiResponse.rawResponse;
+                    const thinking = idx === 0 ? aiResponse.thinking : undefined;
+                    const repairNote = idx === 0 ? aiResponse.repairNote : undefined;
                     newLogs.push({
                         id: generateLegacyId(),
-                        text: `系统已完成角色IP资料补全：${ipEnrichmentProfileId}（服装/常用物品/武器）`,
-                        sender: '系统',
-                        timestamp: Date.now() + 999,
+                        text: l.text,
+                        sender: sender,
+                        timestamp: Date.now() + idx,
                         turnIndex,
                         gameTime: aiLogGameTime,
+                        rawResponse: rawData,
+                        thinking,
+                        repairNote,
                         responseId,
                         snapshot: responseSnapshot
                     });
-                }
+                });
+            } else if (narrative) {
+                newLogs.push({
+                    id: generateLegacyId(),
+                    text: narrative,
+                    sender: '旁白',
+                    timestamp: Date.now(),
+                    turnIndex,
+                    gameTime: aiLogGameTime,
+                    rawResponse: aiResponse.rawResponse,
+                    thinking: aiResponse.thinking,
+                    repairNote: aiResponse.repairNote,
+                    responseId,
+                    snapshot: responseSnapshot
+                });
+            }
+            if (ipEnrichmentApplied) {
+                newLogs.push({
+                    id: generateLegacyId(),
+                    text: `系统已完成角色IP资料补全：${ipEnrichmentProfileId}（服装/常用物品/武器）`,
+                    sender: '系统',
+                    timestamp: Date.now() + 999,
+                    turnIndex,
+                    gameTime: aiLogGameTime,
+                    responseId,
+                    snapshot: responseSnapshot
+                });
+            }
 
-                newState.日志 = [...newState.日志, ...newLogs];
-                newState.处理中 = false;
-                newState.回合数 = (prev.回合数 || 1) + 1;
-                nextStateForPhoneSync = newState;
-                return newState;
-            });
+            newState.日志 = [...newState.日志, ...newLogs];
+            newState.处理中 = false;
+            newState.回合数 = (stateWithUserLog.回合数 || 1) + 1;
+            nextStateForPhoneSync = newState;
+            setGameState(newState);
 
             if (aiResponse.phone_sync_plan && nextStateForPhoneSync) {
                 enqueuePhoneSyncPlan(aiResponse.phone_sync_plan, nextStateForPhoneSync);
@@ -1463,24 +2882,61 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 const npcNames = (nextStateForPhoneSync.社交 || []).map(c => c.姓名).filter(Boolean);
                 const logText = logsForService.map(l => l.text).join('\n');
                 const mentionedNpc = npcNames.some(name => logText.includes(name));
+                const inputMentionsNpc = npcNames.some(name => input.includes(name));
                 const locationChanged = baseState.当前地点 !== nextStateForPhoneSync.当前地点;
                 const hasTracking = Array.isArray(nextStateForPhoneSync.世界?.NPC后台跟踪) && nextStateForPhoneSync.世界?.NPC后台跟踪.length > 0;
+                const presenceChanged = (nextStateForPhoneSync.社交 || []).some((npc, idx) => {
+                    const prevNpc = baseState.社交?.[idx];
+                    return prevNpc?.是否在场 !== npc?.是否在场;
+                });
+                const socialChanged = (nextStateForPhoneSync.社交 || []).some((npc, idx) => {
+                    const prevNpc = baseState.社交?.[idx];
+                    const prevMem = prevNpc?.记忆?.length ?? 0;
+                    const nextMem = npc?.记忆?.length ?? 0;
+                    if (nextMem !== prevMem) return true;
+                    return prevNpc?.好感度 !== npc?.好感度 || prevNpc?.关系状态 !== npc?.关系状态;
+                });
+                const hasNpcSignal = mentionedNpc
+                    || inputMentionsNpc
+                    || rawCommandSignals.hasSocialMutation
+                    || filteredCommandSignals.hasSocialMutation
+                    || rawCommandSignals.hasPresenceMutation
+                    || filteredCommandSignals.hasPresenceMutation
+                    || presenceChanged
+                    || socialChanged
+                    || interactionNpcIndices.length > 0;
+                const shouldRunStateService = routingProfile.isMicroserviceMode
+                    && contextType === 'ACTION'
+                    && isServiceConfigured('state');
+                const shouldRunNpcSyncService = isServiceConfigured('npcSync')
+                    && (locationChanged || presenceChanged || rawCommandSignals.hasPresenceMutation || filteredCommandSignals.hasPresenceMutation);
+                const currentTurn = nextStateForPhoneSync.回合数 || 0;
+                const npcBrainCadenceDue = currentTurn - lastNpcBrainEnqueueTurnRef.current >= 2;
+                const shouldRunNpcBrainService = isServiceConfigured('npcBrain')
+                    && (hasNpcSignal || hasTracking || locationChanged || rawCommandSignals.hasTrackingMutation || npcBrainCadenceDue);
+                const shouldRunSocialService = isServiceConfigured('social')
+                    && hasNpcSignal;
                 pushDebugToast(
                     'MS GATE',
-                    `npc=${mentionedNpc ? 'Y' : 'N'} track=${hasTracking ? 'Y' : 'N'} move=${locationChanged ? 'Y' : 'N'}`
+                    `state=${shouldRunStateService ? 'Y' : 'N'} sync=${shouldRunNpcSyncService ? 'Y' : 'N'} social=${shouldRunSocialService ? 'Y' : 'N'} brain=${shouldRunNpcBrainService ? 'Y' : 'N'} npc=${mentionedNpc || inputMentionsNpc ? 'Y' : 'N'} track=${hasTracking ? 'Y' : 'N'} move=${locationChanged ? 'Y' : 'N'}`
                 );
+                if (shouldRunStateService) {
+                    const stateInput = buildServiceInput('state', nextStateForPhoneSync, meta);
+                    enqueueMicroserviceTask('state', stateInput, nextStateForPhoneSync, MICROSERVICE_PRIORITIES.state);
+                }
                 const socialInput = buildServiceInput('social', nextStateForPhoneSync, meta);
                 const npcSyncInput = buildServiceInput('npcSync', nextStateForPhoneSync, meta);
                 const npcBrainInput = buildServiceInput('npcBrain', nextStateForPhoneSync, meta);
 
-                if (locationChanged) {
+                if (shouldRunNpcSyncService) {
                     enqueueMicroserviceTask('npcSync', npcSyncInput, nextStateForPhoneSync, MICROSERVICE_PRIORITIES.npcSync);
                 }
-                if (mentionedNpc || hasTracking) {
-                    enqueueMicroserviceTask('npcBrain', npcBrainInput, nextStateForPhoneSync, MICROSERVICE_PRIORITIES.npcBrain);
-                }
-                if (mentionedNpc) {
+                if (shouldRunSocialService) {
                     enqueueMicroserviceTask('social', socialInput, nextStateForPhoneSync, MICROSERVICE_PRIORITIES.social);
+                }
+                if (shouldRunNpcBrainService) {
+                    enqueueMicroserviceTask('npcBrain', npcBrainInput, nextStateForPhoneSync, MICROSERVICE_PRIORITIES.npcBrain);
+                    lastNpcBrainEnqueueTurnRef.current = currentTurn;
                 }
             }
         } catch (error: any) {
@@ -1897,7 +3353,68 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             };
         });
     };
-    const handleReplyForumPost = (payload: { postId: string; content: string }) => {
+    const prepareForumStateForGeneration = (state: GameState): { state: GameState; cleared: boolean } => {
+        const phone = state.手机;
+        const posts = phone?.公共帖子?.帖子 || [];
+        if (!phone || posts.length < 20) {
+            return { state, cleared: false };
+        }
+        const nextState: GameState = {
+            ...state,
+            手机: {
+                ...phone,
+                公共帖子: {
+                    ...(phone.公共帖子 || {}),
+                    帖子: []
+                }
+            }
+        };
+        return { state: nextState, cleared: true };
+    };
+    const convertPublicMessagesToForumPosts = (messages: any[] | undefined, state: GameState): ForumPost[] => {
+        if (!Array.isArray(messages) || messages.length === 0) return [];
+        const now = Date.now();
+        const timeLabel = state.游戏时间 || '未知';
+        return messages.map((raw, index) => {
+            const threadType = String(raw?.thread_type || raw?.threadType || raw?.type || '').toLowerCase();
+            if (threadType !== 'public') return null;
+            const content = String(raw?.content || raw?.内容 || '').trim();
+            if (!content) return null;
+            const sender = String(raw?.sender || raw?.发送者 || '匿名冒险者').trim() || '匿名冒险者';
+            const title = String(raw?.title || raw?.标题 || raw?.thread_title || raw?.threadTitle || '')
+                .trim() || content.slice(0, 20) || `论坛讨论${index + 1}`;
+            const board = String(raw?.board_name || raw?.boardName || raw?.板块 || '热门').trim() || '热门';
+            const tags = Array.isArray(raw?.tags)
+                ? raw.tags
+                : Array.isArray(raw?.话题标签)
+                    ? raw.话题标签
+                    : undefined;
+            return {
+                id: String(raw?.post_id || raw?.postId || `Forum_Auto_${now}_${index + 1}`),
+                标题: title,
+                内容: content,
+                发布者: sender,
+                头像: String(raw?.avatar || raw?.头像 || ''),
+                时间戳: timeLabel,
+                timestampValue: now + index,
+                板块: board,
+                点赞数: Number.isFinite(raw?.likes) ? Number(raw.likes) : (Number.isFinite(raw?.点赞数) ? Number(raw.点赞数) : 0),
+                回复: [],
+                话题标签: tags,
+                图片描述: String(raw?.image_desc || raw?.图片描述 || '') || undefined
+            } as ForumPost;
+        }).filter((post): post is ForumPost => !!post);
+    };
+    const buildForumPendingReplyBlock = () => {
+        const pending = forumPendingUserReplyQueueRef.current;
+        if (!pending || pending.length === 0) return '';
+        const lines = pending.slice(0, 8).map((item, idx) => (
+            `${idx + 1}. 帖子《${item.postTitle}》[${item.boardName}] 用户回复：${item.replyContent}（时间：${item.replyTime}）`
+        ));
+        return ['[FORUM_PENDING_REPLIES]', ...lines].join('\n');
+    };
+
+    const handleReplyForumPost = async (payload: { postId: string; content: string }) => {
         const postId = payload?.postId;
         const content = payload?.content?.trim();
         if (!postId || !content) return;
@@ -1914,6 +3431,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             内容: content,
             时间戳: gameState.游戏时间 || '未知'
         };
+        let repliedState: GameState | null = null;
         setGameState(prev => {
             const phone = prev.手机;
             if (!phone) return prev;
@@ -1934,8 +3452,134 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 }
             };
             nextState = appendPhoneMemoryEntries(nextState, [`【手机】论坛回复：${content}`]);
+            repliedState = nextState;
             return nextState;
         });
+        if (!repliedState) return;
+        const targetPost = repliedState.手机?.公共帖子?.帖子?.find(post => post.id === postId);
+        const targetTitle = targetPost?.标题 || '未知帖子';
+        const targetBoard = targetPost?.板块 || '热门';
+        forumPendingUserReplyQueueRef.current = [
+            ...forumPendingUserReplyQueueRef.current.filter(item => item.replyId !== replyId),
+            {
+                replyId,
+                postId,
+                postTitle: targetTitle,
+                boardName: targetBoard,
+                replyContent: content,
+                replyTime: repliedState.游戏时间 || '未知'
+            }
+        ].slice(-20);
+        if (!isPhoneApiConfigured(settings)) return;
+        try {
+            setIsPhoneProcessing(true);
+            setPhoneProcessingThreadId(null);
+            setPhoneProcessingScope('forum');
+            const prompt = `[PHONE_POST] 我在公共论坛回复帖子：【${targetTitle}】（板块：${targetBoard}）回复内容：${content}`;
+            const phoneResp = await generatePhoneResponse(prompt, repliedState, settings);
+            if (!phoneResp.allowed) {
+                return;
+            }
+            setGameState(prev => applyPhoneResponseToState(prev, phoneResp, prev.角色?.姓名 || 'Player'));
+        } catch (error) {
+            console.error('Forum reply follow-up generation failed', error);
+        } finally {
+            setIsPhoneProcessing(false);
+            setPhoneProcessingThreadId(null);
+            setPhoneProcessingScope(null);
+        }
+    };
+    const handleAutoForumGeneration = async (stateOverride?: GameState) => {
+        const baseState = stateOverride || gameState;
+        if (forumAutoInFlightRef.current || isProcessing || isPhoneProcessing) return;
+        if (!isPhoneApiConfigured(settings) || !baseState.手机) return;
+        forumAutoInFlightRef.current = true;
+        try {
+            setIsPhoneProcessing(true);
+            setPhoneProcessingThreadId(null);
+            setPhoneProcessingScope('forum');
+            const prepared = prepareForumStateForGeneration(baseState);
+            const seedState = prepared.state;
+            if (prepared.cleared) {
+                setGameState(seedState);
+            }
+            const pendingReplyBlock = buildForumPendingReplyBlock();
+            const prompt = [
+                '[PHONE_POST]',
+                '[FORUM_AUTO]',
+                `当前回合：${seedState.回合数 || 0}`,
+                prepared.cleared ? '论坛帖子达到20条，已清空旧帖，请生成新的公共论坛内容。' : '请生成新的公共论坛内容。',
+                '论坛分组固定为：热门、冒险者、交易、求助、闲聊、吐槽。',
+                '每次更新时：只更新任意3个分组；每个分组生成2-3个帖子；每个帖子必须包含3-4条模拟回复。',
+                pendingReplyBlock
+                    ? '若存在 [FORUM_PENDING_REPLIES]，必须在本轮输出中优先对这些用户回帖生成2-3条跟帖回应，再生成其他新帖。'
+                    : '若不存在待优先回帖，则按分组规则正常生成。',
+                pendingReplyBlock || '',
+                '输出优先使用 phone_updates.公共帖子.帖子 或 tavern_commands 写入 gameState.手机.公共帖子.帖子；不要把论坛内容写到公共频道消息。'
+            ].join('\n');
+            const phoneResp = await generatePhoneResponse(prompt, seedState, settings);
+            if (!phoneResp.allowed) {
+                return;
+            }
+            const fallbackForumPosts = convertPublicMessagesToForumPosts(phoneResp.messages, seedState);
+            const forumScopedResponse: PhoneAIResponse = {
+                ...phoneResp,
+                messages: Array.isArray(phoneResp.messages)
+                    ? phoneResp.messages.filter(raw => String(raw?.thread_type || raw?.threadType || raw?.type || '').toLowerCase() !== 'public')
+                    : phoneResp.messages
+            };
+            let fallbackApplied = false;
+            let noForumOutput = false;
+            setGameState(prev => {
+                const normalizedBase = prepareForumStateForGeneration(prev).state;
+                const beforeCount = normalizedBase.手机?.公共帖子?.帖子?.length || 0;
+                let nextState = applyPhoneResponseToState(normalizedBase, forumScopedResponse, normalizedBase.角色?.姓名 || 'Player');
+                const afterCount = nextState.手机?.公共帖子?.帖子?.length || 0;
+                if (afterCount <= beforeCount) {
+                    if (fallbackForumPosts.length > 0 && nextState.手机) {
+                        const phone = nextState.手机;
+                        const mergedPosts = [...(phone.公共帖子?.帖子 || []), ...fallbackForumPosts];
+                        const dedupedPosts = mergedPosts.filter((post, idx, arr) => post?.id ? arr.findIndex(p => p?.id === post.id) === idx : true);
+                        nextState = {
+                            ...nextState,
+                            手机: {
+                                ...phone,
+                                公共帖子: {
+                                    ...(phone.公共帖子 || {}),
+                                    帖子: dedupedPosts
+                                }
+                            }
+                        };
+                        fallbackApplied = true;
+                    } else {
+                        noForumOutput = true;
+                    }
+                }
+                return nextState;
+            });
+            if (fallbackApplied) {
+                pushPhoneNotification('论坛刷新兼容转换', 'AI返回公共频道消息，已转为论坛帖子。');
+            }
+            if (noForumOutput) {
+                console.warn('Auto forum generation produced no forum posts', {
+                    rawResponse: phoneResp.rawResponse,
+                    repairNote: phoneResp.repairNote
+                });
+                pushPhoneNotification('论坛刷新未生成新帖', 'AI返回内容未包含论坛帖子，请检查 phone 服务输出格式。');
+            } else if (forumPendingUserReplyQueueRef.current.length > 0) {
+                forumPendingUserReplyQueueRef.current = [];
+            }
+        } catch (error) {
+            console.error('Auto forum generation failed', error);
+        } finally {
+            setIsPhoneProcessing(false);
+            setPhoneProcessingThreadId(null);
+            setPhoneProcessingScope(null);
+            forumAutoInFlightRef.current = false;
+        }
+    };
+    const handleManualForumRefresh = () => {
+        void handleAutoForumGeneration(gameState);
     };
     const handleWaitForPhoneReply = (thread?: PhoneThread | null) => {
         if (!thread || isProcessing) return;
@@ -1962,7 +3606,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             const exists = bucket.some((t: PhoneThread) => t.标题 === title && t.类型 === payload.type);
             if (exists) return prev;
             const newThread: PhoneThread = {
-                id: generateNextId('Thr', bucket),
+                id: generatePhoneThreadId(dialog),
                 类型: payload.type,
                 标题: title,
                 成员: Array.isArray(payload.members) && payload.members.length > 0 ? payload.members : [title],
@@ -1984,19 +3628,41 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             };
         });
     };
-    const handleWorldInfoUpdate = async (reason: string, stateOverride?: GameState) => {
+    const handleWorldInfoUpdate = async (
+        reason: string,
+        stateOverride?: GameState,
+        options?: { mapTargetLocationName?: string }
+    ) => {
         if (silentUpdateInFlight.current || isProcessing) {
             pushDebugToast('WORLD', `skip: ${silentUpdateInFlight.current ? 'in-flight' : 'processing'}`);
             return;
         }
         silentUpdateInFlight.current = true;
+        setIsMapUpdating(true);
         const baseState = stateOverride || gameState;
         const input = reason ? `【系统】世界情报更新：${reason}` : '【系统】世界情报静默更新';
+        const isMapRequest = /Tactical Map|Visual Layout|地图数据|战术地图/i.test(input);
+        const requestedMapLocationName = options?.mapTargetLocationName || resolvePreferredMapLocationName(baseState);
         const runUpdate = async () => {
             pushDebugToast('WORLD', `update start: ${reason || 'silent'}`);
             try {
                 const useWorldService = isMicroserviceMode()
-                    && (settings.aiConfig?.mode === 'separate' || settings.aiConfig?.serviceOverridesEnabled?.world);
+                    && (settings.aiConfig?.mode === 'separate' || settings.aiConfig?.serviceOverridesEnabled?.world)
+                    && !isMapRequest;
+                appendDebugLog({
+                    hid: 'H1',
+                    loc: 'hooks/useGameLogic.ts:handleWorldInfoUpdate',
+                    msg: 'world info update start',
+                    data: {
+                        reason,
+                        input,
+                        isMapRequest,
+                        requestedMapLocationName,
+                        useWorldService,
+                        mode: settings.aiConfig?.mode,
+                        isMicroservice: isMicroserviceMode()
+                    }
+                });
                 let aiResponse: any;
                 if (useWorldService && isServiceConfigured('world')) {
                     const result = await generateServiceCommands('world', input, baseState, settings);
@@ -2016,17 +3682,80 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                         undefined
                     );
                 }
+                const debugCommands = Array.isArray(aiResponse.tavern_commands) ? aiResponse.tavern_commands : [];
+                const commandSummary = debugCommands.map(cmd => ({
+                    action: (cmd as any)?.action ?? (cmd as any)?.type ?? (cmd as any)?.command,
+                    key: (cmd as any)?.key ?? (cmd as any)?.path
+                }));
+                const hasMapCommand = debugCommands.some(cmd => {
+                    const action = (cmd as any)?.action ?? (cmd as any)?.type ?? (cmd as any)?.command;
+                    return action === 'upsert_exploration_map' || action === 'set_map_visuals';
+                });
+                appendDebugLog({
+                    hid: 'H2',
+                    loc: 'hooks/useGameLogic.ts:handleWorldInfoUpdate',
+                    msg: 'world info update command summary',
+                    data: {
+                        count: debugCommands.length,
+                        hasMapCommand,
+                        rawResponseChars: typeof aiResponse.rawResponse === 'string' ? aiResponse.rawResponse.length : 0,
+                        actions: commandSummary.slice(0, 12)
+                    }
+                });
                 let nextStateForPhoneSync: GameState | null = null;
                 setGameState(prev => {
                     const rawCommands = Array.isArray(aiResponse.tavern_commands) ? aiResponse.tavern_commands : [];
                     const phoneSyncEnabled = !!aiResponse.phone_sync_plan && isPhoneApiConfigured(settings);
-                    const commands = phoneSyncEnabled
+                    let commands = phoneSyncEnabled
                         ? rawCommands.filter(cmd => !(typeof cmd?.key === 'string' && cmd.key.startsWith('gameState.手机')))
                         : rawCommands;
+
+                    if (isMapRequest) {
+                        const locationHint = requestedMapLocationName || resolvePreferredMapLocationName(prev);
+                        commands = commands.map((cmd) => normalizeExplorationMapCommand(cmd as TavernCommand, locationHint));
+                        const hasUpsertMap = commands.some((cmd: any) => {
+                            const action = cmd?.action ?? cmd?.type ?? cmd?.command ?? cmd?.mode;
+                            return action === 'upsert_exploration_map';
+                        });
+                        if (!hasUpsertMap) {
+                            const fallbackMapCmd = buildFallbackExplorationMapCommand(prev, locationHint);
+                            commands = [...commands, fallbackMapCmd];
+                            appendDebugLog({
+                                hid: 'H2',
+                                loc: 'hooks/useGameLogic.ts:handleWorldInfoUpdate',
+                                msg: 'map request auto-injected fallback upsert_exploration_map',
+                                data: {
+                                    reason,
+                                    locationHint
+                                }
+                            });
+                        }
+                    }
+
                     const { newState } = processTavernCommands(prev, commands);
-                    newState.处理中 = false;
-                    nextStateForPhoneSync = newState;
-                    return newState;
+                    let finalState = newState;
+
+                    if (isMapRequest) {
+                        const locationHint = requestedMapLocationName || resolvePreferredMapLocationName(finalState);
+                        if (!hasRenderableStructureForLocation(finalState, locationHint)) {
+                            const fallbackMapCmd = buildFallbackExplorationMapCommand(finalState, locationHint);
+                            const fallbackResult = processTavernCommands(finalState, [fallbackMapCmd]);
+                            finalState = fallbackResult.newState;
+                            appendDebugLog({
+                                hid: 'H2',
+                                loc: 'hooks/useGameLogic.ts:handleWorldInfoUpdate',
+                                msg: 'map structure missing after AI commands, fallback applied',
+                                data: {
+                                    reason,
+                                    locationHint
+                                }
+                            });
+                        }
+                    }
+
+                    finalState.处理中 = false;
+                    nextStateForPhoneSync = finalState;
+                    return finalState;
                 });
                 setDebugLast('__DXC_WORLD_LAST', {
                     ts: Date.now(),
@@ -2048,6 +3777,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 console.error('World info update failed', e);
             } finally {
                 silentUpdateInFlight.current = false;
+                setIsMapUpdating(false);
             }
         };
         if (isMicroserviceMode()) {
@@ -2094,8 +3824,27 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         return 3;
     };
 
-    const handleSilentWorldUpdate = async () => {
-        await handleWorldInfoUpdate('世界情报静默更新', gameState);
+    const resolveForumAutoInterval = (systemSettings?: SystemSettings) => {
+        const worldInterval = resolveWorldUpdateInterval(systemSettings);
+        if (!worldInterval || worldInterval <= 0) return 0;
+        return Math.max(1, worldInterval);
+    };
+
+    const handleSilentWorldUpdate = async (targetLocationName?: unknown) => {
+        const explicitLocationName = typeof targetLocationName === 'string' ? targetLocationName : '';
+        const locationName = explicitLocationName || resolvePreferredMapLocationName(gameState);
+        const updateReason = `请求生成详细的战术地图数据(Tactical Map SVG Layout)，并返回 upsert_exploration_map 写入 ${locationName} 的 MapStructureJSON`;
+        appendDebugLog({
+            hid: 'H1',
+            loc: 'hooks/useGameLogic.ts:handleSilentWorldUpdate',
+            msg: 'silent world update trigger',
+            data: {
+                reason: updateReason,
+                currentTurn: gameState.回合数,
+                nextTurn: gameState.世界?.下次更新回合
+            }
+        });
+        await handleWorldInfoUpdate(updateReason, gameState, { mapTargetLocationName: locationName });
     };
 
     useEffect(() => {
@@ -2186,6 +3935,26 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     ]);
 
     useEffect(() => {
+        const systemSettings = gameState.系统设置 || settings.系统设置;
+        const interval = resolveForumAutoInterval(systemSettings);
+        const currentTurn = typeof gameState.回合数 === 'number' ? gameState.回合数 : 0;
+        if (!interval || interval <= 0 || currentTurn <= 0) return;
+        if (currentTurn % interval !== 0) return;
+        if (lastForumAutoTurnRef.current === currentTurn) return;
+        lastForumAutoTurnRef.current = currentTurn;
+        void handleAutoForumGeneration(gameState);
+    }, [
+        gameState.回合数,
+        gameState.系统设置?.世界更新间隔回合,
+        gameState.系统设置?.更新频率,
+        settings.系统设置?.世界更新间隔回合,
+        settings.系统设置?.更新频率,
+        settings.aiConfig?.mode,
+        settings.aiConfig?.services?.phone?.apiKey,
+        settings.aiConfig?.unified?.apiKey
+    ]);
+
+    useEffect(() => {
         if (!gameState.手机?.待发送 || gameState.手机.待发送.length === 0) return;
         const triggerResult = updatePendingForTriggers(gameState);
         let nextState = gameState;
@@ -2227,7 +3996,25 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             case 'skill': {
                 const isMagic = payload?.__kind === 'MAGIC';
                 const actionLabel = isMagic ? '魔法' : '技能';
-                input = `我发动${actionLabel}【${payload?.名称 || 'Unknown'}】${targetName ? `，目标${targetName}` : ""}。`;
+                const dnd = payload?.__dnd;
+                const dndHints: string[] = [];
+                const formatSigned = (value: number) => (value >= 0 ? `+${value}` : `${value}`);
+                if (dnd?.判定类型) dndHints.push(`检定:${dnd.判定类型}`);
+                if (dnd?.主属性) {
+                    const mod = Number(dnd.命中加值 ?? dnd.属性修正 ?? 0);
+                    dndHints.push(`主属性:${dnd.主属性}${formatSigned(mod)}`);
+                }
+                if (Number.isFinite(dnd?.固定DC)) dndHints.push(`DC:${dnd.固定DC}`);
+                if (dnd?.伤害骰) {
+                    const bonus = Number(dnd.附加伤害 || 0);
+                    dndHints.push(`伤害:${dnd.伤害骰}${bonus !== 0 ? formatSigned(bonus) : ''}`);
+                }
+                if (dnd?.推荐命令) dndHints.push(`推荐命令:${dnd.推荐命令}`);
+                const hintText = dndHints.length > 0 ? `【DND参数 ${dndHints.join(' | ')}】` : '';
+                const commandHint = dnd?.推荐命令
+                    ? `请优先返回结构化命令 ${dnd.推荐命令} 并写入 gameState.战斗.判定事件。`
+                    : '';
+                input = `我发动${actionLabel}【${payload?.名称 || 'Unknown'}】${targetName ? `，目标${targetName}` : ""}。${hintText}${commandHint}`;
                 break;
             }
             case 'item': input = `我使用道具【${payload?.名称 || 'Unknown'}】。`; break;
@@ -2253,7 +4040,10 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         turnIndex: number,
         logsForResponse: LogEntry[]
     ) => {
-        const rawCommands = Array.isArray(response?.tavern_commands) ? response.tavern_commands : [];
+        const rawCommands = augmentCommandsWithStructuredCombatPayload(
+            response,
+            Array.isArray(response?.tavern_commands) ? response.tavern_commands : []
+        );
         const phoneSyncEnabled = !!(response as any)?.phone_sync_plan && isPhoneApiConfigured(settings);
         const commands = phoneSyncEnabled
             ? rawCommands.filter(cmd => !(typeof cmd?.key === 'string' && cmd.key.startsWith('gameState.手机')))
@@ -2411,10 +4201,11 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         gameState, setGameState, settings, setSettings,
         commandQueue, pendingCommands, addToQueue, removeFromQueue, currentOptions, lastAIResponse, lastAIThinking, isProcessing, isStreaming, isPhoneProcessing, phoneProcessingThreadId, phoneProcessingScope, draftInput, setDraftInput,
         memorySummaryState, confirmMemorySummary, applyMemorySummary, cancelMemorySummary,
-        handleAIInteraction, stopInteraction, handlePlayerAction, handlePlayerInput, handleSendMessage, handleCreateMoment, handleCreatePublicPost, handleReplyForumPost, handleLikeForumPost, handleCreateThread, handleMarkThreadRead, handleSilentWorldUpdate, handleWaitForPhoneReply, saveSettings, manualSave, loadGame, updateConfidant, updateMemory,
+        handleAIInteraction, stopInteraction, handlePlayerAction, handlePlayerInput, handleSendMessage, handleCreateMoment, handleCreatePublicPost, handleReplyForumPost, handleLikeForumPost, handleCreateThread, handleMarkThreadRead, handleSilentWorldUpdate, handleManualForumRefresh, handleWaitForPhoneReply, saveSettings, manualSave, loadGame, updateConfidant, updateMemory,
         handleReroll, handleEditLog, handleDeleteLog, handleEditUserLog, handleUpdateLogText, handleUserRewrite, handleDeleteTask,
         handleEditPhoneMessage, handleDeletePhoneMessage,
         phoneNotifications,
+        isMapUpdating,
         error, setError
     };
 };

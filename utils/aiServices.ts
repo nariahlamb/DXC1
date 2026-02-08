@@ -1,6 +1,5 @@
 import { AppSettings, GameState } from "../types";
-import type { AppSettings, GameState } from "../types";
-import { P_NPC_BACKLINE, P_WORLD_SERVICE } from "../prompts";
+import { P_NPC_BACKLINE, P_WORLD_SERVICE, P_LOOT_SYSTEM, P_NPC_MEMORY } from "../prompts";
 import { extractServiceCommands } from "./aiJson";
 import { dispatchAIRequest, resolveServiceConfig } from "./aiDispatch";
 
@@ -9,17 +8,18 @@ export const SERVICE_BASE_PROMPT = [
     '输出要求：只允许输出单一JSON对象，且仅包含 tavern_commands 数组。',
     '禁止输出 logs、shortTerm、thinking、narrative、phone_sync_plan 或任何叙事文本。',
     '若无更新，返回 {"tavern_commands": []}。',
-    '命令仅允许 set/add/push/delete，路径必须以 gameState. 开头。'
+    '常规命令允许 set/add/push/delete，路径必须以 gameState. 开头。',
+    '扩展命令允许使用 command/type/action 字段；世界地图场景可使用 upsert_exploration_map。'
 ].join('\n');
 
 export const SERVICE_ROLE_RULES: Record<string, string> = {
-    social: '职责：社交互动补全（好感度、关系状态、NPC记忆补漏）。禁止修改世界事件与战斗数值。',
+    social: '职责：社交互动补全（好感度、关系状态、NPC记忆补漏）。重要：更新NPC记忆时必须使用 push 指令追加新条目(InteractionMemory对象)，严禁使用 set 指令覆盖原有记忆列表。',
     npcSync: '职责：NPC在场与坐标同步（是否在场、坐标、位置详情）。禁止修改好感度与记忆。',
     npcBrain: '职责：NPC行动决策与后台跟踪（gameState.世界.NPC后台跟踪）。禁止直接推动主剧情。',
-    world: '职责：世界动态更新（头条新闻、传闻、神会、世界事件、下次更新回合）。',
+    world: '职责：世界动态更新（头条新闻、传闻、神会、世界事件、下次更新回合）+ 探索地图结构（upsert_exploration_map）。',
     memory: '职责：记忆总结与归档（短转中/中转长）。',
     phone: '职责：智能终端消息与通知生成。',
-    state: '职责：通用状态更新（当前地点/游戏时间/任务/背包/战斗/剧情等）。禁止输出叙事文本。',
+    state: '职责：通用状态更新（必须同步更新当前地点/游戏时间/任务/背包/战利品/战斗/剧情等）。若Thinking中地点变更，必须输出 gameState.当前地点 更新指令。若输出社交离场(是否在场=false)，必须同时 push 对应 NPC 记忆。更新社交数据时优先使用 upsert_npc（按姓名）或严格使用上下文提供的索引，不得猜测索引。若将任务置为 completed 且当前无 active 任务，必须新增至少一个 active 任务与剧情引导保持一致。禁止输出叙事文本。战利品必须优先放入 gameState.公共战利品。',
     story: '职责：主叙事（仅供参考，微服务不应调用）。'
 };
 
@@ -30,10 +30,20 @@ const resolveServicePrompt = (serviceKey: string, settings: AppSettings): string
         if (mod) return mod.isActive === false ? '' : (mod.content || P_NPC_BACKLINE);
         return P_NPC_BACKLINE;
     }
+    if (serviceKey === 'social') {
+        const mod = modules.find(m => m.id === 'dyn_npc_mem');
+        if (mod) return mod.isActive === false ? '' : (mod.content || P_NPC_MEMORY);
+        return P_NPC_MEMORY;
+    }
     if (serviceKey === 'world') {
         const mod = modules.find(m => m.id === 'svc_world_service');
         if (mod) return mod.isActive === false ? '' : (mod.content || P_WORLD_SERVICE);
         return P_WORLD_SERVICE;
+    }
+    if (serviceKey === 'state') {
+        const mod = modules.find(m => m.id === 'sys_loot');
+        if (mod) return mod.isActive === false ? '' : (mod.content || P_LOOT_SYSTEM);
+        return P_LOOT_SYSTEM;
     }
     return '';
 };
@@ -46,7 +56,9 @@ export const buildServiceContext = (serviceKey: string, gameState: GameState) =>
         当前楼层: gameState.当前楼层,
         世界坐标: gameState.世界坐标
     };
-    const socialBrief = (gameState.社交 || []).map(c => ({
+    const socialBrief = (gameState.社交 || []).map((c, index) => ({
+        索引: index,
+        ID: c.id,
         姓名: c.姓名,
         是否在场: c.是否在场,
         位置详情: c.位置详情,
@@ -55,7 +67,7 @@ export const buildServiceContext = (serviceKey: string, gameState: GameState) =>
         关系状态: c.关系状态,
         是否队友: c.是否队友,
         特别关注: c.特别关注,
-        记忆末条: c.记忆 && c.记忆.length > 0 ? c.记忆[c.记忆.length - 1].内容 : ''
+        近期记忆: c.记忆 && c.记忆.length > 0 ? c.记忆.slice(-3).map(m => m.内容) : []
     }));
     if (serviceKey === 'npcSync') {
         return {
@@ -88,6 +100,9 @@ export const buildServiceContext = (serviceKey: string, gameState: GameState) =>
             剧情: gameState.剧情 || {},
             战斗: gameState.战斗 || {},
             背包: gameState.背包 || [],
+            公共战利品: gameState.公共战利品 || [],
+            战利品: gameState.战利品 || [],
+            战利品背负者: gameState.战利品背负者 || '',
             社交: socialBrief
         };
     }
@@ -100,9 +115,41 @@ export const buildServiceContext = (serviceKey: string, gameState: GameState) =>
         };
     }
     if (serviceKey === 'world') {
+        const mapData = gameState.地图;
+        const mapPayload = mapData ? {
+            config: mapData.config,
+            macroLocations: (mapData.macroLocations || []).map(loc => ({
+                id: loc.id,
+                name: loc.name,
+                coordinates: loc.coordinates,
+                area: loc.area,
+                size: loc.size,
+                floor: loc.floor
+            })),
+            midLocations: (mapData.midLocations || []).map(loc => ({
+                id: loc.id,
+                name: loc.name,
+                parentId: loc.parentId,
+                coordinates: loc.coordinates,
+                area: loc.area,
+                size: loc.size,
+                floor: loc.floor,
+                mapStructure: loc.mapStructure
+            })),
+            smallLocations: (mapData.smallLocations || []).map(loc => ({
+                id: loc.id,
+                name: loc.name,
+                parentId: loc.parentId,
+                coordinates: loc.coordinates,
+                area: loc.area,
+                floor: loc.floor,
+                mapStructure: loc.mapStructure
+            }))
+        } : undefined;
         return {
             ...base,
-            世界: gameState.世界 || {}
+            世界: gameState.世界 || {},
+            地图: mapPayload
         };
     }
     if (serviceKey === 'memory') {
@@ -155,7 +202,10 @@ export const generateServiceCommands = async (
 ): Promise<{ tavern_commands: any[]; rawResponse: string; repairNote?: string }> => {
     const systemPrompt = buildServicePrompt(serviceKey, input, gameState, settings);
     const userContent = `Service Input: ${input}`;
-    const config = resolveServiceConfig(settings, serviceKey);
+    const config = resolveServiceConfig(settings, serviceKey, { strictService: true });
+    if (!config?.apiKey) {
+        return { tavern_commands: [], rawResponse: '' };
+    }
     const rawText = await dispatchAIRequest(
         config,
         systemPrompt,
