@@ -654,6 +654,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                         log={log} 
                         isLatest={globalIndex === logs.length - 1} 
                         playerStats={playerStats} 
+                        playerName={playerStats?.姓名}
                         confidants={confidants}
                         onEditClick={handleEditAIClick}
                         onDelete={onDeleteLog}

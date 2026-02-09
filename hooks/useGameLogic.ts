@@ -19,6 +19,7 @@ import { useMemorySummaryManager } from './gameLogic/memorySummary';
 import { getManagedJson, getSaveStorageKey, loadMemoryState, saveMemoryState, saveSlotToStorage, loadGlobalSystemSettings } from '../utils/storage/storageAdapter';
 import { parseMapStructure } from '../utils/mapStructure';
 import { applyTurnTransaction } from '../utils/taverndb/turnTransaction';
+import { replaceUserPlaceholders, replaceUserPlaceholdersDeep, resolvePlayerName } from '../utils/userPlaceholder';
 import {
     handleSetEncounterRows,
     handleUpsertBattleMapRows,
@@ -527,6 +528,8 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     };
 
     const updateStateByPath = (state: any, path: string, value: any, action: string): { success: boolean, error?: string } => {
+        const currentPlayerName = resolvePlayerName(state?.角色?.姓名);
+        const normalizedValue = replaceUserPlaceholdersDeep(value, currentPlayerName);
         const normalizedAction = String(action || '').trim().toLowerCase();
         const rawPath = String(path || '').trim();
         if (!rawPath) return { success: false, error: 'Empty path' };
@@ -593,14 +596,14 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         const lastKey = parts[parts.length - 1];
         try {
             if (normalizedAction === 'set') {
-                if (lastKey === '记忆' && !Array.isArray(value)) {
+                if (lastKey === '记忆' && !Array.isArray(normalizedValue)) {
                     const memoryList = Array.isArray(current[lastKey]) ? current[lastKey] : [];
-                    const normalizedEntry = typeof value === 'string'
-                        ? { 内容: value, 时间戳: state?.游戏时间 || '未知' }
-                        : (value && typeof value === 'object'
+                    const normalizedEntry = typeof normalizedValue === 'string'
+                        ? { 内容: replaceUserPlaceholders(normalizedValue, currentPlayerName), 时间戳: state?.游戏时间 || '未知' }
+                        : (normalizedValue && typeof normalizedValue === 'object'
                             ? {
-                                内容: String((value as any).内容 ?? (value as any).content ?? ''),
-                                时间戳: String((value as any).时间戳 ?? (value as any).timestamp ?? state?.游戏时间 ?? '未知')
+                                内容: replaceUserPlaceholders(String((normalizedValue as any).内容 ?? (normalizedValue as any).content ?? ''), currentPlayerName),
+                                时间戳: String((normalizedValue as any).时间戳 ?? (normalizedValue as any).timestamp ?? state?.游戏时间 ?? '未知')
                             }
                             : null);
                     if (normalizedEntry && normalizedEntry.内容) {
@@ -609,19 +612,19 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                         current[lastKey] = memoryList;
                     }
                 } else {
-                    current[lastKey] = value;
+                    current[lastKey] = normalizedValue;
                 }
             }
             else if (normalizedAction === 'add') {
                 const oldVal = current[lastKey] || 0;
-                if (typeof oldVal === 'number') current[lastKey] = oldVal + (typeof value === 'number' ? value : parseFloat(value) || 0);
+                if (typeof oldVal === 'number') current[lastKey] = oldVal + (typeof normalizedValue === 'number' ? normalizedValue : parseFloat(normalizedValue as any) || 0);
             } else if (normalizedAction === 'push') {
                 if (!Array.isArray(current[lastKey])) {
                     if (current[lastKey] === undefined) current[lastKey] = [];
                     else return { success: false, error: `Target '${lastKey}' is not array` };
                 }
                 if (lastKey === '背包' || rawPath.includes('inventory') || lastKey === '公共战利品' || lastKey === '战利品') {
-                    const newItem = value as InventoryItem;
+                    const newItem = normalizedValue as InventoryItem;
                     const compItem: InventoryItem = { ...newItem, id: newItem.id, 名称: newItem.名称, 描述: newItem.描述, 数量: newItem.数量 || 1, 类型: newItem.类型 || 'loot' };
 
                     // Prefer id-based merge when available
@@ -642,11 +645,18 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                         if (!compItem.id) compItem.id = generateNextId("Item", current[lastKey]);
                         current[lastKey].push(compItem);
                     }
-                } else if (lastKey === '记忆' && Array.isArray(value)) {
-                    current[lastKey].push(...value);
+                } else if (lastKey === '记忆' && Array.isArray(normalizedValue)) {
+                    const normalizedMemories = normalizedValue.map((entry: any) => {
+                        if (!entry || typeof entry !== 'object') return entry;
+                        return {
+                            ...entry,
+                            内容: replaceUserPlaceholders(String(entry.内容 ?? entry.content ?? ''), currentPlayerName)
+                        };
+                    });
+                    current[lastKey].push(...normalizedMemories);
                 } else if (lastKey === '社交' || rawPath.includes('社交') && !rawPath.includes('.')) {
                     // A-XXX FIX: Default 是否在场 to true for new NPCs via push so they appear in "周围的人"
-                    const npcData = value && typeof value === 'object' ? value : {};
+                    const npcData = normalizedValue && typeof normalizedValue === 'object' ? normalizedValue : {};
                     const newNpc = {
                         记忆: [],
                         好感度: 0,
@@ -661,7 +671,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     };
                     current[lastKey].push(newNpc);
                 } else {
-                    current[lastKey].push(value);
+                    current[lastKey].push(normalizedValue);
                 }
             } else if (normalizedAction === 'delete') {
                if (Array.isArray(current) && !isNaN(parseInt(lastKey))) current.splice(parseInt(lastKey), 1);
@@ -1610,7 +1620,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         playerName: string,
         roundNumber: number
     ) => {
-        const resolvedPlayerName = String(playerName || '{{user}}').trim() || '{{user}}';
+        const resolvedPlayerName = resolvePlayerName(playerName);
         const npcReply = (logs || [])
             .find(log => log?.sender === npcName && typeof log?.text === 'string')
             ?.text || '';
@@ -1657,7 +1667,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 input,
                 logs,
                 nextState.当前地点 || prevState.当前地点 || '当前地点',
-                nextState.角色?.姓名 || prevState.角色?.姓名 || '{{user}}',
+                nextState.角色?.姓名 || prevState.角色?.姓名 || '玩家',
                 roundNumber
             );
             const timestamp = nextState.游戏时间 || prevState.游戏时间 || '未知';

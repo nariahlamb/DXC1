@@ -237,32 +237,12 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
 
       const resolved = resolveDailyMapViewState(mapData, locationName, floorValue, props.currentPos);
 
-      let nextViewMode: 'macro' | 'mid' = resolved.viewMode;
-      let nextActiveMid = resolved.activeMid;
-      let nextSelectedMidId = resolved.selectedMidId;
-      let nextSelectedMacroId = resolved.selectedMacroId || resolved.activeMid?.parentId || null;
-
-      if (nextViewMode === 'mid') {
-          const preferredMidId = pickDefaultMidId(nextSelectedMacroId, locationName);
-          const preferredMid = preferredMidId
-              ? midLocations.find(item => item.id === preferredMidId) || null
-              : null;
-
-          if (preferredMid) {
-              nextActiveMid = preferredMid;
-              nextSelectedMidId = preferredMid.id;
-              nextSelectedMacroId = preferredMid.parentId || nextSelectedMacroId;
-          } else {
-              nextViewMode = 'macro';
-              nextActiveMid = null;
-              nextSelectedMidId = null;
-          }
-      }
-
-      setViewMode(nextViewMode);
-      setActiveMid(nextViewMode === 'mid' ? nextActiveMid : null);
-      setSelectedMacroId(nextSelectedMacroId);
-      setSelectedMidId(nextViewMode === 'mid' ? nextSelectedMidId : null);
+      // 对齐 PC MapModal：直接使用 resolveDailyMapViewState 的结果，
+      // 避免在 smallLocation 场景下被二次回退到错误 mid（常表现为“公会本部”）。
+      setViewMode(resolved.viewMode);
+      setActiveMid(resolved.activeMid);
+      setSelectedMacroId(resolved.selectedMacroId);
+      setSelectedMidId(resolved.selectedMidId);
   };
 
   const selectMacroById = (id: string) => {

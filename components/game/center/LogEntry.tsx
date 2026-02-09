@@ -3,6 +3,7 @@ import React from 'react';
 import { LogEntry, CharacterStats, Confidant } from '../../../types';
 import { Edit2, Terminal, Trash2, Sparkles } from 'lucide-react';
 import { getAvatarColor } from '../../../utils/uiUtils';
+import { replaceUserPlaceholders } from '../../../utils/userPlaceholder';
 
 interface LogEntryProps {
   log: LogEntry;
@@ -17,6 +18,7 @@ interface LogEntryProps {
   showAiToolbar?: boolean; 
   isHellMode?: boolean;
   onAvatarClick?: (target: { type: 'PLAYER' | 'NPC', name?: string }) => void;
+  playerName?: string;
 }
 
 
@@ -121,7 +123,7 @@ const NpcNode = ({ content, children, senderName, confidants, textSizeClass, ren
     );
 };
 
-export const LogEntryItem = React.memo<LogEntryProps>(({
+export const LogEntryItem = React.memo<LogEntryProps>(({ 
     log,
     isLatest,
     playerStats,
@@ -133,14 +135,16 @@ export const LogEntryItem = React.memo<LogEntryProps>(({
     fontSize = 'medium',
     showAiToolbar = false,
     isHellMode = false,
-    onAvatarClick
+    onAvatarClick,
+    playerName
 }) => {
     const senderName = log.sender || "System";
     const isNarrator = ['旁白', 'narrator', 'narrative', 'scene', '环境'].includes(senderName.toLowerCase());
     const isSystem = ['system', '系统', 'hint', 'guide'].includes(senderName.toLowerCase());
     const isPlayer = senderName === 'player';
     
-    const content = log.text || "";
+    const resolvedPlayerName = String(playerName || playerStats?.姓名 || '').trim() || '玩家';
+    const content = replaceUserPlaceholders(log.text || "", resolvedPlayerName);
     const isPrimaryAiLog = !!log.rawResponse;
     const isAiLog = !isPlayer && isPrimaryAiLog;
     const showAiActions = isAiLog && aiActionAnchor;

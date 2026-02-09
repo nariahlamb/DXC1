@@ -8,6 +8,7 @@ import clsx from 'clsx';
 import { normalizeForumBoards, normalizeForumPosts } from '../../../utils/normalizers';
 import { CommsHubView } from './social/CommsHubView';
 import { ContactsView } from './social/ContactsView';
+import { replaceUserPlaceholders, resolvePlayerName } from '../../../utils/userPlaceholder';
 
 interface SocialPhoneModalProps {
   isOpen: boolean;
@@ -79,6 +80,7 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
   onUpdateSettings
 }) => {
   const phone = phoneState || DEFAULT_PHONE;
+  const resolvedPlayerName = resolvePlayerName(playerName);
   const [activeTab, setActiveTab] = useState<PhoneTab>(initialTab);
   const [showSettings, setShowSettings] = useState(false);
   const [chatType, setChatType] = useState<ChatType>('private');
@@ -653,7 +655,7 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
                         {isSystem ? (
                           <div className="text-center my-2">
                             <div className="inline-block bg-zinc-800/50 border border-zinc-700 text-zinc-400 text-[10px] px-3 py-1 rounded-full backdrop-blur-sm">
-                              {msg.内容}
+                              {replaceUserPlaceholders(msg.内容 || '', resolvedPlayerName)}
                             </div>
                           </div>
                         ) : (
@@ -667,7 +669,7 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
                                   {msg.引用.发送者 ? `${msg.引用.发送者}: ` : ''}{msg.引用.内容}
                                 </div>
                               )}
-                              <div className="whitespace-pre-wrap break-words">{msg.内容}</div>
+                              <div className="whitespace-pre-wrap break-words">{replaceUserPlaceholders(msg.内容 || '', resolvedPlayerName)}</div>
                               {msg.图片描述 && (
                                 <div className="mt-2 w-full h-24 bg-black/40 flex flex-col items-center justify-center text-zinc-500 border border-zinc-700/50 rounded-lg">
                                   <ImageIcon size={18} className="mb-1 text-zinc-600" />
@@ -876,7 +878,7 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
                              <div className="text-[9px] text-zinc-600">Memory #{viewingContact.记忆.length - idx}</div>
                           </div>
                           <p className="text-xs text-zinc-300 leading-relaxed font-serif italic selection:bg-pink-500/30">
-                            "{mem.内容}"
+                            "{replaceUserPlaceholders(mem.内容 || '', resolvedPlayerName)}"
                           </p>
                         </div>
                       ))}
@@ -1274,7 +1276,7 @@ const ForumPostCard: React.FC<{ post: ForumPost; onOpen: () => void; onLike?: ()
     
     <div className="mb-2">
         <h3 className="text-sm font-bold text-zinc-100 mb-1 leading-snug">{post.标题}</h3>
-        <p className="text-xs text-zinc-400 line-clamp-3 leading-relaxed">{post.内容}</p>
+        <p className="text-xs text-zinc-400 line-clamp-3 leading-relaxed">{replaceUserPlaceholders(post.内容 || '', resolvedPlayerName)}</p>
         
         {post.图片描述 && (
              <div className="mt-2 flex items-center gap-2 bg-zinc-900 p-2 rounded border border-zinc-800/50 max-w-[80%]">
@@ -1321,7 +1323,7 @@ const ForumThreadView = ({ post, replyText, onReplyChange, onReply, onBack, onLi
           <span>{post.发布者}</span>
           <span>{post.时间戳 || '未知'}</span>
         </div>
-        <p className="text-xs text-zinc-300 mt-2 leading-relaxed">{post.内容}</p>
+        <p className="text-xs text-zinc-300 mt-2 leading-relaxed">{replaceUserPlaceholders(post.内容 || '', resolvedPlayerName)}</p>
         {post.图片描述 && (
           <div className="w-full h-24 bg-black/40 flex flex-col items-center justify-center text-zinc-500 border border-zinc-800 mt-3 rounded-sm">
             <ImageIcon size={20} className="mb-1 text-zinc-600" />
@@ -1336,7 +1338,7 @@ const ForumThreadView = ({ post, replyText, onReplyChange, onReply, onBack, onLi
               <span>{reply.楼层}楼 · {reply.发布者}</span>
               <span>{reply.时间戳 || '未知'}</span>
             </div>
-            <p className="text-xs text-zinc-300 mt-1">{reply.内容}</p>
+            <p className="text-xs text-zinc-300 mt-1">{replaceUserPlaceholders(reply.内容 || '', resolvedPlayerName)}</p>
           </div>
         ))
       ) : (
@@ -1375,7 +1377,7 @@ const PostCard = ({ post, isForum }: { post: PhonePost; isForum?: boolean }) => 
     </div>
 
     <p className="text-xs text-zinc-300 font-sans leading-relaxed mb-3">
-      {post.内容}
+      {replaceUserPlaceholders(post.内容 || '', resolvedPlayerName)}
     </p>
 
     {post.图片描述 && (

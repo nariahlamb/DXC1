@@ -2,6 +2,7 @@ import { AppSettings, GameState } from "../types";
 import { P_NPC_BACKLINE, P_WORLD_SERVICE, P_LOOT_SYSTEM, P_NPC_MEMORY } from "../prompts";
 import { extractServiceCommands } from "./aiJson";
 import { dispatchAIRequest, resolveServiceConfig } from "./aiDispatch";
+import { replaceUserPlaceholders, resolvePlayerName } from "./userPlaceholder";
 
 export const SERVICE_BASE_PROMPT = [
     '你是后台微服务AI，只负责结构化状态更新。',
@@ -173,7 +174,8 @@ export const buildServiceContext = (serviceKey: string, gameState: GameState) =>
 export const buildServicePrompt = (serviceKey: string, input: string, gameState: GameState, settings: AppSettings): string => {
     const roleRule = SERVICE_ROLE_RULES[serviceKey] || '职责：通用后台任务。';
     const context = buildServiceContext(serviceKey, gameState);
-    const servicePrompt = resolveServicePrompt(serviceKey, settings);
+    const playerName = resolvePlayerName(gameState.角色?.姓名 || 'Player');
+    const servicePrompt = replaceUserPlaceholders(resolveServicePrompt(serviceKey, settings), playerName);
     // Only include essential world modules for services, or even better, NONE if they don't need it.
     // Services mostly need context (where am I, who is here) rather than lore (history of Orario).
     // Let's include only 'System' (Data Struct) and maybe 'World Foundation' if strictly needed.
@@ -185,7 +187,7 @@ export const buildServicePrompt = (serviceKey: string, input: string, gameState:
     // We'll keep it empty to save context, relying on 'context' object.
     const worldview = '';
 
-    return [
+    const prompt = [
         SERVICE_BASE_PROMPT,
         `服务标识: ${serviceKey}`,
         roleRule,
@@ -194,6 +196,7 @@ export const buildServicePrompt = (serviceKey: string, input: string, gameState:
         `[上下文]\n${JSON.stringify(context, null, 2)}`,
         `[服务输入]\n${input}`
     ].filter(Boolean).join('\n\n');
+    return replaceUserPlaceholders(prompt, playerName);
 };
 
 export const generateServiceCommands = async (

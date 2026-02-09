@@ -3,6 +3,7 @@ import { AppSettings, ContextModuleConfig, ContextModuleType, GameState, PromptM
 import { DEFAULT_MEMORY_CONFIG } from "./aiDefaults";
 import { constructCombatContext, constructInventoryContext, constructMapBaseContext, constructMapContext, constructMemoryContext, constructPhoneContext, constructPhoneEnvironmentBrief, constructPhoneMemoryBrief, constructPhoneNarrativeBackdrop, constructPhoneSocialBrief, constructPhoneStoryBrief, constructPhoneTrackingBrief, constructPhoneWorldBrief, constructPhoneWorldview, constructSocialContext, constructTaskContext, constructWorldContext, buildPlayerDataContext } from "./aiContext";
 import { Difficulty } from "../types/enums";
+import { replaceUserPlaceholders, resolvePlayerName } from "./userPlaceholder";
 
 const isCotModule = (mod: PromptModule) => mod.id === 'cot_logic' || mod.group === 'COT思维链';
 const SERVICE_ONLY_PROMPT_IDS = new Set(['svc_intersection_precheck', 'svc_npc_backline', 'svc_world_service']);
@@ -316,15 +317,8 @@ export const assembleFullPrompt = (
     appendModules('COMMAND_HISTORY');
     appendModules('USER_INPUT');
 
-    const userName = (gameState.角色?.姓名 || '').trim() || '玩家';
-    const variableMap: Record<string, string> = {
-        user: userName,
-        player: userName
-    };
-    Object.entries(variableMap).forEach(([key, value]) => {
-        const pattern = new RegExp(`{{\\s*${key}\\s*}}`, 'gi');
-        fullContent = fullContent.replace(pattern, value);
-    });
+    const userName = resolvePlayerName(gameState.角色?.姓名);
+    fullContent = replaceUserPlaceholders(fullContent, userName);
     const unresolvedPlaceholders: string[] = [];
     if (/<玩家>/.test(fullContent)) unresolvedPlaceholders.push('<玩家>');
     if (/{{\\s*user\\s*}}/i.test(fullContent)) unresolvedPlaceholders.push('{{user}}');
@@ -341,13 +335,14 @@ export const assemblePhonePrompt = (
     gameState: GameState,
     settings: AppSettings
 ): string => {
+    const playerName = resolvePlayerName(gameState.角色?.姓名 || 'Player');
     const isPublicScope = /\[PHONE_POST\]|\[FORUM_AUTO\]|\[手机\/公共频道\]/i.test(playerInput || '');
     const phoneContext = constructPhoneContext(gameState.手机, {
         perThreadLimit: isPublicScope ? 8 : 10,
         includeMoments: true,
         includePublicPosts: true,
         forumLimit: isPublicScope ? 4 : 6,
-        playerName: gameState.角色?.姓名 || 'Player'
+        playerName
     });
     const socialBrief = constructPhoneSocialBrief(gameState.社交, { redactLocation: isPublicScope });
     const trackingBrief = constructPhoneTrackingBrief(gameState, { redactLocation: isPublicScope });
@@ -358,7 +353,7 @@ export const assemblePhonePrompt = (
     const worldview = constructPhoneWorldview(settings);
     const memoryBrief = constructPhoneMemoryBrief(gameState.记忆);
     const cot = P_PHONE_COT || "";
-    return [
+    const fullContent = [
         P_PHONE_SYSTEM,
         cot,
         worldview,
@@ -372,6 +367,7 @@ export const assemblePhonePrompt = (
         phoneContext,
         `[用户输入]\n${playerInput}`
     ].filter(Boolean).join('\n\n');
+    return replaceUserPlaceholders(fullContent, playerName);
 };
 
 export const isCotModulePublic = isCotModule;
