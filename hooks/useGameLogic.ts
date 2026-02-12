@@ -854,7 +854,9 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     const isTableManagedLegacyPath = (rawPath: unknown): boolean => {
         const normalized = String(rawPath || '').trim();
         if (!normalized) return false;
-        return TABLE_MANAGED_LEGACY_PATH_PREFIXES.some((prefix) => normalized === prefix || normalized.startsWith(`${prefix}.`));
+        return TABLE_MANAGED_LEGACY_PATH_PREFIXES.some(
+            (prefix) => normalized === prefix || normalized.startsWith(`${prefix}.`) || normalized.startsWith(`${prefix}[`)
+        );
     };
 
     const updateStateByPath = (state: any, path: string, value: any, action: string): { success: boolean, error?: string } => {
@@ -3028,6 +3030,8 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     // B-002 FIX: Check validation results and log errors to system logs
                     if (result && !result.success && result.error) {
                         const sheetId = String((cmd as any)?.value?.sheetId || '').trim();
+                        const normalizedLegacyKey = normalizeLegacyBusinessPath(normalizedKey);
+                        const isLegacyTableManagedKey = !!normalizedLegacyKey && isTableManagedLegacyPath(normalizedLegacyKey);
                         const softSheetFail = normalizedAction === 'upsert_sheet_rows'
                             && (
                                 sheetId === 'LOG_Summary'
@@ -3038,10 +3042,12 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                                 || sheetId === 'WORLD_Rumors'
                                 || sheetId === 'WORLD_Denatus'
                                 || sheetId === 'WORLD_WarGame'
+                                || isLegacyTableManagedKey
                             );
                         const softFail = SOFT_VALIDATION_ACTIONS.has(normalizedAction) || softSheetFail;
-                        const msgPrefix = softFail ? '指令已跳过' : '指令验证失败';
-                        const errorMsg = `${msgPrefix} [${normalizedAction}]: ${result.error}`;
+                        const errorMsg = softFail
+                            ? `指令已跳过 [${normalizedAction}]：已按兼容策略忽略该指令。`
+                            : `指令验证失败 [${normalizedAction}]: ${result.error}`;
                         console.warn(errorMsg);
                         if (!softFail) {
                             hasError = true;

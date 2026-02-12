@@ -405,4 +405,49 @@ describe('memory service log table fill', () => {
       expect(result.current.gameState.游戏时间).toBe('第1日 07:05');
     });
   });
+
+  it('keeps valid legacy updates when a rumor field legacy command cannot be bridged', async () => {
+    (generateDungeonMasterResponse as any).mockResolvedValueOnce({
+      logs: [{ sender: '旁白', text: '你向路边商贩打听了情报。' }],
+      tavern_commands: [
+        {
+          action: 'upsert_sheet_rows',
+          key: 'gameState.游戏时间',
+          value: '第1日 07:10'
+        },
+        {
+          action: 'upsert_sheet_rows',
+          key: 'gameState.社交',
+          value: {
+            id: 'Char_Vendor_Dole',
+            姓名: '多尔',
+            是否在场: true,
+            当前位置: '欧拉丽南大街',
+            所在位置: '欧拉丽南大街',
+            位置详情: '欧拉丽南大街'
+          }
+        },
+        {
+          action: 'upsert_sheet_rows',
+          key: 'gameState.世界.街头传闻[0].传播度',
+          value: 60
+        }
+      ],
+      shortTerm: '测试短记忆',
+      rawResponse: '{\"ok\":true}'
+    });
+    (generateServiceCommands as any).mockResolvedValue({ tavern_commands: [], rawResponse: '{\"tavern_commands\":[]}' });
+
+    const state = createNewGameState('Tester', '男', 'Human') as any;
+    const { result } = renderHook(() => useGameLogic(state));
+
+    await act(async () => {
+      await result.current.handleAIInteraction('继续行动', 'ACTION', [], undefined, true);
+    });
+
+    await waitFor(() => {
+      expect(result.current.gameState.游戏时间).toBe('第1日 07:10');
+      expect((result.current.gameState.社交 || []).some((npc: any) => npc.id === 'Char_Vendor_Dole')).toBe(true);
+    });
+  });
 });
