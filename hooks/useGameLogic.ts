@@ -155,12 +155,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
 const MICROSERVICE_PRIORITIES: Record<string, number> = {
     state: 0,
-    npcSync: 1,
-    social: 2,
-    npcBrain: 3,
-    world: 4,
-    phone: 5,
-    memory: 6
+    memory: 1,
+    npcSync: 2,
+    social: 3,
+    npcBrain: 4,
+    world: 5,
+    phone: 6
 };
 
 const MEMORY_FILL_BATCH_SIZE = 3;
@@ -1666,11 +1666,94 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 return parsed;
             }
             if (action === 'upsert_sheet_rows') {
-                const payload = asRecord(parsed) || {};
+                const payloadArray = Array.isArray(parsed)
+                    ? parsed
+                        .map((item) => asRecord(item))
+                        .filter((item): item is Record<string, unknown> => !!item)
+                    : [];
+                const payload = asRecord(parsed) || payloadArray[0] || {};
                 const sheetId = String(payload.sheetId ?? cmd?.sheetId ?? '').trim();
                 const keyField = String(payload.keyField ?? cmd?.keyField ?? '').trim();
-                const rows = unwrapRows(payload.rows ?? payload.value ?? cmd?.rows ?? cmd?.data ?? cmd?.payload ?? parsed);
-                if (!sheetId) return parsed;
+                const explicitRows = payload.rows ?? payload.value ?? payload.data ?? payload.payload ?? cmd?.rows ?? cmd?.data ?? cmd?.payload;
+                let rows = unwrapRows(explicitRows ?? parsed);
+                if (sheetId && payloadArray.length > 1) {
+                    const sameSheetPayloads = payloadArray.filter((item) => String(item.sheetId ?? '').trim() === sheetId);
+                    if (sameSheetPayloads.length > 1) {
+                        rows = sameSheetPayloads.flatMap((item) => unwrapRows(item.rows ?? item.value ?? item.data ?? item.payload));
+                    }
+                }
+                if (!sheetId) {
+                    const canonicalKey = normalizeLegacyBusinessPath(cmd?.key ?? cmd?.path);
+                    if (
+                        canonicalKey === 'gameState.当前地点'
+                        || canonicalKey === 'gameState.当前日期'
+                        || canonicalKey === 'gameState.游戏时间'
+                        || canonicalKey === 'gameState.上轮时间'
+                        || canonicalKey === 'gameState.流逝时长'
+                        || canonicalKey === 'gameState.场景描述'
+                        || canonicalKey === 'gameState.天气'
+                        || canonicalKey === 'gameState.战斗模式'
+                        || canonicalKey === 'gameState.系统通知'
+                        || canonicalKey === 'gameState.世界坐标'
+                        || canonicalKey === 'gameState.世界坐标.x'
+                        || canonicalKey === 'gameState.世界坐标.y'
+                    ) {
+                        const currentTurn = Math.max(0, Math.floor(Number(nextState?.回合数 || 0)));
+                        const snapshotX = toNumberOrNull((nextState as any)?.世界坐标?.x);
+                        const snapshotY = toNumberOrNull((nextState as any)?.世界坐标?.y);
+                        const row: Record<string, unknown> = {
+                            当前回合: currentTurn,
+                            当前场景: String(nextState?.当前地点 ?? '').trim() || undefined,
+                            场景描述: String((nextState as any)?.场景描述 ?? '').trim() || undefined,
+                            当前日期: String((nextState as any)?.当前日期 ?? '').trim() || undefined,
+                            游戏时间: String((nextState as any)?.游戏时间 ?? '').trim() || undefined,
+                            上轮时间: String((nextState as any)?.上轮时间 ?? '').trim() || undefined,
+                            流逝时长: String((nextState as any)?.流逝时长 ?? '').trim() || undefined,
+                            世界坐标X: snapshotX ?? undefined,
+                            世界坐标Y: snapshotY ?? undefined,
+                            天气状况: String((nextState as any)?.天气 ?? '').trim() || undefined,
+                            战斗模式: String((nextState as any)?.战斗模式 ?? '').trim() || undefined,
+                            系统通知: String((nextState as any)?.系统通知 ?? '').trim() || undefined
+                        };
+                        if (canonicalKey === 'gameState.当前地点') row.当前场景 = String(parsed ?? '').trim();
+                        if (canonicalKey === 'gameState.当前日期') row.当前日期 = String(parsed ?? '').trim();
+                        if (canonicalKey === 'gameState.游戏时间') row.游戏时间 = String(parsed ?? '').trim();
+                        if (canonicalKey === 'gameState.上轮时间') row.上轮时间 = String(parsed ?? '').trim();
+                        if (canonicalKey === 'gameState.流逝时长') row.流逝时长 = String(parsed ?? '').trim();
+                        if (canonicalKey === 'gameState.场景描述') row.场景描述 = String(parsed ?? '').trim();
+                        if (canonicalKey === 'gameState.天气') row.天气状况 = String(parsed ?? '').trim();
+                        if (canonicalKey === 'gameState.战斗模式') row.战斗模式 = String(parsed ?? '').trim();
+                        if (canonicalKey === 'gameState.系统通知') row.系统通知 = String(parsed ?? '').trim();
+                        if (canonicalKey === 'gameState.世界坐标') {
+                            const coord = (parsed && typeof parsed === 'object') ? parsed as Record<string, unknown> : {};
+                            const x = toNumberOrNull(coord.x);
+                            const y = toNumberOrNull(coord.y);
+                            if (x !== null) row.世界坐标X = Math.round(x);
+                            if (y !== null) row.世界坐标Y = Math.round(y);
+                        }
+                        if (canonicalKey === 'gameState.世界坐标.x') {
+                            const x = toNumberOrNull(parsed);
+                            if (x !== null) row.世界坐标X = Math.round(x);
+                        }
+                        if (canonicalKey === 'gameState.世界坐标.y') {
+                            const y = toNumberOrNull(parsed);
+                            if (y !== null) row.世界坐标Y = Math.round(y);
+                        }
+                        return {
+                            sheetId: 'SYS_GlobalState',
+                            keyField: '当前回合',
+                            rows: [row]
+                        };
+                    }
+                    if (canonicalKey === 'gameState.社交' && rows.length > 0) {
+                        return {
+                            sheetId: 'NPC_Registry',
+                            keyField: 'id',
+                            rows
+                        };
+                    }
+                    return parsed;
+                }
                 return {
                     sheetId,
                     ...(keyField ? { keyField } : {}),
@@ -1926,7 +2009,11 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             value: unknown,
             stateSnapshot: GameState
         ): TavernCommand | null => {
-            if (!LEGACY_PATH_ACTIONS.has(action)) return null;
+            const isLegacyBridgeAction = LEGACY_PATH_ACTIONS.has(action) || action === 'upsert_sheet_rows';
+            if (!isLegacyBridgeAction) return null;
+            if (action === 'upsert_sheet_rows') {
+                action = 'set';
+            }
             const canonicalKey = normalizeLegacyBusinessPath(key);
             if (!canonicalKey || !isTableManagedLegacyPath(canonicalKey)) return null;
             const fallbackSender = String(stateSnapshot?.角色?.姓名 ?? '').trim();
@@ -3873,9 +3960,46 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             return false;
         };
 
+        const resolveStoryCommandSheetId = (cmd: any): string => {
+            const parse = (raw: unknown): unknown => {
+                if (typeof raw !== 'string') return raw;
+                const text = raw.trim();
+                if (!text) return raw;
+                try {
+                    return JSON.parse(text);
+                } catch {
+                    return raw;
+                }
+            };
+            const pick = (raw: unknown, depth: number = 0): string => {
+                if (depth > 4) return '';
+                const parsed = parse(raw);
+                if (Array.isArray(parsed)) {
+                    for (const item of parsed) {
+                        const nested = pick(item, depth + 1);
+                        if (nested) return nested;
+                    }
+                    return '';
+                }
+                if (!parsed || typeof parsed !== 'object') return '';
+                const record = parsed as Record<string, unknown>;
+                const direct = String(record.sheetId ?? '').trim();
+                if (direct) return direct;
+                const nested = [record.value, record.rows, record.data, record.payload];
+                for (const item of nested) {
+                    const sid = pick(item, depth + 1);
+                    if (sid) return sid;
+                }
+                return '';
+            };
+            return pick(cmd?.value ?? cmd);
+        };
+
         return commands.filter((cmd: any) => {
             const action = String(cmd?.action ?? cmd?.type ?? cmd?.command ?? '').trim().toLowerCase();
-            const sheetId = String(cmd?.value?.sheetId || '').trim();
+            const sheetId = (action === 'upsert_sheet_rows' || action === 'delete_sheet_rows')
+                ? resolveStoryCommandSheetId(cmd)
+                : '';
 
             if (shouldStripByAction(action)) return false;
             if (action === 'upsert_sheet_rows' || action === 'delete_sheet_rows') {
@@ -4187,22 +4311,101 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         }
     };
 
+    const parseJsonLikePayload = (raw: unknown): unknown => {
+        if (typeof raw !== 'string') return raw;
+        const text = raw.trim();
+        if (!text) return raw;
+        try {
+            return JSON.parse(text);
+        } catch {
+            return raw;
+        }
+    };
+
+    const resolveSheetPayloadRecordFromCommand = (cmd: TavernCommand): Record<string, unknown> | null => {
+        const extract = (raw: unknown, depth: number = 0): Record<string, unknown> | null => {
+            if (depth > 4) return null;
+            const parsed = parseJsonLikePayload(raw);
+            if (Array.isArray(parsed)) {
+                for (const item of parsed) {
+                    const record = extract(item, depth + 1);
+                    if (record) return record;
+                }
+                return null;
+            }
+            if (!parsed || typeof parsed !== 'object') return null;
+            const record = parsed as Record<string, unknown>;
+            if (record.sheetId !== undefined || record.rows !== undefined || record.keyField !== undefined) {
+                return record;
+            }
+            const nested = [record.value, record.rows, record.data, record.payload];
+            for (const candidate of nested) {
+                const nestedRecord = extract(candidate, depth + 1);
+                if (nestedRecord) return nestedRecord;
+            }
+            return null;
+        };
+
+        return extract((cmd as any)?.value ?? cmd);
+    };
+
+    const resolveSheetIdFromCommand = (cmd: TavernCommand): string => {
+        const payload = resolveSheetPayloadRecordFromCommand(cmd);
+        return String(payload?.sheetId ?? '').trim();
+    };
+
+    const resolveSheetRowsFromCommand = (cmd: TavernCommand): Array<Record<string, unknown>> => {
+        const payload = resolveSheetPayloadRecordFromCommand(cmd);
+        const candidates = [payload?.rows, payload?.value, payload?.data, payload?.payload];
+        for (const candidate of candidates) {
+            const parsed = parseJsonLikePayload(candidate);
+            if (Array.isArray(parsed)) {
+                return parsed.filter((row): row is Record<string, unknown> => !!row && typeof row === 'object' && !Array.isArray(row));
+            }
+        }
+        return [];
+    };
+
     const filterMemoryCommandsBySheet = (commands: TavernCommand[], sheet: MemoryTargetSheet): TavernCommand[] => {
         if (!Array.isArray(commands) || commands.length === 0) return [];
         return commands.filter((cmd: any) => {
             const action = String(cmd?.action ?? cmd?.type ?? cmd?.command ?? '').trim().toLowerCase();
+            const sheetId = resolveSheetIdFromCommand(cmd as TavernCommand);
             if (sheet === 'LOG_Summary') {
                 if (action === 'append_log_summary') return true;
-                if (action === 'upsert_sheet_rows') return String(cmd?.value?.sheetId || '').trim() === 'LOG_Summary';
+                if (action === 'upsert_sheet_rows') return sheetId === 'LOG_Summary';
                 return false;
             }
             if (sheet === 'LOG_Outline') {
                 if (action === 'append_log_outline') return true;
-                if (action === 'upsert_sheet_rows') return String(cmd?.value?.sheetId || '').trim() === 'LOG_Outline';
+                if (action === 'upsert_sheet_rows') return sheetId === 'LOG_Outline';
                 return false;
             }
             return false;
         });
+    };
+
+    const extractMemoryCommandTurn = (cmd: TavernCommand, sheet: MemoryTargetSheet): number => {
+        const action = String((cmd as any)?.action ?? (cmd as any)?.type ?? (cmd as any)?.command ?? '').trim().toLowerCase();
+        const payload = resolveSheetPayloadRecordFromCommand(cmd);
+        const value = payload ?? (cmd as any)?.value;
+        const asRows = Array.isArray(value?.rows)
+            ? value.rows
+            : (Array.isArray(value) ? value : resolveSheetRowsFromCommand(cmd));
+        if (sheet === 'LOG_Summary') {
+            const direct = toNumberOrNull((value as any)?.回合);
+            if (direct !== null) return Math.max(0, Math.floor(direct));
+            const rowTurn = toNumberOrNull((asRows[0] as any)?.回合);
+            if (rowTurn !== null) return Math.max(0, Math.floor(rowTurn));
+            if (action === 'append_log_summary') return Number.MAX_SAFE_INTEGER;
+        } else {
+            const direct = toNumberOrNull((value as any)?.开始回合);
+            if (direct !== null) return Math.max(0, Math.floor(direct));
+            const rowTurn = toNumberOrNull((asRows[0] as any)?.开始回合);
+            if (rowTurn !== null) return Math.max(0, Math.floor(rowTurn));
+            if (action === 'append_log_outline') return Number.MAX_SAFE_INTEGER;
+        }
+        return Number.MAX_SAFE_INTEGER;
     };
 
     const runMemoryParallelBySheet = async (
@@ -4274,10 +4477,30 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             };
         }
 
+        const summaryCommands = mergedCommands
+            .filter((cmd) => filterMemoryCommandsBySheet([cmd], 'LOG_Summary').length > 0)
+            .sort((a, b) => extractMemoryCommandTurn(a, 'LOG_Summary') - extractMemoryCommandTurn(b, 'LOG_Summary'));
+        const outlineCommands = mergedCommands
+            .filter((cmd) => filterMemoryCommandsBySheet([cmd], 'LOG_Outline').length > 0)
+            .sort((a, b) => extractMemoryCommandTurn(a, 'LOG_Outline') - extractMemoryCommandTurn(b, 'LOG_Outline'));
+        if (summaryCommands.length === 0 || outlineCommands.length === 0 || summaryCommands.length !== outlineCommands.length) {
+            const fallback = await generateServiceCommands('memory', input, stateSnapshot, settings);
+            return {
+                tavern_commands: Array.isArray(fallback.tavern_commands) ? fallback.tavern_commands as TavernCommand[] : [],
+                rawResponse: fallback.rawResponse || '',
+                repairNote: `parallel-mismatch(summary=${summaryCommands.length},outline=${outlineCommands.length})`
+            };
+        }
+
+        const orderedPairedCommands: TavernCommand[] = [];
+        for (let i = 0; i < summaryCommands.length; i += 1) {
+            orderedPairedCommands.push(summaryCommands[i], outlineCommands[i]);
+        }
+
         return {
-            tavern_commands: mergedCommands,
+            tavern_commands: orderedPairedCommands,
             rawResponse: rawParts.join('\n\n'),
-            repairNote: repairNotes.length > 0 ? repairNotes.join(' | ') : 'parallel-by-sheet'
+            repairNote: repairNotes.length > 0 ? repairNotes.join(' | ') : `parallel-by-sheet(pairs=${summaryCommands.length})`
         };
     };
 
@@ -4324,6 +4547,9 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 const validCommands = result.tavern_commands.filter((cmd: any) => {
                     const k = String(cmd?.key ?? cmd?.path ?? '').trim();
                     const action = String(cmd?.action ?? cmd?.type ?? cmd?.command ?? '').trim().toLowerCase();
+                    const sheetId = (action === 'upsert_sheet_rows' || action === 'delete_sheet_rows')
+                        ? resolveSheetIdFromCommand(cmd as TavernCommand)
+                        : '';
                     if (serviceKey === 'npcSync') {
                         if (action === 'upsert_npc') {
                             const rows = Array.isArray(cmd?.value) ? cmd.value : [cmd?.value];
@@ -4346,7 +4572,6 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     }
                     if (serviceKey === 'npcBrain') {
                         if (action === 'upsert_sheet_rows' || action === 'delete_sheet_rows') {
-                            const sheetId = String(cmd?.value?.sheetId || '').trim();
                             return sheetId === 'WORLD_NpcTracking' || sheetId === 'NPC_Registry';
                         }
                         if (LEGACY_PATH_ACTIONS.has(action) && k.includes('NPC后台跟踪')) return false;
@@ -4354,7 +4579,6 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     if (serviceKey === 'memory') {
                         if (action === 'append_log_summary' || action === 'append_log_outline') return true;
                         if (action === 'upsert_sheet_rows') {
-                            const sheetId = String(cmd?.value?.sheetId || '').trim();
                             return sheetId === 'LOG_Summary' || sheetId === 'LOG_Outline';
                         }
                         return false;
@@ -4389,6 +4613,36 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                         next = fallbackResult.state;
                         appliedFallbacks = fallbackResult.appliedFallbacks;
                     }
+                    let memoryPairRejected = false;
+                    if (serviceKey === 'memory' && !processed.rolledBack) {
+                        const beforePairingIssues = collectIndexedLogPairingIssues({
+                            日志摘要: prev.日志摘要 as any,
+                            日志大纲: prev.日志大纲 as any
+                        });
+                        const afterPairingIssues = collectIndexedLogPairingIssues({
+                            日志摘要: next.日志摘要 as any,
+                            日志大纲: next.日志大纲 as any
+                        });
+                        const beforeMissingOutline = new Set(beforePairingIssues.missingOutline);
+                        const beforeMissingSummary = new Set(beforePairingIssues.missingSummary);
+                        const introducedMissingOutline = afterPairingIssues.missingOutline.filter((index) => !beforeMissingOutline.has(index));
+                        const introducedMissingSummary = afterPairingIssues.missingSummary.filter((index) => !beforeMissingSummary.has(index));
+                        if (introducedMissingOutline.length > 0 || introducedMissingSummary.length > 0) {
+                            memoryPairRejected = true;
+                            appliedFallbacks = [...appliedFallbacks, 'memory-pair-rollback'];
+                            const guardLog: LogEntry = {
+                                id: generateLegacyId(),
+                                sender: '系统',
+                                text: `记忆填表已回滚：检测到未配对 AM（missingOutline=${introducedMissingOutline.length}, missingSummary=${introducedMissingSummary.length}）。`,
+                                timestamp: Date.now(),
+                                type: 'system'
+                            };
+                            next = {
+                                ...prev,
+                                日志: [...(prev.日志 || []), guardLog]
+                            };
+                        }
+                    }
                     const after = {
                         location: next.当前地点,
                         gameTime: next.游戏时间,
@@ -4396,7 +4650,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                         social0Memory: next.社交?.[0]?.记忆?.length ?? 0,
                         social1Memory: next.社交?.[1]?.记忆?.length ?? 0
                     };
-                    if (processed.logs.length > 0) {
+                    if (!memoryPairRejected && processed.logs.length > 0) {
                         next.日志 = [...(next.日志 || []), ...processed.logs];
                     }
                     if (shouldDebugMicroservice()) {

@@ -101,3 +101,5 @@
 - `[x]` TBL-026.1: memory 填表升级为“分表并发生成（LOG_Summary / LOG_Outline）+ 串行提交”，并支持 `targetSheet` 子任务约束。
 - `[x]` TBL-027: 质量报告表首版已落地（`SYS_ValidationIssue` 输出 AM配对率 / UNKNOWN_SLOTS / 冲突率）。
 - `[x]` TBL-005 补充修复：`SYS_GlobalState` 主键改为 `当前回合` 并强制按回合合并；主叙事表格命令仅在对应微服务已配置时才剥离，避免时间/地点/NPC丢更新。
+- `[x]` TBL-026.2: 修复多 API 模式严格路由（`separate` 强制服务配置生效），并补齐 memory “分表并发结果配对守卫 + 串行提交前排序”；同时兼容 `upsert_sheet_rows` 的数组/legacy-key 异常载荷，避免 `expected object, received array` 及时间/地点写入丢失。
+- `[x]` TBL-026.3: 进一步修复分表并发命令识别：`memory/story` 过滤与服务守卫可解析数组/嵌套 `upsert_sheet_rows`（避免命令被误丢弃导致慢/不填）；AM 编码分配改为严格顺序递增（仅接受“正好下一号”的外部索引，防止 AM1→AM4 跳号）。
