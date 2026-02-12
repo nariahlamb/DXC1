@@ -6,7 +6,7 @@ import { BaseButton } from '../ui/base/BaseButton';
 interface TopNavProps {
   time: string;
   location: string;
-  locationHierarchy?: { macro?: string; mid?: string; small?: string };
+  locationHierarchy?: { macro?: string; mid?: string };
   floor: number;
   weather: string;
   coords: GeoPoint;
@@ -65,11 +65,11 @@ export const TopNav: React.FC<TopNavProps> = ({
         timeStr = p[1];
   }
 
-  const hasSpecificHierarchy = !!(locationHierarchy?.small || locationHierarchy?.mid);
+  const hasSpecificHierarchy = !!locationHierarchy?.mid;
   const mainLocation = hasSpecificHierarchy
-    ? (locationHierarchy?.small || locationHierarchy?.mid || locationHierarchy?.macro || location)
+    ? (locationHierarchy?.mid || locationHierarchy?.macro || location)
     : (location || locationHierarchy?.macro || '未知地点');
-  const subLocation = locationHierarchy?.small ? locationHierarchy?.mid : (locationHierarchy?.mid ? locationHierarchy?.macro : '');
+  const subLocation = locationHierarchy?.mid ? locationHierarchy?.macro : '';
 
   return (
     <div className="w-full relative z-[60] shrink-0 pointer-events-none">
@@ -187,4 +187,3 @@ export const TopNav: React.FC<TopNavProps> = ({
     </div>
   );
 };
-

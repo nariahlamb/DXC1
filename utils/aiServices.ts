@@ -139,15 +139,6 @@ export const buildServiceContext = (serviceKey: string, gameState: GameState) =>
                 size: loc.size,
                 floor: loc.floor,
                 mapStructure: loc.mapStructure
-            })),
-            smallLocations: (mapData.smallLocations || []).map(loc => ({
-                id: loc.id,
-                name: loc.name,
-                parentId: loc.parentId,
-                coordinates: loc.coordinates,
-                area: loc.area,
-                floor: loc.floor,
-                mapStructure: loc.mapStructure
             }))
         } : undefined;
         return {

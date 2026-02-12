@@ -212,7 +212,7 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
       }
       return null;
   }, [viewingFloor, viewMode, activeMid]);
-  const isLayoutView = viewMode === 'mid' && viewingFloor === 0;
+  const isLayoutView = viewMode === 'mid';
 
   const pickDefaultMidId = useCallback((macroId?: string | null, locationName?: string) => {
       const scopedPool = midLocations.filter(mid => !macroId || mid.parentId === macroId);
@@ -228,17 +228,10 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
   }, [midLocations, props.location]);
 
   const applyResolvedDailyView = (floorValue: number, locationName?: string) => {
-      if (floorValue !== 0) {
-          setViewMode('macro');
-          setActiveMid(null);
-          setSelectedMidId(null);
-          return;
-      }
-
       const resolved = resolveDailyMapViewState(mapData, locationName, floorValue, props.currentPos);
 
       // 对齐 PC MapModal：直接使用 resolveDailyMapViewState 的结果，
-      // 避免在 smallLocation 场景下被二次回退到错误 mid（常表现为“公会本部”）。
+      // 避免在局部地图场景下被二次回退到错误 mid（常表现为“公会本部”）。
       setViewMode(resolved.viewMode);
       setActiveMid(resolved.activeMid);
       setSelectedMacroId(resolved.selectedMacroId);

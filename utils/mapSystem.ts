@@ -1,5 +1,5 @@
 ﻿
-import { Direction, Enemy, WorldMapData, OrarioLocation, DungeonLayer, MapFaction, TerritoryData, TradeRoute, TerrainFeature, MapMacroLocation, MapMidLocation, MapSmallLocation } from "../types";
+import { Direction, Enemy, WorldMapData, OrarioLocation, DungeonLayer, MapFaction, TerritoryData, TradeRoute, TerrainFeature, MapMacroLocation, MapMidLocation } from "../types";
 
 // Helper to get opposite direction
 export const getOppositeDir = (dir: Direction): Direction => {
@@ -457,46 +457,6 @@ export const generateDanMachiMap = (): WorldMapData => {
         }
     ];
 
-    const smallLocations: MapSmallLocation[] = [
-        {
-            id: 'small_guild_lobby',
-            name: '公会本部-一层大厅',
-            parentId: 'mid_guild',
-            coordinates: { x: CENTER_X - S(6000), y: CENTER_Y - S(6000) },
-            area: { shape: 'RECT', center: { x: CENTER_X - S(6000), y: CENTER_Y - S(6000) }, width: 40, height: 25 },
-            description: '公会本部一层对外开放区域。',
-            floor: 0,
-            layout: {
-                scale: '1格=1米',
-                width: 40,
-                height: 25,
-                rooms: [
-                    { id: 'room_lobby', name: '接待大厅', type: 'public', bounds: { x: 0, y: 0, width: 40, height: 14 }, connections: ['room_counter', 'room_board', 'room_corridor'] },
-                    { id: 'room_counter', name: '委托柜台区', type: 'service', bounds: { x: 0, y: 14, width: 24, height: 6 }, connections: ['room_lobby', 'room_corridor'] },
-                    { id: 'room_board', name: '公告板区', type: 'info', bounds: { x: 24, y: 14, width: 16, height: 6 }, connections: ['room_lobby'] },
-                    { id: 'room_corridor', name: '内部走廊', type: 'hall', bounds: { x: 0, y: 20, width: 32, height: 5 }, connections: ['room_counter', 'room_stairs'] },
-                    { id: 'room_stairs', name: '楼梯间', type: 'stairs', bounds: { x: 32, y: 20, width: 8, height: 5 }, connections: ['room_corridor'] }
-                ],
-                furniture: [
-                    { id: 'f_reception', name: '接待柜台', type: 'counter', position: { x: 8, y: 16 }, size: { width: 8, height: 2 }, roomId: 'room_counter', description: '公会职员办理委托与登记。' },
-                    { id: 'f_notice', name: '公告板', type: 'board', position: { x: 28, y: 15 }, size: { width: 6, height: 3 }, roomId: 'room_board', description: '张贴任务、警戒与公告。' },
-                    { id: 'f_bench_1', name: '长椅', type: 'bench', position: { x: 6, y: 6 }, size: { width: 4, height: 1 }, roomId: 'room_lobby' },
-                    { id: 'f_bench_2', name: '长椅', type: 'bench', position: { x: 20, y: 6 }, size: { width: 4, height: 1 }, roomId: 'room_lobby' },
-                    { id: 'f_map_table', name: '地图台', type: 'table', position: { x: 30, y: 8 }, size: { width: 3, height: 2 }, roomId: 'room_lobby', description: '公会公开地图与路线说明。' }
-                ],
-                entrances: [
-                    { id: 'entrance_main', name: '正门', position: { x: 20, y: 0 }, connectsTo: '欧拉丽西北大街' },
-                    { id: 'entrance_inner', name: '内部门', position: { x: 4, y: 25 }, connectsTo: '公会内部办公区' }
-                ],
-                paths: [
-                    { id: 'path_lobby_counter', from: 'room_lobby', to: 'room_counter', note: '接待大厅通往委托柜台' },
-                    { id: 'path_corridor_stairs', from: 'room_corridor', to: 'room_stairs', note: '内部走廊通往楼梯' }
-                ],
-                notes: ['大厅人流密集，声音嘈杂。', '公告板区常有冒险者驻足查看委托。']
-            }
-        }
-    ];
-
     const dungeonStructure: DungeonLayer[] = [
         { floorStart: 1, floorEnd: 4, name: "上层·起始之路", description: "浅蓝色墙壁。哥布林与狗头人的领域。适合Lv.1新手。", dangerLevel: "LOW", landmarks: [] },
         { floorStart: 5, floorEnd: 7, name: "上层·杀人蚁层", description: "拥有坚硬甲壳的杀人蚁成群结队。新手的鬼门关。", dangerLevel: "LOW-MID", landmarks: [] },
@@ -606,16 +566,14 @@ export const generateDanMachiMap = (): WorldMapData => {
         surfaceLocations: allLocations,
         dungeonStructure,
         macroLocations,
-        midLocations,
-        smallLocations
+        midLocations
     };
 };
 
-export const resolveLocationHierarchy = (mapData: WorldMapData | undefined, locationName?: string): { macro?: string; mid?: string; small?: string } => {
+export const resolveLocationHierarchy = (mapData: WorldMapData | undefined, locationName?: string): { macro?: string; mid?: string } => {
     if (!mapData || !locationName) return {};
     const macroLocations = Array.isArray(mapData.macroLocations) ? mapData.macroLocations : [];
     const midLocations = Array.isArray(mapData.midLocations) ? mapData.midLocations : [];
-    const smallLocations = Array.isArray(mapData.smallLocations) ? mapData.smallLocations : [];
 
     // Enhanced normalization to match logic in useGameLogic.ts
     const normalize = (value?: string) => {
@@ -633,18 +591,14 @@ export const resolveLocationHierarchy = (mapData: WorldMapData | undefined, loca
         }) || null;
     };
 
-    const currentSmall = matchByName(locationName, smallLocations as any);
-    const currentMid = currentSmall
-        ? midLocations.find(m => m.id === (currentSmall as any).parentId) || null
-        : matchByName(locationName, midLocations as any);
+    const currentMid = matchByName(locationName, midLocations as any);
     const currentMacro = currentMid
         ? macroLocations.find(m => m.id === (currentMid as any).parentId) || null
         : matchByName(locationName, macroLocations as any);
     
     return {
         macro: currentMacro?.name,
-        mid: currentMid?.name,
-        small: currentSmall?.name
+        mid: currentMid?.name
     };
 };
 

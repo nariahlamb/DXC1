@@ -5,7 +5,7 @@ import { GeoPoint } from '../../types';
 interface MobileTopNavProps {
     time: string;
     location: string;
-    locationHierarchy?: { macro?: string; mid?: string; small?: string };
+    locationHierarchy?: { macro?: string; mid?: string };
     weather: string;
     floor: number;
     coords?: GeoPoint;
@@ -57,7 +57,7 @@ export const MobileTopNav: React.FC<MobileTopNavProps> = ({ time, location, loca
          }
     }
 
-    const mainLocation = locationHierarchy?.small || locationHierarchy?.mid || locationHierarchy?.macro || location;
+    const mainLocation = locationHierarchy?.mid || locationHierarchy?.macro || location;
 
     return (
         <div className="h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] bg-black/90 backdrop-blur-xl border-b border-white/10 shadow-lg flex items-center justify-between px-4 shrink-0 z-50 overflow-hidden relative">

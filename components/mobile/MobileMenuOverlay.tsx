@@ -177,7 +177,7 @@ export const MobileMenuOverlay: React.FC<MobileMenuOverlayProps> = ({ isOpen, on
                     <div className="mb-5">
                         <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em] mb-3 px-1">常用功能</h3>
                         <div className="grid grid-cols-3 gap-2.5">
-                            <GridItem icon={Icons.User}      label="角色面板" color="text-blue-400"    onClick={() => actions.onOpenCharacterPanel('STATUS')} />
+                            {/* <GridItem icon={Icons.User}      label="角色面板" color="text-blue-400"    onClick={() => actions.onOpenCharacterPanel('STATUS')} /> */}
                             <GridItem icon={Icons.Quest}     label="任务"   color="text-emerald-400" onClick={actions.onOpenTasks} badge={summary?.activeTasks} />
                             <GridItem icon={Icons.SysPhone}  label="终端"   color="text-pink-400"    onClick={() => actions.onOpenPhone('COMM')} disabled={!hasPhone} badge={summary?.unreadMessages} />
                             <GridItem icon={Icons.Book}      label="档案"   color="text-yellow-400"  onClick={() => actions.onOpenArchivePanel('WORLD')} />

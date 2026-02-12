@@ -39,13 +39,33 @@ export const migrateNpcActionsToTracking = (state: GameState): GameState => {
 const normalizeConfidantPresence = (confidant: any) => {
     if (!confidant || typeof confidant !== 'object') return confidant;
 
+    const normalizeBooleanLike = (value: unknown): boolean | undefined => {
+        if (typeof value === 'boolean') return value;
+        if (typeof value === 'number') {
+            if (value === 1) return true;
+            if (value === 0) return false;
+            return undefined;
+        }
+        if (typeof value === 'string') {
+            const normalized = value.trim().toLowerCase();
+            if (!normalized) return undefined;
+            if (['true', '1', 'yes', 'y', 'on', '是', '真'].includes(normalized)) return true;
+            if (['false', '0', 'no', 'n', 'off', '否', '假', 'null', 'undefined'].includes(normalized)) return false;
+        }
+        return undefined;
+    };
+
     const status = confidant.当前状态;
     const hasStatus = typeof status === 'string' && status.length > 0;
-    const hasPresence = typeof confidant.是否在场 === 'boolean';
+    const rawPresence = normalizeBooleanLike(confidant.是否在场);
+    const hasPresence = typeof rawPresence === 'boolean';
 
-    let normalizedPresence: boolean | undefined = hasPresence ? confidant.是否在场 : undefined;
+    let normalizedPresence: boolean | undefined = hasPresence ? rawPresence : undefined;
     if (status === '在场') normalizedPresence = true;
     if (status === '离场' || status === '死亡' || status === '失踪') normalizedPresence = false;
+    const normalizedSpecialAttention = normalizeBooleanLike(confidant.特别关注) ?? false;
+    const normalizedContactInfo = normalizeBooleanLike(confidant.已交换联系方式) ?? false;
+    const normalizedPartyMember = normalizeBooleanLike(confidant.是否队友);
 
     const normalizedStatus = hasStatus
         ? status
@@ -53,12 +73,18 @@ const normalizeConfidantPresence = (confidant: any) => {
 
     const presenceUnchanged = normalizedPresence === confidant.是否在场;
     const statusUnchanged = normalizedStatus === undefined || normalizedStatus === confidant.当前状态;
-    if (presenceUnchanged && statusUnchanged) return confidant;
+    const specialAttentionUnchanged = normalizedSpecialAttention === confidant.特别关注;
+    const contactInfoUnchanged = normalizedContactInfo === confidant.已交换联系方式;
+    const partyMemberUnchanged = normalizedPartyMember === undefined || normalizedPartyMember === confidant.是否队友;
+    if (presenceUnchanged && statusUnchanged && specialAttentionUnchanged && contactInfoUnchanged && partyMemberUnchanged) return confidant;
 
     return {
         ...confidant,
         ...(typeof normalizedPresence === 'boolean' ? { 是否在场: normalizedPresence } : {}),
-        ...(normalizedStatus ? { 当前状态: normalizedStatus } : {})
+        ...(normalizedStatus ? { 当前状态: normalizedStatus } : {}),
+        特别关注: normalizedSpecialAttention,
+        已交换联系方式: normalizedContactInfo,
+        ...(typeof normalizedPartyMember === 'boolean' ? { 是否队友: normalizedPartyMember } : {})
     };
 };
 
@@ -73,7 +99,6 @@ export const ensureDerivedStats = (state: GameState): GameState => {
         ...state.地图,
         macroLocations: Array.isArray(state.地图.macroLocations) ? state.地图.macroLocations : [],
         midLocations: Array.isArray(state.地图.midLocations) ? state.地图.midLocations : [],
-        smallLocations: Array.isArray(state.地图.smallLocations) ? state.地图.smallLocations : [],
         surfaceLocations: Array.isArray(state.地图.surfaceLocations) ? state.地图.surfaceLocations : [],
         dungeonStructure: Array.isArray(state.地图.dungeonStructure) ? state.地图.dungeonStructure : []
     } : state.地图;

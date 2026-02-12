@@ -84,11 +84,15 @@
   \`{"action":"upsert_battle_map_rows", "key":"gameState.战斗.地图", "value":[{"UNIT_ID":"U_Player","名称":"Bell","类型":"玩家","位置":{"x":5,"y":10},"状态":"正常","生命值":{"当前":150,"最大":150},"图标":"🗡️"}]}\`
   - 单位格=5尺 (战斗网格单位)
   - 相同UNIT_ID会合并更新，新UNIT_ID会插入
+  - 兼容参考模板的 legacy 行：\`{"单位名称":"Bell","类型":"Token","坐标":{"x":5,"y":10},"大小":{"w":1,"h":1},"Token":"adventurer:Bell"}\`（系统会转为标准 UNIT_ID 行）
+  - 若使用 legacy 行，务必包含至少一条 Config 尺寸信息（例如 \`{"单位名称":"Map_Config","类型":"Config","坐标":{"w":20,"h":20}}\`）
 
 □ **地图视觉信息** (set_map_visuals) - 设置战斗地图的视觉描述
   \`{"action":"set_map_visuals", "key":"gameState.战斗.视觉", "value":{"地图尺寸":{"宽度":20,"高度":15},"地形描述":"石质走廊，墙壁潮湿","光照":"昏暗","天气":"雾气弥漫"}}\`
+  - 兼容 COMBAT_Map_Visuals 语义：\`{"SceneName":"地城回廊","VisualJSON":{"dimensions":{"width":20,"height":20},"ground":"stone","terrain_objects":[{"type":"pillar","x":8,"y":9,"w":1,"h":1}]},"GridSize":"20x20"}\`
+  - 光照请使用 明亮/昏暗/黑暗（其他描述会被归一为“其他”）
 
-□ **探索地图结构** (upsert_exploration_map) - 以 MapStructureJSON 驱动 MID/SMALL 的 SVG 地图
+□ **探索地图结构** (upsert_exploration_map) - 以 MapStructureJSON 驱动 MID 的 SVG 地图
   \`{"command":"upsert_exploration_map","value":{"LocationName":"公会本部一层大厅","MapStructureJSON":{"mapName":"公会本部一层大厅","mapSize":{"width":980,"height":620},"rooms":[{"id":"hall_entry","name":"入口大厅","type":"entrance","x":40,"y":60,"width":260,"height":140},{"id":"hall_main","name":"主大厅","type":"hall","x":320,"y":60,"width":420,"height":220},{"id":"corridor_east","name":"东侧走廊","type":"corridor","x":760,"y":80,"width":120,"height":80}],"doors":[{"x":300,"y":130,"type":"door","orientation":"vertical","connects":["hall_entry","hall_main"]},{"x":750,"y":120,"type":"open","orientation":"vertical","connects":["hall_main","corridor_east"]}],"features":[{"x":500,"y":180,"type":"statue","description":"女神雕像"},{"x":840,"y":140,"type":"chest","description":"补给箱"}]}}}\`
   - MapStructureJSON 必须是对象，不要字符串化
   - 建议同时提供 MapStructureJSON.LastUpdated（ISO 时间）用于地图版本追踪
@@ -147,7 +151,7 @@
 [扩展指令注意事项]
 - 所有扩展指令都会经过Zod验证，格式错误会被忽略并记录警告
 - set_encounter_rows/upsert_battle_map_rows/set_map_visuals 仅在战斗场景使用
-- upsert_exploration_map 用于探索场景的 MID/SMALL 地图 SVG 结构更新（优先于 canvas），且应按地错（DanMachi）地点语义补全
+- upsert_exploration_map 用于探索场景的 MID 地图 SVG 结构更新（优先于 canvas），且应按地错（DanMachi）地点语义补全
 - consume_dice_rows 返回被消耗的骰子列表
 - refill_dice_pool 用于预生成标准骰池；roll_dice_check 会将结果写入 判定事件
 - resolve_attack_check/resolve_saving_throw/resolve_damage_roll 会写入结构化判定流水，可同步更新目标HP

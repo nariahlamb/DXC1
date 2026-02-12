@@ -128,7 +128,7 @@ export const UnifiedItemDetailSections: React.FC<UnifiedItemDetailSectionsProps>
     : [];
 
   return (
-    <div className={clsx('space-y-4', className)}>
+    <div className={clsx('space-y-2 sm:space-y-4', className)}>
       {stats.length > 0 && (
         <div>
           <div className="text-[10px] text-zinc-600 uppercase font-bold tracking-widest mb-2 flex items-center gap-2">

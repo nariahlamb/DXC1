@@ -181,7 +181,7 @@ const MAP_SCHEMA_INSTRUCTION = `
 请根据当前场景生成详细的战术地图数据。严格遵守以下 JSON Schema 格式，并将其放入 JSON 响应的 \`tavern_commands\` 数组中。
 
 【目标】
-- MID/SMALL 地图必须由 \`upsert_exploration_map\` + \`MapStructureJSON\` 驱动 SVG 渲染。
+- MID 地图必须由 \`upsert_exploration_map\` + \`MapStructureJSON\` 驱动 SVG 渲染。
 - 禁止返回“仅叙事描述”或“仅空命令”。
 - 如果当前地点是室内/区域场景，必须返回地图结构命令。
 
@@ -272,6 +272,10 @@ const MAP_SCHEMA_INSTRUCTION = `
 }
 
 兼容写法：也可直接返回 \`战斗.视觉\` 与 \`战斗.地图\`，系统会自动转换为上述命令。
+若参考酒馆助手模板输出 legacy 行（Config/Token/Wall/Terrain/Zone）：
+- 必须包含 1 条 Config 尺寸信息（如 \`{"单位名称":"Map_Config","类型":"Config","坐标":{"w":20,"h":20}}\`）。
+- 每个在场单位必须有 1 条 Token 行，坐标是网格整数，禁止输出像素坐标（如 320,480 这类画布坐标）。
+若返回 COMBAT_Map_Visuals 风格数据，VisualJSON 应包含 dimensions，且 GridSize 建议为 \`20x20\`。
 `;
 
 export const generateWorldInfoResponse = async (

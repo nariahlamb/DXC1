@@ -422,46 +422,60 @@ export const CombatPanel: React.FC<CombatPanelProps> = ({
 
   const effectiveBattleMap = useMemo(() => {
     const existingRows = Array.isArray(combatState.地图) ? combatState.地图 : [];
-    if (existingRows.length > 0) return existingRows;
-    if (combatEntities.length === 0) return [];
+    const buildFallbackActorRows = () => {
+      if (combatEntities.length === 0) return [] as any[];
+      const normalizedRows = combatEntities.map((entity, index) => {
+        const typeText = String(entity.type || '').toLowerCase();
+        const mappedType: '玩家' | '敌人' | '友方' | '其他' =
+          entity.type === '玩家' || /player|主角|玩家/.test(typeText)
+            ? '玩家'
+            : (entity.type === '敌人' || /enemy|怪|敌/.test(typeText)
+              ? '敌人'
+              : (entity.type === '友方' || /ally|友方|队友/.test(typeText) ? '友方' : '其他'));
+        return {
+          UNIT_ID: entity.id || `AUTO_UNIT_${index + 1}`,
+          名称: entity.name || `单位${index + 1}`,
+          类型: mappedType,
+          位置: entity.position || { x: Math.max(1, (index % 6) + 2), y: Math.max(1, Math.floor(index / 6) + 2) },
+          生命值: {
+            当前: Math.max(0, Number(entity.hp || 0)),
+            最大: Math.max(1, Number(entity.maxHp || entity.hp || 1))
+          },
+          状态: entity.status
+        };
+      });
 
-    const normalizedRows = combatEntities.map((entity, index) => {
-      const typeText = String(entity.type || '').toLowerCase();
-      const mappedType: '玩家' | '敌人' | '友方' | '其他' =
-        entity.type === '玩家' || /player|主角|玩家/.test(typeText)
-          ? '玩家'
-          : (entity.type === '敌人' || /enemy|怪|敌/.test(typeText)
-            ? '敌人'
-            : (entity.type === '友方' || /ally|友方|队友/.test(typeText) ? '友方' : '其他'));
-      return {
-        UNIT_ID: entity.id || `AUTO_UNIT_${index + 1}`,
-        名称: entity.name || `单位${index + 1}`,
-        类型: mappedType,
-        位置: entity.position || { x: Math.max(1, (index % 6) + 2), y: Math.max(1, Math.floor(index / 6) + 2) },
-        生命值: {
-          当前: Math.max(0, Number(entity.hp || 0)),
-          最大: Math.max(1, Number(entity.maxHp || entity.hp || 1))
+      const hasPlayerRow = normalizedRows.some(row => row.类型 === '玩家');
+      if (hasPlayerRow) return normalizedRows;
+      return [
+        {
+          UNIT_ID: 'PC_AUTO',
+          名称: playerStats.姓名 || '主角',
+          类型: '玩家',
+          位置: { x: 1, y: 1 },
+          生命值: {
+            当前: Math.max(0, Number(playerStats.生命值 || 0)),
+            最大: Math.max(1, Number(playerStats.最大生命值 || playerStats.生命值 || 1))
+          },
+          状态: '正常'
         },
-        状态: entity.status
-      };
-    });
+        ...normalizedRows
+      ];
+    };
 
-    const hasPlayerRow = normalizedRows.some(row => row.类型 === '玩家');
-    if (hasPlayerRow) return normalizedRows;
-    return [
-      {
-        UNIT_ID: 'PC_AUTO',
-        名称: playerStats.姓名 || '主角',
-        类型: '玩家',
-        位置: { x: 1, y: 1 },
-        生命值: {
-          当前: Math.max(0, Number(playerStats.生命值 || 0)),
-          最大: Math.max(1, Number(playerStats.最大生命值 || playerStats.生命值 || 1))
-        },
-        状态: '正常'
-      },
-      ...normalizedRows
-    ];
+    if (existingRows.length === 0) {
+      return buildFallbackActorRows();
+    }
+
+    const hasActorRows = existingRows.some(isBattleActorRow);
+    if (hasActorRows) return existingRows;
+
+    const fallbackActors = buildFallbackActorRows();
+    if (fallbackActors.length === 0) return existingRows;
+
+    const existingIds = new Set(existingRows.map(row => String(row?.UNIT_ID || '')).filter(Boolean));
+    const mergedActors = fallbackActors.filter(row => !existingIds.has(String(row.UNIT_ID || '')));
+    return [...existingRows, ...mergedActors];
   }, [combatState.地图, combatEntities, playerStats.姓名, playerStats.生命值, playerStats.最大生命值]);
 
   const hasMapData = effectiveBattleMap.length > 0;

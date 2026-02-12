@@ -37,7 +37,7 @@ const MapComponent: React.FC<WorldViewProps> = ({
   const mapData = worldMap || { 
       config: { width: 10000, height: 10000 },
       factions: [], territories: [], terrain: [], routes: [], surfaceLocations: [], dungeonStructure: [],
-      macroLocations: [], midLocations: [], smallLocations: []
+      macroLocations: [], midLocations: []
   };
 
   // Center on player on mount

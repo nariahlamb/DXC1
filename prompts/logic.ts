@@ -104,6 +104,10 @@ export const P_COT_LOGIC = `<COT预思考协议>
   - \`set_map_visuals\`：提供完整地图尺寸与视觉信息（需含 地图尺寸.宽度 / 高度，光照/地形/特殊区域可选）。
   - \`upsert_battle_map_rows\`：涵盖全部单位（玩家/队友/敌人/障碍物），每个 UNIT_ID 唯一，坐标必须在地图尺寸内，且所有在场单位都要有坐标。
   - \`set_initiative\`：先攻设置必须以该 tavern_command 输出，payload 包含 \`initiative_order\`（数组，按行动顺序列 UNIT_ID）、\`current_actor\`（当前行动的 UNIT_ID）与 \`unit_names\`（UNIT_ID->名称，可选）。
+- 与酒馆助手模板对齐（重要）：
+  - 地图逻辑层可兼容 \`Config/Token/Wall/Terrain/Zone\` 思路：至少要有 1 条地图尺寸信息 + 所有单位 Token。
+  - 若采用 Config 语义，尺寸必须等价于 \`{w,h}\` 或 \`地图尺寸.{宽度,高度}\`，单位坐标必须是网格坐标（整数格），禁止输出像素坐标。
+  - 若采用视觉表语义（\`VisualJSON + GridSize\`），必须保证可还原为 \`set_map_visuals\`（至少可提取尺寸、地形、特殊区域）。
 - 约束：
   - 禁止重复 UNIT_ID。
   - 坐标越界（超出 0 ≤ x < 宽度，0 ≤ y < 高度）视为错误。

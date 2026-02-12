@@ -494,43 +494,71 @@ export function handleSetMapVisuals(
         return { 宽度: width, 高度: height };
     };
 
+    const normalizeLighting = (raw: unknown): '明亮' | '昏暗' | '黑暗' | '其他' | undefined => {
+        if (raw === null || raw === undefined) return undefined;
+        const text = String(raw).trim();
+        if (!text) return undefined;
+        const lower = text.toLowerCase();
+        if (/(bright|daylight|light|明亮|亮|强光)/.test(lower)) return '明亮';
+        if (/(dim|gloom|昏暗|微光|弱光)/.test(lower)) return '昏暗';
+        if (/(dark|pitch|黑暗|漆黑|无光)/.test(lower)) return '黑暗';
+        if (text === '明亮' || text === '昏暗' || text === '黑暗' || text === '其他') return text as any;
+        return '其他';
+    };
+
     const normalizeVisuals = (raw: unknown): unknown => {
         if (!raw || typeof raw !== 'object') return raw;
         const input = raw as any;
-        if (input.地图尺寸) return input;
 
-        const visualJSON = (input.VisualJSON && typeof input.VisualJSON === 'object') ? input.VisualJSON : null;
-        const dimensions = visualJSON?.dimensions
-            || input.dimensions
-            || input.mapSize
-            || null;
-        const gridSize = parseGridSize(input.GridSize);
-        const width = toFiniteNumber(dimensions?.width ?? dimensions?.w ?? dimensions?.宽度 ?? gridSize?.宽度, 20);
-        const height = toFiniteNumber(dimensions?.height ?? dimensions?.h ?? dimensions?.高度 ?? gridSize?.高度, 20);
-        const terrainObjects = Array.isArray(visualJSON?.terrain_objects)
-            ? visualJSON.terrain_objects
-            : Array.isArray(input.terrain_objects) ? input.terrain_objects : [];
-        const specialZones = terrainObjects
-            .filter((item: any) => item && typeof item === 'object')
-            .map((item: any) => {
-                const x = toFiniteNumber(item.x, 0);
-                const y = toFiniteNumber(item.y, 0);
-                const range = Math.max(1, Math.round(toFiniteNumber(item.range ?? item.w ?? item.h, 1)));
-                const effect = [item.tactical, item.description].filter(Boolean).join(' / ');
+        const visualJSON = parseObjectLike(input.VisualJSON ?? input.visualJSON ?? input.visual_json);
+        const dimensions = parseObjectLike(
+            input.地图尺寸
+            ?? visualJSON?.dimensions
+            ?? input.dimensions
+            ?? input.mapSize
+            ?? visualJSON?.mapSize
+        );
+        const gridSize = parseGridSize(input.GridSize ?? input.gridSize);
+        const width = Math.max(1, Math.round(toFiniteNumber(dimensions?.width ?? dimensions?.w ?? dimensions?.宽度 ?? gridSize?.宽度, 20)));
+        const height = Math.max(1, Math.round(toFiniteNumber(dimensions?.height ?? dimensions?.h ?? dimensions?.高度 ?? gridSize?.高度, 20)));
+
+        const terrainSource = Array.isArray(input.特殊区域)
+            ? input.特殊区域
+            : (Array.isArray(visualJSON?.terrain_objects)
+                ? visualJSON.terrain_objects
+                : (Array.isArray(input.terrain_objects) ? input.terrain_objects : []));
+
+        const specialZones = terrainSource
+            .map((item: any) => parseObjectLike(item))
+            .filter((item): item is Record<string, any> => !!item)
+            .map((item) => {
+                const zonePosition = parseObjectLike(item.位置 ?? item.position);
+                const x = toFiniteNumber(item.x ?? zonePosition?.x ?? zonePosition?.X, 0);
+                const y = toFiniteNumber(item.y ?? zonePosition?.y ?? zonePosition?.Y, 0);
+                const range = Math.max(1, Math.round(toFiniteNumber(item.范围 ?? item.range ?? item.w ?? item.h, 1)));
+                const effect = [item.效果, item.tactical, item.description].filter(Boolean).join(' / ');
                 return {
-                    名称: String(item.type || item.name || '地形对象'),
+                    名称: String(item.名称 || item.type || item.name || '地形对象'),
                     位置: { x, y },
                     范围: range,
                     效果: effect || undefined
                 };
             });
 
+        const light = normalizeLighting(
+            input.光照
+            ?? input.light
+            ?? input.lighting
+            ?? visualJSON?.lighting
+            ?? visualJSON?.light
+        );
+
         return {
             地图尺寸: { 宽度: width, 高度: height },
             地形描述: input.地形描述 || visualJSON?.ground || input.SceneName || visualJSON?.mapName || input.mapName,
             特殊区域: specialZones.length > 0 ? specialZones : undefined,
-            光照: input.光照,
-            天气: input.天气
+            光照: light,
+            天气: input.天气 || input.weather || visualJSON?.weather
         };
     };
 

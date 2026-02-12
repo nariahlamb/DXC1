@@ -103,11 +103,33 @@ export const TacticalGrid: React.FC<TacticalGridProps> = ({
     [sanitizedBattleMap, staticIds]
   );
 
-  // Reset view when map changes significantly
+  // Reset view when map changes and auto-focus visible tokens.
   useEffect(() => {
     setScale(1);
-    setOffset({ x: 0, y: 0 });
-  }, [mapWidth, mapHeight]);
+    const container = containerRef.current;
+    if (!container || tokenEntities.length === 0) {
+      setOffset({ x: 0, y: 0 });
+      return;
+    }
+
+    const points = tokenEntities
+      .map((entity) => entity?.位置)
+      .filter((pos): pos is { x: number; y: number } => !!pos && Number.isFinite(pos.x) && Number.isFinite(pos.y));
+    if (points.length === 0) {
+      setOffset({ x: 0, y: 0 });
+      return;
+    }
+
+    const avgX = points.reduce((sum, pos) => sum + toGridCoord(pos.x), 0) / points.length;
+    const avgY = points.reduce((sum, pos) => sum + toGridCoord(pos.y), 0) / points.length;
+    const focusX = avgX * GRID_SIZE + GRID_SIZE / 2;
+    const focusY = avgY * GRID_SIZE + GRID_SIZE / 2;
+
+    setOffset({
+      x: Math.round(container.clientWidth / 2 - focusX),
+      y: Math.round(container.clientHeight / 2 - focusY)
+    });
+  }, [mapWidth, mapHeight, tokenEntities, coordinateBase]);
 
   // --- Interaction Handlers ---
   const handleWheel = (e: React.WheelEvent) => {

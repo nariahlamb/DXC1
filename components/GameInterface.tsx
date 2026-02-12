@@ -11,10 +11,12 @@ import { MobileTopNav } from './mobile/MobileTopNav';
 import { MobileBottomNav, MobileTab } from './mobile/MobileBottomNav';
 import { MobileInventoryView } from './mobile/MobileInventoryView';
 import { MobileMenuOverlay } from './mobile/MobileMenuOverlay';
-import { MobileMapView } from './mobile/MobileMapView'; // Import MobileMapView
+import { MobileMapView } from './mobile/MobileMapView';
 import { InventoryView } from './game/views/InventoryView';
 import { CharacterView } from './game/views/CharacterView';
 import { WorldView } from './game/views/WorldView';
+import { MobileCharacterView } from './mobile/MobileCharacterView';
+
 
 // Modals
 // Consolidated Modals
@@ -410,7 +412,12 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
             
             <div className="flex-1 flex flex-col lg:flex-row relative overflow-hidden z-10">
                 <div className="contents animate-in fade-in slide-in-from-bottom-4 duration-700">
-                    <LeftPanel stats={previewState.角色} isHellMode={isHellMode} difficulty={gameState.游戏难度} />
+                    <LeftPanel 
+                        stats={previewState.角色} 
+                        isHellMode={isHellMode} 
+                        difficulty={gameState.游戏难度} 
+                        onOpenPanel={openCharacterPanel}
+                    />
                     
                     {viewMode === 'ADVENTURE' ? (
                         <CenterPanel {...centerPanelProps} />
@@ -506,8 +513,17 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                      <CenterPanel {...centerPanelProps} className="border-none w-full" />
                  )}
                  {mobileActiveTab === 'CHAR' && (
-                     <div className="h-full w-full bg-iron-900/90">
-                         <LeftPanel stats={previewState.角色} className="w-full h-full border-none shadow-none" isHellMode={isHellMode} difficulty={gameState.游戏难度} />
+                     <div className="h-full w-full bg-zinc-950">
+                         <MobileCharacterView 
+                             stats={previewState.角色} 
+                             equipment={previewState.角色.装备}
+                             inventory={previewState.背包}
+                             skills={previewState.角色.技能}
+                             magic={previewState.角色.魔法}
+                             onUnequipItem={queueUnequipItem}
+                             isHellMode={isHellMode} 
+                             difficulty={gameState.游戏难度} 
+                         />
                      </div>
                  )}
                  {mobileActiveTab === 'MAP' && (

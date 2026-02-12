@@ -239,10 +239,9 @@
 - \`gameState.地图.dungeonStructure\`: Array<{ "floorStart", "floorEnd", "name", "description", "dangerLevel", "landmarks" }>
 - \`gameState.地图.macroLocations\`: Array<{ "id", "name", "type?", "coordinates", "area": { "shape", "center?", "radius?", "width?", "height?", "points?", "note?" }, "size?", "buildings?", "layout?", "description?", "floor?" }>
 - \`gameState.地图.midLocations\`: Array<{ "id", "name", "parentId", "coordinates", "area?", "size?", "buildings?", "layout?", "mapStructure?", "description?", "floor?" }>
-- \`gameState.地图.smallLocations\`: Array<{ "id", "name", "parentId", "coordinates?", "area?", "description?", "floor?", "layout?", "mapStructure?" }>
   - \`layout\`: { "scale", "width", "height", "rooms", "furniture", "entrances", "paths?", "notes?" }
   - \`mapStructure\`: { "mapName", "LastUpdated?", "mapSize": { "width", "height" }, "rooms": [], "doors": [], "features": [] }
-  - MID/SMALL 结构图推荐通过 \`upsert_exploration_map\` 更新（SVG 渲染主链）
+  - MID 局部结构图推荐通过 \`upsert_exploration_map\` 更新（SVG 渲染主链）
 
 ## 11. 剧情进度 (gameState.剧情)
 - \`gameState.剧情.主线\`: { "当前卷数": Number, "当前篇章": String, "当前阶段": String, "关键节点": String, "节点状态": String }
@@ -393,7 +392,6 @@
 - \`可选行动列表\` 需要在系统设置中启用 \`enableActionOptions\`
 - \`日志摘要\` 和 \`日志大纲\` 用于回合后总结和章节记录
 </数据结构定义>`;
-
 
 
 

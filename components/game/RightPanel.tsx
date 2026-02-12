@@ -188,12 +188,14 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                     onClick={onOpenMap}
                     badge={summary?.unreadNews}
                 />
+                {/* Character Panel Entry Hidden - Redundant with Left Panel
                 <NavItem
                     label="角色面板"
                     icon={<User size={18}/>}
                     active={activeModal === 'CHARACTER_PANEL' || viewMode === 'CHARACTER'}
                     onClick={() => onOpenCharacter && onOpenCharacter()}
                 />
+                */}
                 <NavItem
                     label="委托任务"
                     icon={<Icons.Quest size={18}/>}

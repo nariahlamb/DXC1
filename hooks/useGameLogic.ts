@@ -923,17 +923,14 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     const resolvePreferredMapLocationName = (state: GameState): string => {
         const current = typeof state.当前地点 === 'string' ? state.当前地点.trim() : '';
         if (current) return current;
-        const small = (state.地图?.smallLocations || []).find(loc => !!loc?.name)?.name;
-        if (small) return small;
         const mid = (state.地图?.midLocations || []).find(loc => !!loc?.name)?.name;
         if (mid) return mid;
         return '当前区域';
     };
 
     const hasRenderableStructureForLocation = (state: GameState, locationName: unknown): boolean => {
-        const smallLocs = Array.isArray(state.地图?.smallLocations) ? state.地图!.smallLocations : [];
         const midLocs = Array.isArray(state.地图?.midLocations) ? state.地图!.midLocations : [];
-        const targets = [...smallLocs, ...midLocs].filter(loc => isSameLocation(locationName, loc?.name));
+        const targets = midLocs.filter(loc => isSameLocation(locationName, loc?.name));
         if (targets.length === 0) return false;
         return targets.some(loc => !!parseMapStructure((loc as any)?.mapStructure ?? null));
     };
@@ -1074,12 +1071,9 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
 
     const buildFallbackExplorationMapCommand = (state: GameState, locationNameHint?: string): TavernCommand => {
         const locationName = locationNameHint || resolvePreferredMapLocationName(state);
-        const smallLocs = Array.isArray(state.地图?.smallLocations) ? state.地图!.smallLocations : [];
         const midLocs = Array.isArray(state.地图?.midLocations) ? state.地图!.midLocations : [];
         const target =
-            smallLocs.find(loc => isSameLocation(locationName, loc?.name))
-            || midLocs.find(loc => isSameLocation(locationName, loc?.name))
-            || smallLocs[0]
+            midLocs.find(loc => isSameLocation(locationName, loc?.name))
             || midLocs[0]
             || null;
         const width = target?.area?.width ?? 800;
@@ -1248,51 +1242,27 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             }
         });
 
-        const smallLocs = Array.isArray(state.地图.smallLocations) ? state.地图.smallLocations : [];
         const midLocs = Array.isArray(state.地图.midLocations) ? state.地图.midLocations : [];
-        const matchByName = (name: string, list: { name?: string }[]) =>
-            list.findIndex(l => !!l?.name && (l.name === name || name.includes(l.name) || l.name.includes(name)));
+        const currentFloor = typeof state.当前楼层 === 'number' ? state.当前楼层 : 0;
+        const matchByName = (
+            name: string,
+            list: { name?: string; floor?: number }[],
+            floorHint?: number
+        ) => {
+            const isNameMatched = (itemName?: string) =>
+                !!itemName && (itemName === name || name.includes(itemName) || itemName.includes(name));
+            if (typeof floorHint === 'number') {
+                const sameFloorIdx = list.findIndex(l => isNameMatched(l?.name) && (l?.floor ?? 0) === floorHint);
+                if (sameFloorIdx !== -1) return sameFloorIdx;
+            }
+            return list.findIndex(l => isNameMatched(l?.name));
+        };
 
-        let targetSmallIndex = -1;
+        // 1. Search Mid Locations (single source of truth for tactical SVG map)
+        let targetMidIndex = -1;
         let matchedName = '';
         for (const candidate of candidateNames) {
-            const idx = matchByName(candidate, smallLocs);
-            if (idx !== -1) {
-                targetSmallIndex = idx;
-                matchedName = candidate;
-                break;
-            }
-        }
-        
-        if (targetSmallIndex !== -1) {
-            state.地图.smallLocations[targetSmallIndex].mapStructure = mapStructure;
-            appendDebugLog({
-                hid: 'H3',
-                loc: 'hooks/useGameLogic.ts:handleUpsertExplorationMapStructure',
-                msg: 'upsert_exploration_map: applied to small location',
-                data: { ...debugBase, target: 'small', index: targetSmallIndex, matchedName }
-            });
-            const parentMidId = state.地图.smallLocations[targetSmallIndex].parentId;
-            if (parentMidId) {
-                const parentMidIndex = midLocs.findIndex(m => m.id === parentMidId);
-                if (parentMidIndex !== -1 && !midLocs[parentMidIndex].mapStructure) {
-                    midLocs[parentMidIndex].mapStructure = mapStructure;
-                    appendDebugLog({
-                        hid: 'H3',
-                        loc: 'hooks/useGameLogic.ts:handleUpsertExplorationMapStructure',
-                        msg: 'upsert_exploration_map: propagated to parent mid location',
-                        data: { ...debugBase, target: 'mid-propagate', index: parentMidIndex, parentMidId }
-                    });
-                }
-            }
-            return { success: true };
-        }
-
-        // 2. Search Mid Locations (if the user is viewing a broader area)
-        let targetMidIndex = -1;
-        matchedName = '';
-        for (const candidate of candidateNames) {
-            const idx = matchByName(candidate, midLocs);
+            const idx = matchByName(candidate, midLocs, currentFloor);
             if (idx !== -1) {
                 targetMidIndex = idx;
                 matchedName = candidate;
@@ -1301,66 +1271,49 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         }
 
         if (targetMidIndex !== -1) {
-             state.地图.midLocations[targetMidIndex].mapStructure = mapStructure;
-             appendDebugLog({
-                 hid: 'H3',
-                 loc: 'hooks/useGameLogic.ts:handleUpsertExplorationMapStructure',
-                 msg: 'upsert_exploration_map: applied to mid location',
-                 data: { ...debugBase, target: 'mid', index: targetMidIndex, matchedName }
-             });
-             const targetMidId = state.地图.midLocations[targetMidIndex].id;
-             const childSmallIndices = smallLocs
-                 .map((item, idx) => ({ item, idx }))
-                 .filter(row => row.item?.parentId === targetMidId);
-             if (childSmallIndices.length > 0) {
-                 const bestChild = childSmallIndices.find(row => candidateNames.some(name => isSameLocation(name, row.item?.name)))
-                     || childSmallIndices.find(row => !parseMapStructure((row.item as any)?.mapStructure ?? null))
-                     || childSmallIndices[0];
-                 if (bestChild) {
-                     state.地图.smallLocations[bestChild.idx].mapStructure = mapStructure;
-                     appendDebugLog({
-                         hid: 'H3',
-                         loc: 'hooks/useGameLogic.ts:handleUpsertExplorationMapStructure',
-                         msg: 'upsert_exploration_map: propagated to child small location',
-                         data: {
-                             ...debugBase,
-                             target: 'small-propagate',
-                             index: bestChild.idx,
-                             childName: bestChild.item?.name
-                         }
-                     });
-                 }
-             }
-             return { success: true };
+            state.地图.midLocations[targetMidIndex].mapStructure = mapStructure;
+            appendDebugLog({
+                hid: 'H3',
+                loc: 'hooks/useGameLogic.ts:handleUpsertExplorationMapStructure',
+                msg: 'upsert_exploration_map: applied to mid location',
+                data: { ...debugBase, target: 'mid', index: targetMidIndex, matchedName, floor: currentFloor }
+            });
+            return { success: true };
         }
 
-        // 3. Fallback: Create a NEW Small Location attached to the most likely Mid Location
-        // Find a default parent (e.g. current location or first mid location)
-        // We use the first mid location as fallback parent if no better guess
+        // 2. Fallback: Create a NEW Mid Location (no small hierarchy)
         const fallbackName = stateLocationName || payloadLocationName || locationName;
-        const parentMatch = matchByName(fallbackName, midLocs);
-        const parentId = parentMatch !== -1 ? midLocs[parentMatch].id : (midLocs.length > 0 ? midLocs[0].id : 'unknown');
+        const macroLocs = Array.isArray(state.地图.macroLocations) ? state.地图.macroLocations : [];
+        const parentId = midLocs[0]?.parentId || macroLocs[0]?.id || 'macro_orario';
         const newId = `Loc_${Date.now()}`;
-        
-        const newSmallLoc: any = {
+
+        const baseCoord = state.世界坐标 && Number.isFinite(state.世界坐标.x) && Number.isFinite(state.世界坐标.y)
+            ? state.世界坐标
+            : { x: 5000, y: 5000 };
+        const newMidLoc: any = {
             id: newId,
             name: fallbackName || locationName,
             parentId: parentId,
             description: 'Tactical Map',
-            type: 'DUNGEON_ROOM',
-            coordinates: { x: 0, y: 0 }, // Relative ?
+            coordinates: { x: baseCoord.x, y: baseCoord.y },
+            floor: currentFloor,
             mapStructure: mapStructure,
-            area: { width: mapStructure.mapSize?.width || 800, height: mapStructure.mapSize?.height || 600 }
+            area: {
+                shape: 'RECT',
+                center: { x: baseCoord.x, y: baseCoord.y },
+                width: mapStructure.mapSize?.width || 800,
+                height: mapStructure.mapSize?.height || 600
+            }
         };
 
-        if (!state.地图.smallLocations) state.地图.smallLocations = [];
-        state.地图.smallLocations.push(newSmallLoc);
+        if (!state.地图.midLocations) state.地图.midLocations = [];
+        state.地图.midLocations.push(newMidLoc);
 
         appendDebugLog({
             hid: 'H3',
             loc: 'hooks/useGameLogic.ts:handleUpsertExplorationMapStructure',
-            msg: 'upsert_exploration_map: created fallback small location',
-            data: { ...debugBase, target: 'fallback', parentId, newId, fallbackName }
+            msg: 'upsert_exploration_map: created fallback mid location',
+            data: { ...debugBase, target: 'fallback-mid', parentId, newId, fallbackName, floor: currentFloor }
         });
 
         return { success: true };
@@ -1372,6 +1325,20 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         let hasError = false;
         let systemLogSeq = 0;
         const nextSystemLogId = () => `sys-${Date.now()}-${(systemLogSeq++).toString(36)}`;
+        const normalizeSocialCommandKey = (rawKey: unknown): string => {
+            const key = String(rawKey ?? '').trim();
+            if (!key) return '';
+            let normalized = key.startsWith('gameState.') ? key.slice('gameState.'.length) : key;
+            normalized = normalized.replace(/^social(?=\.|\[|$)/i, '社交');
+            normalized = normalized.replace(/^confidants(?=\.|\[|$)/i, '社交');
+            normalized = normalized.replace(/\.specialAttention$/i, '.特别关注');
+            return normalized;
+        };
+        const isSpecialAttentionCommand = (rawKey: unknown): boolean => {
+            const key = normalizeSocialCommandKey(rawKey);
+            if (!key) return false;
+            return /^社交(?:\[(?:\d+|\"[^\"]+\"|'[^']+'|[^\]]+)\]|\.\d+)?\.特别关注$/.test(key);
+        };
         if (Array.isArray(commands)) {
             commands.forEach(cmd => {
                 try {
@@ -1384,8 +1351,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     ).trim().toLowerCase();
                     const normalizedKeyRaw = (cmd as any)?.key ?? (cmd as any)?.path;
                     const normalizedKey = typeof normalizedKeyRaw === 'string' ? normalizedKeyRaw.trim() : normalizedKeyRaw;
-                    const isSpecialAttentionMutation = typeof normalizedKey === 'string'
-                        && /^gameState\.社交(?:\[\d+\]|\.\d+)\.特别关注$/.test(normalizedKey);
+                    const isSpecialAttentionMutation = isSpecialAttentionCommand(normalizedKey);
                     if (isSpecialAttentionMutation) {
                         return;
                     }
@@ -2134,6 +2100,108 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         return [];
     };
 
+    const asObject = (value: unknown): Record<string, any> | null => {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+        return value as Record<string, any>;
+    };
+
+    const parseMaybeJson = (value: unknown): unknown => {
+        if (typeof value !== 'string') return value;
+        const text = value.trim();
+        if (!text) return value;
+        try {
+            return JSON.parse(text);
+        } catch {
+            return value;
+        }
+    };
+
+    const parseSheetRows = (sheetLike: unknown): Record<string, any>[] => {
+        if (Array.isArray(sheetLike)) {
+            return sheetLike
+                .map((row) => asObject(row))
+                .filter((row): row is Record<string, any> => !!row);
+        }
+        const sheet = asObject(sheetLike);
+        if (!sheet) return [];
+
+        const rowCollectionKeys = ['rows', 'value', 'data', 'records'];
+        for (const key of rowCollectionKeys) {
+            if (Array.isArray(sheet[key])) {
+                return sheet[key]
+                    .map((row: unknown) => asObject(row))
+                    .filter((row: Record<string, any> | null): row is Record<string, any> => !!row);
+            }
+        }
+
+        const content = Array.isArray(sheet.content) ? sheet.content : null;
+        if (!content || content.length < 2 || !Array.isArray(content[0])) return [];
+
+        const headers = (content[0] as any[]).map((cell) => typeof cell === 'string' ? cell.trim() : '');
+        const rowObjects: Record<string, any>[] = [];
+
+        for (const rawRow of content.slice(1)) {
+            if (!Array.isArray(rawRow)) continue;
+            const rowObject: Record<string, any> = {};
+            let hasValue = false;
+            rawRow.forEach((cell, colIndex) => {
+                const header = headers[colIndex];
+                if (!header) return;
+                if (cell === null || cell === undefined || cell === '') return;
+                rowObject[header] = cell;
+                hasValue = true;
+            });
+            if (hasValue) rowObjects.push(rowObject);
+        }
+
+        return rowObjects;
+    };
+
+    const pickFirstSheetRow = (rows: Record<string, any>[]): Record<string, any> | null => {
+        if (!Array.isArray(rows) || rows.length === 0) return null;
+        for (const row of rows) {
+            if (row && Object.keys(row).length > 0) return row;
+        }
+        return null;
+    };
+
+    const extractTemplateBattleMapRows = (response: any): Record<string, any>[] => {
+        const candidates = [
+            response?.sheet_COMBAT_BattleMap,
+            response?.COMBAT_BattleMap,
+            response?.战斗地图表,
+            response?.战斗地图数据
+        ];
+        for (const candidate of candidates) {
+            const rows = parseSheetRows(candidate);
+            if (rows.length > 0) return rows;
+        }
+        return [];
+    };
+
+    const extractTemplateVisualPayload = (response: any): Record<string, any> | null => {
+        const candidates = [
+            response?.sheet_COMBAT_Map_Visuals,
+            response?.COMBAT_Map_Visuals,
+            response?.战斗地图绘制,
+            response?.战斗视觉表
+        ];
+
+        for (const candidate of candidates) {
+            const rows = parseSheetRows(candidate);
+            const firstRow = pickFirstSheetRow(rows);
+            if (!firstRow) continue;
+            const payload = { ...firstRow };
+            const parsedVisualJson = parseMaybeJson(payload.VisualJSON ?? payload.visualJSON ?? payload.visual_json);
+            if (parsedVisualJson && typeof parsedVisualJson === 'object') {
+                payload.VisualJSON = parsedVisualJson;
+            }
+            return payload;
+        }
+
+        return null;
+    };
+
     const augmentCommandsWithStructuredCombatPayload = (
         response: any,
         rawCommands: TavernCommand[]
@@ -2155,22 +2223,33 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             response?.state?.战斗
         ].filter((row: any) => row && typeof row === 'object');
 
-        let visuals: any = response?.战斗视觉;
-        let battleMap: any = response?.战斗地图;
+        let visuals: any = parseMaybeJson(response?.战斗视觉);
+        let battleMap: any = Array.isArray(response?.战斗地图) ? response.战斗地图 : null;
 
         for (const combat of combatCandidates) {
-            if (!visuals && combat?.视觉 && typeof combat.视觉 === 'object') {
-                visuals = combat.视觉;
+            if (!visuals && combat?.视觉) {
+                visuals = parseMaybeJson(combat.视觉);
             }
             if (!battleMap && Array.isArray(combat?.地图)) {
                 battleMap = combat.地图;
             }
-            if (!visuals && combat?.战斗视觉 && typeof combat.战斗视觉 === 'object') {
-                visuals = combat.战斗视觉;
+            if (!visuals && combat?.战斗视觉) {
+                visuals = parseMaybeJson(combat.战斗视觉);
             }
             if (!battleMap && Array.isArray(combat?.战斗地图)) {
                 battleMap = combat.战斗地图;
             }
+        }
+
+        if ((!battleMap || battleMap.length === 0)) {
+            const templateRows = extractTemplateBattleMapRows(response);
+            if (templateRows.length > 0) {
+                battleMap = templateRows;
+            }
+        }
+
+        if (!visuals) {
+            visuals = extractTemplateVisualPayload(response);
         }
 
         if (visuals && !existingActions.has('set_map_visuals')) {
@@ -2429,21 +2508,50 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         return generateNextId('Thr', getAllPhoneThreads(dialog));
     };
 
-    const upsertPhoneThread = (phone: any, threadType: 'private' | 'group' | 'public', title: string, members?: string[]) => {
+    const normalizePhoneThreadType = (value: unknown): 'private' | 'group' | 'public' => {
+        const text = String(value || 'private').trim().toLowerCase();
+        if (text === 'group') return 'group';
+        if (text === 'public') return 'public';
+        return 'private';
+    };
+
+    const normalizePhoneThreadTitle = (value: unknown): string => {
+        return String(value || '')
+            .replace(/[\u200B-\u200D\uFEFF]/g, '')
+            .replace(/\u3000/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+    };
+
+    const upsertPhoneThread = (
+        phone: any,
+        threadType: 'private' | 'group' | 'public' | string,
+        title: string,
+        members?: string[],
+        threadId?: string
+    ) => {
+        const normalizedType = normalizePhoneThreadType(threadType);
+        const normalizedTitle = normalizePhoneThreadTitle(title) || '未知';
+        const normalizedThreadId = String(threadId || '').trim();
         const dialog = phone.对话 || { 私聊: [], 群聊: [], 公共频道: [] };
-        const list = threadType === 'private' ? dialog.私聊 : threadType === 'group' ? dialog.群聊 : dialog.公共频道;
-        let thread = list.find((t: PhoneThread) => t.标题 === title && t.类型 === threadType);
+        const list = normalizedType === 'private' ? dialog.私聊 : normalizedType === 'group' ? dialog.群聊 : dialog.公共频道;
+        let thread = list.find((t: PhoneThread) => {
+            const byId = normalizedThreadId && t.id === normalizedThreadId;
+            const byTitle = normalizePhoneThreadTitle(t.标题).toLowerCase() === normalizedTitle.toLowerCase()
+                && normalizePhoneThreadType(t.类型) === normalizedType;
+            return !!byId || byTitle;
+        });
         if (!thread) {
             thread = {
-                id: generatePhoneThreadId(dialog),
-                类型: threadType,
-                标题: title,
-                成员: members && members.length > 0 ? members : [title],
+                id: normalizedThreadId || generatePhoneThreadId(dialog),
+                类型: normalizedType,
+                标题: normalizedTitle,
+                成员: members && members.length > 0 ? members : [normalizedTitle],
                 消息: [],
                 未读: 0
             };
-            if (threadType === 'private') dialog.私聊 = [...dialog.私聊, thread];
-            else if (threadType === 'group') dialog.群聊 = [...dialog.群聊, thread];
+            if (normalizedType === 'private') dialog.私聊 = [...dialog.私聊, thread];
+            else if (normalizedType === 'group') dialog.群聊 = [...dialog.群聊, thread];
             else dialog.公共频道 = [...dialog.公共频道, thread];
             phone.对话 = dialog;
         }
@@ -2524,8 +2632,8 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         const pending = Array.isArray(phone.待发送) ? [...phone.待发送] : [];
         const nowTime = nextState.游戏时间;
         aiMessages.forEach(raw => {
-            const threadTitle = raw.thread_title || raw.threadTitle || raw.title || raw.标题 || '未知';
-            const threadType = raw.thread_type || raw.threadType || raw.type || 'private';
+            const threadTitle = normalizePhoneThreadTitle(raw.thread_title || raw.threadTitle || raw.title || raw.标题 || '未知') || '未知';
+            const threadType = normalizePhoneThreadType(raw.thread_type || raw.threadType || raw.type || 'private');
             const sender = raw.sender || raw.发送者 || threadTitle;
             const delayMinutes = typeof raw.delay_minutes === 'number' ? raw.delay_minutes : 0;
             const deliverAt = raw.deliver_at_game_time || raw.deliverAt || (delayMinutes > 0 ? advanceGameTimeByMinutes(nowTime, delayMinutes).time : nowTime);
@@ -2537,7 +2645,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             }, deliverAt, sender);
             const pendingItem: PhonePendingMessage = {
                 id: generateLegacyId(),
-                threadId: raw.thread_id || raw.threadId || '',
+                threadId: String(raw.thread_id || raw.threadId || '').trim(),
                 threadTitle,
                 threadType,
                 deliverAt,
@@ -2569,8 +2677,9 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 return;
             }
             const payload = { ...item.payload, 时间戳: item.payload.时间戳 || item.deliverAt, 状态: 'received' };
-            const threadTitle = item.threadTitle || payload.发送者 || item.threadId || '未知';
-            const thread = upsertPhoneThread(phone, item.threadType, threadTitle, []);
+            const threadType = normalizePhoneThreadType(item.threadType);
+            const threadTitle = normalizePhoneThreadTitle(item.threadTitle || payload.发送者 || item.threadId || '未知') || '未知';
+            const thread = upsertPhoneThread(phone, threadType, threadTitle, [], item.threadId);
             const previousMessages = Array.isArray(thread.消息) ? thread.消息 : [];
             const mergedMessages = mergeThreadMessages(previousMessages, [payload]);
             const isNewMessage = mergedMessages.length > previousMessages.length;
@@ -2877,16 +2986,34 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         return nextState;
     };
 
-    const adjustPhoneResponseForChat = (response: PhoneAIResponse) => {
+    const adjustPhoneResponseForChat = (
+        response: PhoneAIResponse,
+        anchor?: { threadId?: string; threadTitle?: string; threadType?: 'private' | 'group' | 'public' }
+    ) => {
         if (!response || !Array.isArray(response.messages)) return response;
+        const anchoredThreadId = String(anchor?.threadId || '').trim();
+        const anchoredThreadTitle = normalizePhoneThreadTitle(anchor?.threadTitle || '');
+        const anchoredThreadType = normalizePhoneThreadType(anchor?.threadType || 'private');
         const adjusted = response.messages.map(msg => {
+            let nextMsg = msg;
             if (typeof msg?.delay_minutes === 'number'
                 && msg.delay_minutes > 10
                 && !msg.deliver_at_game_time
                 && !msg.trigger) {
-                return { ...msg, delay_minutes: 8 };
+                nextMsg = { ...msg, delay_minutes: 8 };
             }
-            return msg;
+            if (anchoredThreadTitle) {
+                nextMsg = {
+                    ...nextMsg,
+                    ...(anchoredThreadId ? { thread_id: anchoredThreadId, threadId: anchoredThreadId } : {}),
+                    thread_title: anchoredThreadTitle,
+                    threadTitle: anchoredThreadTitle,
+                    thread_type: anchoredThreadType,
+                    threadType: anchoredThreadType,
+                    type: anchoredThreadType
+                };
+            }
+            return nextMsg;
         });
         if (typeof response.time_advance_minutes === 'number') {
             return { ...response, messages: adjusted };
@@ -3482,7 +3609,11 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 });
                 return;
             }
-            const adjustedResp = adjustPhoneResponseForChat(phoneResp);
+            const adjustedResp = adjustPhoneResponseForChat(phoneResp, {
+                threadId: thread.id,
+                threadTitle: thread.标题,
+                threadType: thread.类型
+            });
             let finalState = applyPhoneResponseToState(nextState, adjustedResp, playerName);
             finalState = appendPhoneMemoryEntries(finalState, [`【手机】与${otherParty}聊天：${trimmed}`]);
             setGameState(finalState);
@@ -3978,7 +4109,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         handleAIInteraction(`（等待手机回复）${waitText}`, 'ACTION');
     };
     const handleCreateThread = (payload: { type: 'private' | 'group' | 'public'; title: string; members: string[] }) => {
-        const title = payload.title?.trim();
+        const title = normalizePhoneThreadTitle(payload.title);
         if (!title) return;
         setGameState(prev => {
             const phone = prev.手机;
@@ -3989,7 +4120,10 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 : payload.type === 'group'
                     ? dialog.群聊
                     : dialog.公共频道;
-            const exists = bucket.some((t: PhoneThread) => t.标题 === title && t.类型 === payload.type);
+            const exists = bucket.some((t: PhoneThread) => {
+                return normalizePhoneThreadType(t.类型) === normalizePhoneThreadType(payload.type)
+                    && normalizePhoneThreadTitle(t.标题).toLowerCase() === title.toLowerCase();
+            });
             if (exists) return prev;
             const newThread: PhoneThread = {
                 id: generatePhoneThreadId(dialog),

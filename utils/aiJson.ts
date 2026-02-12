@@ -1,8 +1,20 @@
 import { AIResponse } from "../types";
 
+export const extractJsonFromFences = (rawText: string): string[] => {
+    if (!rawText) return [];
+    const blocks: string[] = [];
+    const regex = /```(?:json)?\s*([\s\S]*?)```/gi;
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(rawText)) !== null) {
+        const candidate = String(match[1] || '').trim();
+        if (candidate) blocks.push(candidate);
+    }
+    return blocks;
+};
+
 export const extractJsonFromFence = (rawText: string): string | null => {
-    const match = rawText.match(/```(?:json)?\s*([\s\S]*?)```/i);
-    return match ? match[1].trim() : null;
+    const blocks = extractJsonFromFences(rawText);
+    return blocks.length > 0 ? blocks[0] : null;
 };
 
 export const extractFirstJsonObject = (rawText: string): string | null => {
@@ -72,33 +84,88 @@ export const parseAIResponseText = (
     rawText: string
 ): { response?: AIResponse; repaired: boolean; repairNote?: string; error?: string } => {
     const cleaned = rawText.trim();
-    const candidates: { text: string; note?: string }[] = [];
-
-    const fenced = extractJsonFromFence(cleaned);
-    if (fenced) candidates.push({ text: fenced, note: "已移除代码块包裹" });
-
+    const candidates: { text: string; note?: string; source: 'cleaned' | 'firstObject' | 'fenced' }[] = [];
     const firstObject = extractFirstJsonObject(cleaned);
-    if (firstObject && firstObject !== cleaned) {
-        candidates.push({ text: firstObject, note: "已截断JSON之外内容" });
-    }
+    const fencedBlocks = extractJsonFromFences(cleaned);
 
-    if (candidates.length === 0) candidates.push({ text: cleaned });
+    // Prefer the full/primary object first; fenced blocks are fallback or supplemental.
+    candidates.push({ text: cleaned, source: 'cleaned' });
+    if (firstObject && firstObject !== cleaned) {
+        candidates.push({ text: firstObject, note: "已截断JSON之外内容", source: 'firstObject' });
+    }
+    fencedBlocks.forEach((block, idx) => {
+        candidates.push({
+            text: block,
+            note: idx === 0 ? "已移除代码块包裹" : `已移除代码块包裹(块${idx + 1})`,
+            source: 'fenced'
+        });
+    });
+
+    const hasCorePayload = (value: any) => {
+        if (!value || typeof value !== 'object') return false;
+        if (Array.isArray(value.logs)) return true;
+        if (Array.isArray(value.tavern_commands)) return true;
+        if (typeof value.narrative === 'string') return true;
+        if (typeof value.shortTerm === 'string') return true;
+        if (typeof value.allowed === 'boolean') return true;
+        if (Array.isArray(value.messages)) return true;
+        if (value.phone_updates && typeof value.phone_updates === 'object') return true;
+        return false;
+    };
+    const getActionOptions = (value: any) => {
+        if (!value || typeof value !== 'object') return null;
+        if (Array.isArray(value.action_options)) return value.action_options;
+        if (Array.isArray(value.可选行动列表)) return value.可选行动列表;
+        return null;
+    };
+    const isActionOptionsOnly = (value: any) => {
+        if (!value || typeof value !== 'object') return false;
+        const keys = Object.keys(value);
+        if (keys.length === 0) return false;
+        const hasOptions = getActionOptions(value) !== null;
+        const hasOnlyOptionKeys = keys.every(k => k === 'action_options' || k === '可选行动列表');
+        return hasOptions && hasOnlyOptionKeys;
+    };
 
     let lastError: any = null;
+    const parsedCandidates: Array<{ parsed: any; note?: string; source: 'cleaned' | 'firstObject' | 'fenced' }> = [];
     for (const candidate of candidates) {
         try {
             const parsed = JSON.parse(candidate.text);
-            return {
-                response: parsed as AIResponse,
-                repaired: !!candidate.note,
-                repairNote: candidate.note
-            };
+            parsedCandidates.push({ parsed, note: candidate.note, source: candidate.source });
         } catch (err: any) {
             lastError = err;
         }
     }
 
-    const baseCandidate = candidates[0]?.text ?? cleaned;
+    if (parsedCandidates.length > 0) {
+        const primary =
+            parsedCandidates.find(item => hasCorePayload(item.parsed) && !isActionOptionsOnly(item.parsed))
+            || parsedCandidates.find(item => hasCorePayload(item.parsed))
+            || parsedCandidates[0];
+
+        const primaryOptions = getActionOptions(primary.parsed);
+        if (!primaryOptions || primaryOptions.length === 0) {
+            const optionCandidate = parsedCandidates.find(item => getActionOptions(item.parsed)?.length > 0 && item !== primary);
+            if (optionCandidate) {
+                const merged = { ...primary.parsed, action_options: getActionOptions(optionCandidate.parsed) };
+                const notes = [primary.note, "已合并追加的action_options块"].filter(Boolean).join("，");
+                return {
+                    response: merged as AIResponse,
+                    repaired: true,
+                    repairNote: notes
+                };
+            }
+        }
+
+        return {
+            response: primary.parsed as AIResponse,
+            repaired: !!primary.note,
+            repairNote: primary.note
+        };
+    }
+
+    const baseCandidate = firstObject || cleaned;
     const repairNotes: string[] = [];
 
     const trimmed = baseCandidate.trim();
@@ -114,8 +181,17 @@ export const parseAIResponseText = (
 
     try {
         const parsed = JSON.parse(repairedText);
+        const optionCandidate = fencedBlocks
+            .map(block => {
+                try { return JSON.parse(block); } catch { return null; }
+            })
+            .find(obj => Array.isArray((obj as any)?.action_options) || Array.isArray((obj as any)?.可选行动列表));
+        const merged = optionCandidate && !Array.isArray((parsed as any)?.action_options)
+            ? { ...(parsed as any), action_options: (optionCandidate as any).action_options || (optionCandidate as any).可选行动列表 }
+            : parsed;
+        if (merged !== parsed) repairNotes.push("已合并追加的action_options块");
         const note = repairNotes.length > 0 ? repairNotes.join("，") : "已自动修复JSON结构";
-        return { response: parsed as AIResponse, repaired: true, repairNote: note };
+        return { response: merged as AIResponse, repaired: true, repairNote: note };
     } catch (err: any) {
         return { repaired: false, error: lastError?.message || err?.message || "JSON解析失败" };
     }

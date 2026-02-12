@@ -1,15 +1,13 @@
 import type { BattleMapRow, MapVisuals } from '../types/combat';
-import type { GeoPoint, MapMidLocation, MapSmallLocation, WorldMapData, MapArea } from '../types/world';
+import type { GeoPoint, MapMidLocation, WorldMapData, MapArea } from '../types/world';
 
 export type DailyMapViewMode = 'macro' | 'mid';
 
 export interface DailyMapViewState {
   viewMode: DailyMapViewMode;
   activeMid: MapMidLocation | null;
-  activeSmall: MapSmallLocation | null;
   selectedMacroId: string | null;
   selectedMidId: string | null;
-  selectedSmallId: string | null;
 }
 
 export const createEmptyWorldMap = (): WorldMapData => ({
@@ -21,8 +19,7 @@ export const createEmptyWorldMap = (): WorldMapData => ({
   surfaceLocations: [],
   dungeonStructure: [],
   macroLocations: [],
-  midLocations: [],
-  smallLocations: []
+  midLocations: []
 });
 
 export const matchLocationName = (needle?: string, candidate?: string): boolean => {
@@ -64,35 +61,26 @@ export const resolveDailyMapViewState = (
   floor: number,
   currentPos?: GeoPoint
 ): DailyMapViewState => {
-  // REMOVED: Floor restriction logic to allow Dungeon Maps (which are effectively "mid" or "small" layouts) to render.
+  // REMOVED: Floor restriction logic to allow dungeon mid layouts to render.
   // if (floor !== 0) {
   //   return { ... };
   // }
 
   const macroLocations = mapData?.macroLocations || [];
   const midLocations = mapData?.midLocations || [];
-  const smallLocations = mapData?.smallLocations || [];
-
-  const midById = new Map(midLocations.map(mid => [mid.id, mid]));
 
   const renderableMid = midLocations.filter(isRenderableMid);
 
-  const smallMatch =
-    smallLocations.find(s => matchLocationName(location, s.name)) ||
-    null;
-  const midMatchFromSmall = smallMatch
-    ? midLocations.find(m => m.id === smallMatch.parentId) || null
-    : null;
   const midMatchDirect =
     renderableMid.find(m => matchLocationName(location, m.name)) ||
     midLocations.find(m => matchLocationName(location, m.name)) ||
     null;
-  const midMatch = midMatchFromSmall || midMatchDirect;
+  const midMatch = midMatchDirect;
   const macroMatchFromMid = midMatch
     ? macroLocations.find(m => m.id === midMatch.parentId) || null
     : null;
 
-  if (floor === 0 && !smallMatch && !midMatch && currentPos) {
+  if (floor === 0 && !midMatch && currentPos) {
     const nearestMid = (renderableMid.length > 0 ? renderableMid : midLocations)
       .map((mid) => {
         const center = getAreaCenter(mid.area, mid.coordinates);
@@ -107,28 +95,8 @@ export const resolveDailyMapViewState = (
       return {
         viewMode: 'mid',
         activeMid: nearestMid.mid,
-        activeSmall: null,
         selectedMacroId: chosenMacro?.id || null,
-        selectedMidId: nearestMid.mid.id,
-        selectedSmallId: null
-      };
-    }
-  }
-
-  if (smallMatch) {
-    const chosenMid = smallMatch.parentId ? midById.get(smallMatch.parentId) || null : null;
-    const finalMid = chosenMid || midMatch;
-    const macroMatch = finalMid
-      ? macroLocations.find(m => m.id === finalMid.parentId) || null
-      : null;
-    if (finalMid) {
-      return {
-        viewMode: 'mid',
-        activeMid: finalMid,
-        activeSmall: null,
-        selectedMacroId: macroMatch?.id || null,
-        selectedMidId: finalMid.id,
-        selectedSmallId: null
+        selectedMidId: nearestMid.mid.id
       };
     }
   }
@@ -137,20 +105,16 @@ export const resolveDailyMapViewState = (
     return {
       viewMode: 'mid',
       activeMid: midMatch,
-      activeSmall: null,
       selectedMacroId: macroMatchFromMid?.id || null,
-      selectedMidId: midMatch.id,
-      selectedSmallId: null
+      selectedMidId: midMatch.id
     };
   }
 
   return {
     viewMode: 'macro',
     activeMid: null,
-    activeSmall: null,
     selectedMacroId: macroLocations[0]?.id || null,
-    selectedMidId: null,
-    selectedSmallId: null
+    selectedMidId: null
   };
 };
 

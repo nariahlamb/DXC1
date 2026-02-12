@@ -1069,9 +1069,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const mapData = gameState.地图;
       const macro = mapData?.macroLocations || [];
       const mid = mapData?.midLocations || [];
-      const small = mapData?.smallLocations || [];
       const dungeonStructure = mapData?.dungeonStructure || [];
       const dungeonNodes = (mapData?.surfaceLocations || []).filter((l: any) => (l.floor || 0) > 0);
+      const renderableMidCount = mid.filter((item: any) => !!item?.mapStructure).length;
       
       return (
           <div className="h-full flex flex-col animate-in fade-in duration-300">
@@ -1103,7 +1103,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                           <StatCard label="大地图区域" value={String(macro.length)} />
                           <StatCard label="中型地点" value={String(mid.length)} />
-                          <StatCard label="具体场所" value={String(small.length)} />
+                          <StatCard label="局部地图" value={String(renderableMidCount)} />
                           <StatCard label="地下城层数" value={String(dungeonStructure.length)} />
                       </div>
 
@@ -1111,7 +1111,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <div className="font-bold text-content-primary uppercase tracking-wider mb-2 text-[10px]">Context Injection Rules</div>
                           <ul className="space-y-1 list-disc list-inside opacity-80">
                               <li>大地图/中地点：常驻上下文 (Name, Coords, Desc).</li>
-                              <li>小地点：角色进入时注入 (Full Layout, Furniture).</li>
+                              <li>中地点局部结构：进入对应区域时注入 (MapStructure/Layout).</li>
                               <li>地下城：仅在对应楼层时注入结构信息.</li>
                           </ul>
                       </div>
@@ -1119,7 +1119,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div className="grid grid-cols-1 gap-6">
                           <div className="space-y-3">
                               <h4 className="text-xs font-bold uppercase text-content-muted tracking-widest pl-1">World Hierarchy</h4>
-                              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                   {/* Macro */}
                                   <div className="bg-surface-overlay border border-white/5 rounded-xl p-4">
                                       <div className="text-[10px] font-bold uppercase text-accent-gold mb-3 border-b border-white/5 pb-2">Macro Locations</div>
@@ -1141,19 +1141,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                               <div key={item.id} className="p-2 bg-surface-base/50 rounded border border-white/5">
                                                   <div className="font-bold text-content-primary text-xs">{item.name}</div>
                                                   <div className="text-[10px] text-content-muted mt-0.5">Parent: {item.parentId}</div>
-                                              </div>
-                                          ))}
-                                      </div>
-                                  </div>
-
-                                  {/* Small */}
-                                  <div className="bg-surface-overlay border border-white/5 rounded-xl p-4">
-                                      <div className="text-[10px] font-bold uppercase text-accent-green mb-3 border-b border-white/5 pb-2">Small Locations</div>
-                                      <div className="space-y-2 max-h-60 overflow-y-auto custom-scrollbar pr-1">
-                                          {small.map(item => (
-                                              <div key={item.id} className="p-2 bg-surface-base/50 rounded border border-white/5">
-                                                  <div className="font-bold text-content-primary text-xs">{item.name}</div>
-                                                  <div className="text-[10px] text-content-muted mt-0.5 truncate">{item.description}</div>
                                               </div>
                                           ))}
                                       </div>

@@ -237,8 +237,7 @@
             "surfaceLocations": "Array<{id, name, type, coordinates, radius, description, icon, floor}>",
             "dungeonStructure": "Array<{floorStart, floorEnd, name, description, dangerLevel, landmarks}>",
             "macroLocations": "Array<{id, name, type?, coordinates, area, size?, buildings?, layout?, description?, floor?}>",
-            "midLocations": "Array<{id, name, parentId, coordinates, area?, size?, buildings?, layout?, description?, floor?}>",
-            "smallLocations": "Array<{id, name, parentId, coordinates?, area?, description?, floor?, layout}>"
+            "midLocations": "Array<{id, name, parentId, coordinates, area?, size?, buildings?, layout?, mapStructure?, description?, floor?}>"
         }
     },
     {

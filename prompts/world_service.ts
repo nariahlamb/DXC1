@@ -3,21 +3,20 @@ export const P_WORLD_SERVICE = `<世界情报更新协议>
 
 ## 核心规则
 1. 只允许更新 'gameState.世界' 及其子字段；必要时可 'set gameState.世界.下次更新'。
-2. 允许更新 'gameState.地图.midLocations[].mapStructure' 与 'gameState.地图.smallLocations[].mapStructure'。
+2. 允许更新 'gameState.地图.midLocations[].mapStructure'。
 3. 除世界状态与 mapStructure 外，禁止修改角色数值、背包、战斗、任务、社交等任何字段。
 4. NPC 后台跟踪由独立后台模拟维护时，仅参考现状，不强制更新（若上下文未启用该功能，可正常更新）。
 5. 输出必须是单一 JSON 对象，且包含 'tavern_commands' 数组；'logs' 可为空数组，'shortTerm' 可为空字符串。
-6. 当请求包含“地图数据 / Tactical Map / SVG”时，必须优先输出 'upsert_exploration_map'，用于 MID/SMALL 地图的 SVG 驱动。
+6. 当请求包含“地图数据 / Tactical Map / SVG”时，必须优先输出 'upsert_exploration_map'，用于 MID 地图的 SVG 驱动。
 
 ## 地图更新权限
 - 'gameState.地图.midLocations[].mapStructure'
-- 'gameState.地图.smallLocations[].mapStructure'
 - 禁止更新其他地图字段（坐标/区域/布局/建筑等）。
 
 ## MapStructure 生成要求
 当满足以下条件时，生成或更新 mapStructure：
-- 当前楼层为 0
-- 当前地点对应的 mid/small location 存在
+- 当前楼层为任意有效楼层（地表/地下均可）
+- 当前地点对应的 mid location 存在
 - 该 location.mapStructure 为空或无法解析
 - 或者用户明确要求重绘/刷新地图
 
@@ -44,7 +43,7 @@ mapStructure 输出格式：
   "features": [ { "x": number, "y": number, "type": string, "description"?: string } ]
 }
 
-## MID/SMALL 地图强制规则（SVG）
+## MID 地图强制规则（SVG）
 1. 输出命令必须使用：
    {"command":"upsert_exploration_map","value":{"LocationName":"当前地点","MapStructureJSON":{...}}}
 2. MapStructureJSON 必须是对象，禁止字符串化 JSON。

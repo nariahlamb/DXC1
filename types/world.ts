@@ -70,6 +70,17 @@ export interface MapEntrance {
   connectsTo?: string;
 }
 
+export interface MapSmallLayout {
+  scale: string;
+  width: number;
+  height: number;
+  rooms: MapRoom[];
+  furniture: MapFurniture[];
+  entrances: MapEntrance[];
+  paths?: { id: string; from: string; to: string; note?: string }[];
+  notes?: string[];
+}
+
 export interface MapStructureRoom {
   id: string;
   name: string;
@@ -111,17 +122,6 @@ export interface MapStructure {
 }
 
 
-export interface MapSmallLayout {
-  scale: string;
-  width: number;
-  height: number;
-  rooms: MapRoom[];
-  furniture: MapFurniture[];
-  entrances: MapEntrance[];
-  paths?: { id: string; from: string; to: string; note?: string }[];
-  notes?: string[];
-}
-
 export interface MapBuilding {
   id: string;
   name: string;
@@ -130,18 +130,6 @@ export interface MapBuilding {
   size?: { width: number; height: number; unit?: string };
   description?: string;
   notes?: string[];
-}
-
-export interface MapSmallLocation {
-  id: string;
-  name: string;
-  parentId: string;
-  coordinates?: GeoPoint;
-  area?: MapArea;
-  layout?: MapSmallLayout;
-  mapStructure?: MapStructure | string;
-  description?: string;
-  floor?: number;
 }
 
 // --- Map Features ---
@@ -231,7 +219,6 @@ export interface WorldMapData {
     dungeonStructure: DungeonLayer[];
     macroLocations?: MapMacroLocation[];
     midLocations?: MapMidLocation[];
-    smallLocations?: MapSmallLocation[];
 }
 
 export interface DenatusState {

@@ -118,7 +118,6 @@ export const constructMapContext = (gameState: GameState, params: any): string =
 
     const macroLocations = Array.isArray(mapData.macroLocations) ? mapData.macroLocations : [];
     const midLocations = Array.isArray(mapData.midLocations) ? mapData.midLocations : [];
-    const smallLocations = Array.isArray(mapData.smallLocations) ? mapData.smallLocations : [];
 
     const normalizeName = (value?: string) => (value || '').toString().trim().toLowerCase().replace(/\s+/g, '');
     const matchByName = (name: string, target: { name: string; id: string }[]) => {
@@ -131,17 +130,14 @@ export const constructMapContext = (gameState: GameState, params: any): string =
         );
     };
 
-    if (macroLocations.length > 0 || midLocations.length > 0 || smallLocations.length > 0) {
+    if (macroLocations.length > 0 || midLocations.length > 0) {
         const currentLocationName = gameState.当前地点 || '';
-        const currentSmall = matchByName(currentLocationName, smallLocations as any) as any;
-        const currentMid = currentSmall
-            ? midLocations.find(m => m.id === currentSmall.parentId)
-            : (matchByName(currentLocationName, midLocations as any) as any);
+        const currentMid = matchByName(currentLocationName, midLocations as any) as any;
         const currentMacro = currentMid
             ? macroLocations.find(m => m.id === currentMid.parentId)
             : (macroLocations.length === 1 ? macroLocations[0] : null);
 
-        if (currentMacro) output += `当前层级: ${currentMacro.name}${currentMid ? ` > ${currentMid.name}` : ''}${currentSmall ? ` > ${currentSmall.name}` : ''}\n`;
+        if (currentMacro) output += `当前层级: ${currentMacro.name}${currentMid ? ` > ${currentMid.name}` : ''}\n`;
 
         const macroSummary = macroLocations.map(m => ({
             id: m.id,
@@ -167,19 +163,20 @@ export const constructMapContext = (gameState: GameState, params: any): string =
         output += `【大地点(常驻)】\n${JSON.stringify(macroSummary, null, 2)}\n`;
         output += `【中地点(常驻)】\n${JSON.stringify(midSummary, null, 2)}\n`;
         if (floor === 0) {
-            if (currentSmall) {
-                const smallPayload = {
-                    id: currentSmall.id,
-                    name: currentSmall.name,
-                    parentId: currentSmall.parentId,
-                    coordinates: currentSmall.coordinates,
-                    area: currentSmall.area,
-                    description: currentSmall.description,
-                    layout: currentSmall.layout
+            if (currentMid) {
+                const midPayload = {
+                    id: currentMid.id,
+                    name: currentMid.name,
+                    parentId: currentMid.parentId,
+                    coordinates: currentMid.coordinates,
+                    area: currentMid.area,
+                    description: currentMid.description,
+                    layout: currentMid.layout,
+                    mapStructure: currentMid.mapStructure
                 };
-                output += `【小地点-当前】\n${JSON.stringify(smallPayload, null, 2)}\n`;
+                output += `【中地点-当前局部结构】\n${JSON.stringify(midPayload, null, 2)}\n`;
             } else {
-                output += `【小地点-当前】\n（未进入小地点内部，完整结构不载入）\n`;
+                output += `【中地点-当前局部结构】\n（当前地点未命中中地点，局部结构未载入）\n`;
             }
             return output.trimEnd();
         }

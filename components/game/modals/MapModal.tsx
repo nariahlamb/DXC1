@@ -42,7 +42,7 @@ export const MapModal: React.FC<MapModalProps> = ({
   const [selectedMacroId, setSelectedMacroId] = useState<string | null>(null);
   const [selectedMidId, setSelectedMidId] = useState<string | null>(null);
 
-  // Layout pan/zoom (for macro/mid/small layouts)
+  // Layout pan/zoom (for mid layouts)
   const [layoutScale, setLayoutScale] = useState(1);
   const [layoutOffset, setLayoutOffset] = useState({ x: 0, y: 0 });
   
@@ -79,18 +79,12 @@ export const MapModal: React.FC<MapModalProps> = ({
       return null;
   }, [viewingFloor, viewMode, activeMid]);
 
-  const isLayoutView = viewMode === 'mid' && viewingFloor === 0;
+  const isLayoutView = viewMode === 'mid';
 
   const macroLocations = mapData.macroLocations || [];
   const midLocations = mapData.midLocations || [];
 
   const resolveAutoView = () => {
-      if (floor !== 0) {
-          setViewMode('macro');
-          setActiveMid(null);
-          setSelectedMidId(null);
-          return;
-      }
       const resolved = resolveDailyMapViewState(mapData, location, floor, currentPos);
       setViewMode(resolved.viewMode);
       setActiveMid(resolved.activeMid);
@@ -160,7 +154,6 @@ export const MapModal: React.FC<MapModalProps> = ({
       setSelectedMacroId(id);
       setSelectedMidId(null);
       setActiveMid(null);
-      setViewingFloor(0);
       setViewMode('macro');
       if (macro) {
           centerOnArea(macro.area?.center || macro.coordinates, macro.area);
@@ -174,7 +167,6 @@ export const MapModal: React.FC<MapModalProps> = ({
       setSelectedMidId(id);
       setSelectedMacroId(mid?.parentId || selectedMacroId || null);
       setActiveMid(mid);
-      setViewingFloor(0);
       setViewMode('mid');
   };
 
