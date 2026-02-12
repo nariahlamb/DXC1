@@ -41,6 +41,7 @@ import { buildPreviewCommands } from '../utils/commandPreview';
 import { resolveLocationHierarchy } from '../utils/mapSystem';
 import { getDefaultEquipSlot } from '../utils/itemUtils';
 import { computeInventoryWeight, computeMaxCarry } from '../utils/characterMath';
+import { buildPhoneStateFromTables } from '../utils/taverndb/phoneTableAdapter';
 
 interface GameInterfaceProps {
     onExit: () => void;
@@ -241,14 +242,21 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
       () => buildPreviewState(gameState, previewCommands as any),
       [gameState, previewCommands]
   );
+  const tablePhoneState = useMemo(
+      () => buildPhoneStateFromTables(gameState, {
+          allowFallbackWhenEmpty: false,
+          preserveLegacySocialFeeds: false
+      }),
+      [gameState.__tableRows]
+  );
   const locationHierarchy = useMemo(
       () => resolveLocationHierarchy(gameState.地图, gameState.当前地点),
       [gameState.地图, gameState.当前地点]
   );
 
   const activeTaskCount = (gameState.任务 || []).filter(t => t.状态 === 'active').length;
-  const unreadPhoneCount = (gameState.手机?.对话
-      ? [...(gameState.手机?.对话?.私聊 || []), ...(gameState.手机?.对话?.群聊 || []), ...(gameState.手机?.对话?.公共频道 || [])]
+  const unreadPhoneCount = (tablePhoneState?.对话
+      ? [...(tablePhoneState?.对话?.私聊 || []), ...(tablePhoneState?.对话?.群聊 || []), ...(tablePhoneState?.对话?.公共频道 || [])]
             .reduce((sum, t) => sum + (t.未读 || 0), 0)
       : 0);
   const partyCount = (gameState.社交 || []).filter(c => c.是否队友).length + 1;
@@ -618,13 +626,8 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
             <ArchivePanelModal
                 isOpen={activeModal === 'ARCHIVE_PANEL'}
                 onClose={closeModal}
-                worldState={gameState.世界}
-                story={gameState.剧情}
-                memory={gameState.记忆}
-                logs={gameState.日志}
-                gameTime={gameState.游戏时间}
-                turnCount={gameState.回合数}
-                onUpdateMemory={(mem) => setGameState({...gameState, 记忆: mem})}
+                gameState={gameState}
+                onUpdateGameState={setGameState}
                 onSilentWorldUpdate={handleSilentWorldUpdate}
                 systemSettings={gameState.系统设置}
                 onUpdateSettings={handleUpdateSystemSettings}
@@ -634,7 +637,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
             <SocialPhoneModal
                 isOpen={activeModal === 'PHONE'}
                 onClose={closeModal}
-                phoneState={gameState.手机}
+                phoneState={tablePhoneState}
                 contacts={gameState.社交}
                 npcTracking={gameState.世界?.NPC后台跟踪}
                 playerName={gameState.角色.姓名}

@@ -1,15 +1,17 @@
 ﻿
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { GameState, AppSettings, LogEntry, InventoryItem, TavernCommand, ActionOption, PhoneMessage, PhoneThread, PhonePendingMessage, Confidant, MemorySystem, MemoryEntry, SaveSlot, Task, ContextModuleConfig, PhonePost, PhoneAIResponse, ForumPost, ForumReply, SystemSettings } from '../types';
+import { TAVERNDB_TEMPLATE_SHEET_IDS } from '../types/taverndb';
+import type { TavernDBSheetId, TavernDBSheetPatch } from '../types/taverndb';
 import { createNewGameState } from '../utils/dataMapper';
 import { advanceGameTimeByMinutes, formatGameTime, gameTimeToMinutes, advanceDateString } from './gameLogic/time';
 import { ensurePhoneStateBase } from './gameLogic/phoneUtils';
+import { buildPhoneStateFromTables } from '../utils/taverndb/phoneTableAdapter';
 import { applyDynamicLandmarks } from '../utils/mapDynamic';
 import { ensureDerivedStats, migrateNpcActionsToTracking } from './gameLogic/state';
 import { applyFamousIpFirstTurnEnrichment, fetchFamousIpProfileWithAI } from '../utils/ipCharacterEnrichment';
 import { generateDungeonMasterResponse, generatePhoneResponse, generateWorldInfoResponse, DEFAULT_PROMPT_MODULES, DEFAULT_MEMORY_CONFIG, dispatchAIRequest, extractThinkingBlocks, parseAIResponseText, mergeThinkingSegments, resolveServiceConfig, generateServiceCommands, buildNpcSimulationSnapshots, buildIntersectionHintBlock, generateMemorySummary } from '../utils/ai';
 import { Difficulty } from '../types/enums';
-import { normalizePhoneState } from '../utils/normalizers';
 import { createMicroserviceQueue } from '../utils/microserviceQueue';
 import { filterStoryCommands, getAiRoutingProfile, shouldUseNarrativeOnlyPipeline } from '../utils/aiRouting';
 import { shouldUseNpcMemoryFallback } from '../utils/npcMemoryFallback';
@@ -20,6 +22,11 @@ import { getManagedJson, getSaveStorageKey, loadMemoryState, saveMemoryState, sa
 import { parseMapStructure } from '../utils/mapStructure';
 import { reconcileEquipmentNameByInventory } from '../utils/equipmentLinking';
 import { applyTurnTransaction } from '../utils/taverndb/turnTransaction';
+import { getDomainMappingRegistry } from '../utils/taverndb/sheetRegistry';
+import { assignAmIndexesForLogCommands, collectIndexedLogPairingIssues } from '../utils/memory/amIndex';
+import { buildMemoryIndexProjection } from '../utils/memory/memoryIndexProjection';
+import { formatMemoryRetrievalBlock, retrieveMemoryByQuery } from '../utils/memory/memoryRetriever';
+import { validateStateInvariants } from '../utils/state/invariants';
 import { replaceUserPlaceholders, replaceUserPlaceholdersDeep, resolvePlayerName } from '../utils/userPlaceholder';
 import {
     handleSetEncounterRows,
@@ -39,7 +46,11 @@ import {
     handleAppendLogOutline,
     handleSetActionOptions,
     handleUpsertNPC,
-    handleUpsertInventory
+    handleUpsertInventory,
+    handleAppendEconomicLedger,
+    handleApplyEconomicDelta,
+    handleUpsertSheetRows,
+    handleDeleteSheetRows
 } from './gameLogic/extendedCommands';
 const DEFAULT_AI_CONFIG = {
     provider: 'gemini' as const,
@@ -151,6 +162,22 @@ const MICROSERVICE_PRIORITIES: Record<string, number> = {
     phone: 5,
     memory: 6
 };
+
+const MEMORY_FILL_BATCH_SIZE = 3;
+const MEMORY_FILL_FLUSH_DELAY_MS = 120;
+
+type MemoryFillJob = {
+    turnIndex: number;
+    playerInput: string;
+    logs: { sender: string; text: string }[];
+    appliedCommands: TavernCommand[];
+    stateSnapshot: GameState;
+    enqueuedAt: number;
+};
+
+const SHEET_PRIMARY_KEY_LOOKUP = new Map<string, string>(
+    getDomainMappingRegistry().map((mapping) => [String(mapping.sheetId || ''), String(mapping.primaryKey || '')])
+);
 
 const generateNextId = (prefix: string, list: any[]): string => {
     let shortPrefix = prefix;
@@ -517,6 +544,8 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     const [isMapUpdating, setIsMapUpdating] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const microserviceQueueRef = useRef(createMicroserviceQueue());
+    const memoryFillJobsRef = useRef<MemoryFillJob[]>([]);
+    const memoryFillFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const silentUpdateInFlight = useRef(false);
     const lastWorldUpdateRef = useRef<number | null>(null);
     const lastWorldIntervalRef = useRef<number | null>(null);
@@ -526,6 +555,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     const npcMemorySummaryInFlight = useRef<Set<string>>(new Set());
     const npcTrackingSummaryInFlight = useRef(false);
     const forumAutoInFlightRef = useRef(false);
+    const stateEpochRef = useRef(0);
     const lastForumAutoTurnRef = useRef<number | null>(null);
     const forumPendingUserReplyQueueRef = useRef<Array<{
         replyId: string;
@@ -553,6 +583,24 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             return before === after ? prev : next;
         });
     }, []);
+
+    useEffect(() => {
+        return () => {
+            if (memoryFillFlushTimerRef.current) {
+                clearTimeout(memoryFillFlushTimerRef.current);
+                memoryFillFlushTimerRef.current = null;
+            }
+        };
+    }, []);
+
+    const bumpStateEpoch = () => {
+        stateEpochRef.current += 1;
+        memoryFillJobsRef.current = [];
+        if (memoryFillFlushTimerRef.current) {
+            clearTimeout(memoryFillFlushTimerRef.current);
+            memoryFillFlushTimerRef.current = null;
+        }
+    };
 
     // Load persisted global system settings on mount
     useEffect(() => {
@@ -731,12 +779,94 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         });
     };
 
+    const LEGACY_PATH_ACTIONS = new Set(['set', 'add', 'push', 'delete']);
+    const LEGACY_COMMAND_REWRITE_ENABLED = false;
+    const STORY_TABLE_OWNED_ACTIONS = new Set([
+        'append_log_summary',
+        'append_log_outline',
+        'upsert_npc',
+        'upsert_inventory',
+        'append_econ_ledger',
+        'apply_econ_delta'
+    ]);
+    const STORY_TABLE_OWNED_SHEETS = new Set([
+        'SYS_GlobalState',
+        'LOG_Summary',
+        'LOG_Outline',
+        'NPC_Registry',
+        'ITEM_Inventory',
+        'QUEST_Active',
+        'PHONE_Device',
+        'PHONE_Contacts',
+        'PHONE_Threads',
+        'PHONE_Messages',
+        'PHONE_Pending',
+        'FORUM_Boards',
+        'FORUM_Posts',
+        'FORUM_Replies',
+        'PHONE_Moments',
+        'WORLD_NpcTracking',
+        'WORLD_News',
+        'WORLD_Rumors',
+        'WORLD_Denatus',
+        'WORLD_WarGame',
+        'ECON_Ledger'
+    ]);
+    const TABLE_MANAGED_LEGACY_PATH_PREFIXES = [
+        'gameState.日志摘要',
+        'gameState.日志大纲',
+        'gameState.社交',
+        'gameState.背包',
+        'gameState.任务',
+        'gameState.剧情',
+        'gameState.契约',
+        'gameState.手机',
+        'gameState.世界.NPC后台跟踪',
+        'gameState.世界.头条新闻',
+        'gameState.世界.街头传闻',
+        'gameState.世界.诸神神会',
+        'gameState.世界.战争游戏',
+        'gameState.当前地点',
+        'gameState.当前日期',
+        'gameState.游戏时间',
+        'gameState.上轮时间',
+        'gameState.流逝时长',
+        'gameState.场景描述',
+        'gameState.天气',
+        'gameState.战斗模式',
+        'gameState.系统通知'
+    ];
+    const UI_TRANSIENT_PATH_PREFIXES = [
+        'gameState.处理中',
+        'gameState.当前界面',
+        'gameState.日常仪表盘',
+        '处理中',
+        '当前界面',
+        '日常仪表盘'
+    ];
+
+    const isUiTransientPath = (rawPath: string): boolean => {
+        const normalized = String(rawPath || '').trim();
+        if (!normalized) return false;
+        return UI_TRANSIENT_PATH_PREFIXES.some((prefix) => normalized === prefix || normalized.startsWith(`${prefix}.`));
+    };
+
+    const isTableManagedLegacyPath = (rawPath: unknown): boolean => {
+        const normalized = String(rawPath || '').trim();
+        if (!normalized) return false;
+        return TABLE_MANAGED_LEGACY_PATH_PREFIXES.some((prefix) => normalized === prefix || normalized.startsWith(`${prefix}.`));
+    };
+
     const updateStateByPath = (state: any, path: string, value: any, action: string): { success: boolean, error?: string } => {
         const currentPlayerName = resolvePlayerName(state?.角色?.姓名);
         const normalizedValue = replaceUserPlaceholdersDeep(value, currentPlayerName);
         const normalizedAction = String(action || '').trim().toLowerCase();
         const rawPath = String(path || '').trim();
         if (!rawPath) return { success: false, error: 'Empty path' };
+        const canonicalPath = rawPath.startsWith('gameState.') ? rawPath : `gameState.${rawPath}`;
+        if (LEGACY_PATH_ACTIONS.has(normalizedAction) && !isUiTransientPath(rawPath) && isTableManagedLegacyPath(canonicalPath)) {
+            return { success: false, error: `Legacy path action is blocked for business fields: ${normalizedAction} ${rawPath}` };
+        }
         let cleanPath = rawPath.startsWith('gameState.') ? rawPath.replace('gameState.', '') : rawPath;
         cleanPath = cleanPath.replace(/^character\./, '角色.');
         cleanPath = cleanPath.replace(/^inventory\./, '背包.');
@@ -1079,6 +1209,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         const width = target?.area?.width ?? 800;
         const height = target?.area?.height ?? 600;
         return {
+            action: 'upsert_exploration_map',
             command: 'upsert_exploration_map',
             value: {
                 LocationName: target?.name || locationName || '当前区域',
@@ -1094,6 +1225,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         if (!extracted) return cmd;
         return {
             ...(cmd as any),
+            action: 'upsert_exploration_map',
             command: 'upsert_exploration_map',
             value: {
                 LocationName: extracted.locationName || fallbackLocationName,
@@ -1319,12 +1451,125 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         return { success: true };
     };
 
-    const processTavernCommands = (state: GameState, commands: TavernCommand[]): { newState: GameState, logs: LogEntry[], hasError: boolean } => {
+    const processTavernCommands = (state: GameState, commands: TavernCommand[]): { newState: GameState, logs: LogEntry[], hasError: boolean, sheetPatches?: TavernDBSheetPatch[] } => {
         let nextState = structuredClone(state);
         const systemLogs: LogEntry[] = [];
+        const sheetPatches: TavernDBSheetPatch[] = [];
         let hasError = false;
+        const commandBatch = assignAmIndexesForLogCommands(Array.isArray(commands) ? commands : [], nextState);
         let systemLogSeq = 0;
         const nextSystemLogId = () => `sys-${Date.now()}-${(systemLogSeq++).toString(36)}`;
+        const buildSheetPatchesForCommand = (action: string, cmd: TavernCommand): TavernDBSheetPatch[] => {
+            const value = (cmd as any)?.value;
+            const commandExpectedSheetVersions = asObject((cmd as any)?.expectedSheetVersions) || {};
+            const resolveExpectedSheetVersion = (sheetId: TavernDBSheetId): number | undefined => {
+                const direct = (cmd as any)?.expectedSheetVersion;
+                if (typeof direct === 'number' && Number.isFinite(direct)) {
+                    return Math.max(0, Math.floor(direct));
+                }
+                const mapped = commandExpectedSheetVersions?.[sheetId];
+                if (typeof mapped === 'number' && Number.isFinite(mapped)) {
+                    return Math.max(0, Math.floor(mapped));
+                }
+                return undefined;
+            };
+            const commandSource = String((cmd as any)?.source || '');
+            const lockOwner = String((cmd as any)?.lockOwner || '').trim() || undefined;
+            const makeUpsert = (sheetId: TavernDBSheetPatch['sheetId'], rowId: string | number, row?: Record<string, any>): TavernDBSheetPatch => ({
+                sheetId,
+                operation: 'upsert',
+                rowId,
+                row,
+                reason: action,
+                commandRef: `${action}:${(cmd as any)?.key || (cmd as any)?.path || ''}`,
+                expectedSheetVersion: resolveExpectedSheetVersion(sheetId),
+                changedFields: row && typeof row === 'object' ? Object.keys(row) : undefined,
+                lockOwner,
+                source: commandSource || undefined
+            });
+            switch (action) {
+                case 'append_log_summary': {
+                    const row = value && typeof value === 'object' ? value : {};
+                    const rowId = String((row as any).编码索引 || `summary_${Date.now()}`);
+                    return [makeUpsert('LOG_Summary', rowId, row)];
+                }
+                case 'append_log_outline': {
+                    const row = value && typeof value === 'object' ? value : {};
+                    const rowId = String((row as any).编码索引 || `outline_${Date.now()}`);
+                    return [makeUpsert('LOG_Outline', rowId, row)];
+                }
+                case 'append_econ_ledger': {
+                    const rows = Array.isArray(value) ? value : [value];
+                    return rows
+                        .filter((row) => !!row && typeof row === 'object')
+                        .map((row: any, index: number) => makeUpsert('ECON_Ledger', String(row.id || row.ledger_id || `ledger_${Date.now()}_${index}`), row));
+                }
+                case 'apply_econ_delta': {
+                    const rowId = `ledger_delta_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+                    return [makeUpsert('ECON_Ledger', rowId, value)];
+                }
+                case 'upsert_npc': {
+                    const rows = Array.isArray(value) ? value : [value];
+                    return rows
+                        .filter((row) => !!row && typeof row === 'object')
+                        .map((row: any, index: number) => makeUpsert('NPC_Registry', String(row.id || row.NPC_ID || row.姓名 || `npc_${index + 1}`), row));
+                }
+                case 'upsert_inventory': {
+                    const rows = Array.isArray(value) ? value : [value];
+                    return rows
+                        .filter((row) => !!row && typeof row === 'object')
+                        .map((row: any, index: number) => makeUpsert('ITEM_Inventory', String(row.id || row.物品ID || row.名称 || `item_${index + 1}`), row));
+                }
+                case 'set_action_options':
+                    return [makeUpsert('UI_ActionOptions', `action_options_${Date.now()}`, { row: value })];
+                case 'set_encounter_rows':
+                    return [makeUpsert('COMBAT_Encounter', `encounter_batch_${Date.now()}`, { rows: value })];
+                case 'upsert_battle_map_rows':
+                    return [makeUpsert('COMBAT_BattleMap', `battle_map_batch_${Date.now()}`, { rows: value })];
+                case 'set_map_visuals':
+                    return [makeUpsert('COMBAT_Map_Visuals', `combat_visual_${Date.now()}`, value)];
+                case 'upsert_exploration_map':
+                    return [makeUpsert('EXPLORATION_Map_Data', `exploration_map_${Date.now()}`, value)];
+                case 'upsert_sheet_rows': {
+                    const sheetId = String((value as any)?.sheetId || '').trim();
+                    if (!sheetId || !Array.isArray((value as any)?.rows)) return [];
+                    const resolvedKeyField = String((value as any)?.keyField || SHEET_PRIMARY_KEY_LOOKUP.get(sheetId) || 'id').trim() || 'id';
+                    return ((value as any).rows as any[]).map((row, index) => ({
+                        sheetId: sheetId as TavernDBSheetPatch['sheetId'],
+                        operation: 'upsert',
+                        rowId: String(
+                            row?.[resolvedKeyField]
+                            ?? row?.id
+                            ?? `${sheetId}_${index + 1}`
+                        ),
+                        row,
+                        reason: action,
+                        commandRef: `${action}:${sheetId}`,
+                        expectedSheetVersion: resolveExpectedSheetVersion(sheetId as TavernDBSheetId),
+                        changedFields: row && typeof row === 'object' ? Object.keys(row) : undefined,
+                        lockOwner,
+                        source: commandSource || undefined
+                    }));
+                }
+                case 'delete_sheet_rows': {
+                    const sheetId = String((value as any)?.sheetId || '').trim();
+                    const rowIds = Array.isArray((value as any)?.rowIds) ? (value as any).rowIds : [];
+                    if (!sheetId) return [];
+                    return rowIds.map((rowId: string | number) => ({
+                        sheetId: sheetId as TavernDBSheetPatch['sheetId'],
+                        operation: 'delete',
+                        rowId,
+                        reason: action,
+                        commandRef: `${action}:${sheetId}`,
+                        expectedSheetVersion: resolveExpectedSheetVersion(sheetId as TavernDBSheetId),
+                        lockOwner,
+                        source: commandSource || undefined
+                    }));
+                }
+                default:
+                    return [];
+            }
+        };
         const normalizeSocialCommandKey = (rawKey: unknown): string => {
             const key = String(rawKey ?? '').trim();
             if (!key) return '';
@@ -1339,23 +1584,1140 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             if (!key) return false;
             return /^社交(?:\[(?:\d+|\"[^\"]+\"|'[^']+'|[^\]]+)\]|\.\d+)?\.特别关注$/.test(key);
         };
-        if (Array.isArray(commands)) {
-            commands.forEach(cmd => {
+        const SOFT_VALIDATION_ACTIONS = new Set([
+            'append_log_summary',
+            'append_log_outline',
+            'upsert_npc',
+            'upsert_inventory',
+            'set_action_options'
+        ]);
+        const parseMaybeJsonValue = (raw: unknown): unknown => {
+            if (typeof raw !== 'string') return raw;
+            const text = raw.trim();
+            if (!text) return raw;
+            try {
+                return JSON.parse(text);
+            } catch {
+                return raw;
+            }
+        };
+        const normalizeCommandPayload = (action: string, cmd: any): unknown => {
+            const readSources = [
+                cmd?.value,
+                cmd?.rows,
+                cmd?.data,
+                cmd?.payload,
+                cmd?.row
+            ];
+            const firstDefined = readSources.find((item) => item !== undefined);
+            const parsed = parseMaybeJsonValue(firstDefined);
+            const asRecord = (value: unknown): Record<string, unknown> | null => {
+                if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+                return value as Record<string, unknown>;
+            };
+            const unwrapRows = (value: unknown): Record<string, unknown>[] => {
+                const parsedValue = parseMaybeJsonValue(value);
+                if (Array.isArray(parsedValue)) {
+                    return parsedValue
+                        .filter((row): row is Record<string, unknown> => !!row && typeof row === 'object' && !Array.isArray(row));
+                }
+                const record = asRecord(parsedValue);
+                if (!record) return [];
+                const nestedCandidates = ['rows', 'value', 'data', 'payload', 'npcs', 'records'];
+                for (const key of nestedCandidates) {
+                    if (record[key] !== undefined && record[key] !== parsedValue) {
+                        const rows = unwrapRows(record[key]);
+                        if (rows.length > 0) return rows;
+                    }
+                }
+                return [record];
+            };
+
+            if (action === 'upsert_npc' || action === 'upsert_inventory') {
+                const rows = unwrapRows(parsed);
+                if (rows.length > 0) return rows;
+                if (parsed === undefined || parsed === null) {
+                    const cmdRecord = asRecord(cmd);
+                    if (cmdRecord) {
+                        const fallback: Record<string, unknown> = {};
+                        Object.entries(cmdRecord).forEach(([k, v]) => {
+                            if (k === 'action' || k === 'type' || k === 'command' || k === 'mode' || k === 'key' || k === 'path') return;
+                            fallback[k] = v;
+                        });
+                        if (Object.keys(fallback).length > 0) return [fallback];
+                    }
+                }
+                return parsed;
+            }
+            if (action === 'append_log_summary' || action === 'append_log_outline') {
+                const rows = unwrapRows(parsed);
+                if (rows.length > 0) return rows[0];
+                if (parsed === undefined || parsed === null) {
+                    const cmdRecord = asRecord(cmd);
+                    if (cmdRecord) {
+                        const fallback: Record<string, unknown> = {};
+                        Object.entries(cmdRecord).forEach(([k, v]) => {
+                            if (k === 'action' || k === 'type' || k === 'command' || k === 'mode' || k === 'key' || k === 'path') return;
+                            fallback[k] = v;
+                        });
+                        if (Object.keys(fallback).length > 0) return fallback;
+                    }
+                }
+                return parsed;
+            }
+            if (action === 'upsert_sheet_rows') {
+                const payload = asRecord(parsed) || {};
+                const sheetId = String(payload.sheetId ?? cmd?.sheetId ?? '').trim();
+                const keyField = String(payload.keyField ?? cmd?.keyField ?? '').trim();
+                const rows = unwrapRows(payload.rows ?? payload.value ?? cmd?.rows ?? cmd?.data ?? cmd?.payload ?? parsed);
+                if (!sheetId) return parsed;
+                return {
+                    sheetId,
+                    ...(keyField ? { keyField } : {}),
+                    rows
+                };
+            }
+            if (action === 'delete_sheet_rows') {
+                const payload = asRecord(parsed) || {};
+                const sheetId = String(payload.sheetId ?? cmd?.sheetId ?? '').trim();
+                const keyField = String(payload.keyField ?? cmd?.keyField ?? '').trim();
+                const rowIdsRaw = payload.rowIds ?? payload.ids ?? cmd?.rowIds ?? cmd?.ids;
+                const rowIds = Array.isArray(rowIdsRaw) ? rowIdsRaw : (rowIdsRaw !== undefined ? [rowIdsRaw] : []);
+                if (!sheetId) return parsed;
+                return {
+                    sheetId,
+                    ...(keyField ? { keyField } : {}),
+                    rowIds
+                };
+            }
+            return parsed;
+        };
+        const toNumberOrNull = (raw: unknown): number | null => {
+            if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+            if (typeof raw === 'string') {
+                const parsed = Number(raw);
+                if (Number.isFinite(parsed)) return parsed;
+            }
+            return null;
+        };
+        const normalizeLegacyBusinessPath = (rawKey: unknown): string => {
+            const key = String(rawKey ?? '').trim();
+            if (!key) return '';
+            let normalized = key.startsWith('gameState.') ? key : `gameState.${key}`;
+            normalized = normalized.replace(/^gameState\.social(?=\.|\[|$)/i, 'gameState.社交');
+            normalized = normalized.replace(/^gameState\.confidants(?=\.|\[|$)/i, 'gameState.社交');
+            return normalized;
+        };
+        const normalizeNpcMemoryEntry = (raw: unknown, fallbackTime: string): { 内容: string; 时间戳: string } | null => {
+            if (raw === null || raw === undefined) return null;
+            if (typeof raw === 'string' || typeof raw === 'number' || typeof raw === 'boolean') {
+                const content = String(raw).trim();
+                if (!content) return null;
+                return { 内容: content, 时间戳: fallbackTime };
+            }
+            if (typeof raw === 'object') {
+                const row = raw as Record<string, unknown>;
+                const content = String(row.内容 ?? row.content ?? '').trim();
+                if (!content) return null;
+                const timestamp = String(row.时间戳 ?? row.timestamp ?? fallbackTime).trim() || fallbackTime;
+                return { 内容: content, 时间戳: timestamp };
+            }
+            return null;
+        };
+        const normalizeWorldTrackingRow = (raw: unknown, fallbackIndex: number = 0): Record<string, unknown> | null => {
+            if (!raw || typeof raw !== 'object') return null;
+            const row = raw as Record<string, unknown>;
+            const npcName = String(row.npc_name ?? row.NPC ?? row.npc ?? row.姓名 ?? '').trim();
+            const currentAction = String(row.current_action ?? row.当前行动 ?? row.action ?? '').trim();
+            if (!npcName || !currentAction) return null;
+            const trackingId = String(row.tracking_id ?? row.id ?? '').trim() || `${npcName}_${fallbackIndex + 1}`;
+            const location = String(row.location ?? row.位置 ?? '').trim();
+            const progress = String(row.progress ?? row.进度 ?? '').trim();
+            const eta = String(row.eta ?? row.预计完成 ?? '').trim();
+            const updatedAt = String(row.updated_at ?? row.更新时间 ?? '').trim();
+            return {
+                tracking_id: trackingId,
+                npc_name: npcName,
+                current_action: currentAction,
+                ...(location ? { location } : {}),
+                ...(progress ? { progress } : {}),
+                ...(eta ? { eta } : {}),
+                ...(updatedAt ? { updated_at: updatedAt } : {})
+            };
+        };
+        const normalizeWorldNewsRow = (raw: unknown, fallbackIndex: number = 0): Record<string, unknown> | null => {
+            if (!raw || typeof raw !== 'object') return null;
+            const row = raw as Record<string, unknown>;
+            const title = String(row.标题 ?? row.title ?? '').trim();
+            const source = String(row.来源 ?? row.source ?? '').trim() || 'street';
+            if (!title) return null;
+            const newsId = String(row.news_id ?? row.id ?? '').trim() || `NEWS_${fallbackIndex + 1}`;
+            return {
+                news_id: newsId,
+                标题: title,
+                ...(String(row.内容 ?? row.content ?? '').trim() ? { 内容: String(row.内容 ?? row.content ?? '').trim() } : {}),
+                ...(String(row.时间戳 ?? row.timestamp ?? '').trim() ? { 时间戳: String(row.时间戳 ?? row.timestamp ?? '').trim() } : {}),
+                来源: source,
+                ...(String(row.重要度 ?? row.priority ?? '').trim() ? { 重要度: String(row.重要度 ?? row.priority ?? '').trim() } : {}),
+                ...(String(row.关联传闻 ?? row.linked_rumor ?? '').trim() ? { 关联传闻: String(row.关联传闻 ?? row.linked_rumor ?? '').trim() } : {})
+            };
+        };
+        const normalizeWorldRumorRow = (raw: unknown, fallbackIndex: number = 0): Record<string, unknown> | null => {
+            if (!raw || typeof raw !== 'object') return null;
+            const row = raw as Record<string, unknown>;
+            const topic = String(row.主题 ?? row.topic ?? '').trim();
+            if (!topic) return null;
+            const rumorId = String(row.rumor_id ?? row.id ?? '').trim() || `RUMOR_${fallbackIndex + 1}`;
+            const spread = toNumberOrNull(row.传播度 ?? row.spread ?? 0);
+            const tagsRaw = row.话题标签 ?? row.tags;
+            const tags = Array.isArray(tagsRaw)
+                ? tagsRaw.map((item) => String(item ?? '').trim()).filter(Boolean)
+                : String(tagsRaw ?? '').split(/[，,;；|]/g).map((item) => item.trim()).filter(Boolean);
+            return {
+                rumor_id: rumorId,
+                主题: topic,
+                ...(String(row.内容 ?? row.content ?? '').trim() ? { 内容: String(row.内容 ?? row.content ?? '').trim() } : {}),
+                传播度: spread === null ? 0 : Math.max(0, Math.floor(spread)),
+                ...(String(row.可信度 ?? row.credibility ?? '').trim() ? { 可信度: String(row.可信度 ?? row.credibility ?? '').trim() } : {}),
+                ...(String(row.来源 ?? row.source ?? '').trim() ? { 来源: String(row.来源 ?? row.source ?? '').trim() } : {}),
+                ...(tags.length > 0 ? { 话题标签: tags.join(', ') } : {}),
+                ...(String(row.发现时间 ?? row.found_at ?? '').trim() ? { 发现时间: String(row.发现时间 ?? row.found_at ?? '').trim() } : {}),
+                ...(toNumberOrNull(row.评论数 ?? row.comment_count) !== null ? { 评论数: Math.max(0, Math.floor(toNumberOrNull(row.评论数 ?? row.comment_count) || 0)) } : {}),
+                ...(typeof row.已升级为新闻 === 'boolean' ? { 已升级为新闻: row.已升级为新闻 ? '是' : '否' } : {}),
+                ...(String(row.关联新闻 ?? row.linked_news ?? '').trim() ? { 关联新闻: String(row.关联新闻 ?? row.linked_news ?? '').trim() } : {})
+            };
+        };
+        const normalizeWorldDenatusRow = (raw: unknown): Record<string, unknown> | null => {
+            if (!raw || typeof raw !== 'object') return null;
+            const row = raw as Record<string, unknown>;
+            return {
+                denatus_id: String(row.denatus_id ?? row.id ?? 'DENATUS_MAIN').trim() || 'DENATUS_MAIN',
+                下次神会开启时间: String(row.下次神会开启时间 ?? row.next_time ?? '').trim(),
+                神会主题: String(row.神会主题 ?? row.topic ?? '').trim(),
+                讨论内容: Array.isArray(row.讨论内容) ? row.讨论内容 : String(row.讨论内容 ?? row.discussion ?? '').trim(),
+                最终结果: String(row.最终结果 ?? row.result ?? '').trim()
+            };
+        };
+        const normalizeWorldWarGameRow = (raw: unknown): Record<string, unknown> | null => {
+            if (!raw || typeof raw !== 'object') return null;
+            const row = raw as Record<string, unknown>;
+            const participantsRaw = row.参战眷族 ?? row.participants;
+            const participants = Array.isArray(participantsRaw)
+                ? participantsRaw.map((item) => String(item ?? '').trim()).filter(Boolean).join(', ')
+                : String(participantsRaw ?? '').trim();
+            return {
+                war_game_id: String(row.war_game_id ?? row.id ?? 'WARGAME_MAIN').trim() || 'WARGAME_MAIN',
+                状态: String(row.状态 ?? row.status ?? '').trim() || '未开始',
+                参战眷族: participants,
+                形式: String(row.形式 ?? row.mode ?? '').trim(),
+                赌注: String(row.赌注 ?? row.stake ?? '').trim(),
+                举办时间: String(row.举办时间 ?? row.start_at ?? '').trim(),
+                结束时间: String(row.结束时间 ?? row.end_at ?? '').trim(),
+                结果: String(row.结果 ?? row.result ?? '').trim(),
+                备注: String(row.备注 ?? row.note ?? '').trim()
+            };
+        };
+        const normalizeMomentRow = (
+            raw: unknown,
+            fallbackIndex: number = 0,
+            fallbackSender: string = '',
+            fallbackTime: string = ''
+        ): Record<string, unknown> | null => {
+            if (raw === null || raw === undefined) return null;
+            const row = (typeof raw === 'object' && !Array.isArray(raw))
+                ? raw as Record<string, unknown>
+                : { 内容: String(raw) };
+            const content = String(row.内容 ?? row.content ?? '').trim();
+            const sender = String(row.发布者 ?? row.sender ?? fallbackSender ?? '').trim();
+            if (!content || !sender) return null;
+            const tagsRaw = row.话题标签 ?? row.话题 ?? row.tags;
+            const tags = Array.isArray(tagsRaw)
+                ? tagsRaw.map((item) => String(item ?? '').trim()).filter(Boolean)
+                : String(tagsRaw ?? '').split(/[，,;；|]/g).map((item) => item.trim()).filter(Boolean);
+            const commentCount = toNumberOrNull(row.评论数 ?? row.comment_count)
+                ?? (Array.isArray(row.评论) ? row.评论.length : 0);
+            return {
+                moment_id: String(row.moment_id ?? row.id ?? '').trim() || `Moment_${fallbackIndex + 1}`,
+                发布者: sender,
+                内容: content,
+                时间戳: String(row.时间戳 ?? row.timestamp ?? fallbackTime ?? '').trim(),
+                可见性: String(row.可见性 ?? row.visibility ?? 'friends').trim() || 'friends',
+                点赞数: Math.max(0, Math.floor(toNumberOrNull(row.点赞数 ?? row.likes ?? 0) ?? 0)),
+                评论数: Math.max(0, Math.floor(commentCount)),
+                ...(tags.length > 0 ? { 话题标签: tags.join(', ') } : {}),
+                ...(String(row.图片描述 ?? row.image_desc ?? '').trim() ? { 图片描述: String(row.图片描述 ?? row.image_desc ?? '').trim() } : {})
+            };
+        };
+        const normalizeForumBoardRow = (raw: unknown, fallbackIndex: number = 0): Record<string, unknown> | null => {
+            if (raw === null || raw === undefined) return null;
+            const row = (typeof raw === 'object' && !Array.isArray(raw))
+                ? raw as Record<string, unknown>
+                : { 名称: String(raw) };
+            const name = String(row.名称 ?? row.name ?? '').trim();
+            if (!name) return null;
+            return {
+                board_id: String(row.board_id ?? row.id ?? '').trim() || `board_${fallbackIndex + 1}`,
+                名称: name,
+                ...(String(row.图标 ?? row.icon ?? '').trim() ? { 图标: String(row.图标 ?? row.icon ?? '').trim() } : {}),
+                ...(String(row.颜色 ?? row.color ?? '').trim() ? { 颜色: String(row.颜色 ?? row.color ?? '').trim() } : {}),
+                ...(String(row.描述 ?? row.description ?? '').trim() ? { 描述: String(row.描述 ?? row.description ?? '').trim() } : {})
+            };
+        };
+        const normalizeForumReplyRow = (
+            raw: unknown,
+            postId: string,
+            fallbackIndex: number = 0,
+            fallbackTime: string = ''
+        ): Record<string, unknown> | null => {
+            if (!raw || typeof raw !== 'object') return null;
+            const row = raw as Record<string, unknown>;
+            const sender = String(row.发布者 ?? row.sender ?? row.用户 ?? '').trim();
+            const content = String(row.内容 ?? row.content ?? '').trim();
+            if (!postId || !sender || !content) return null;
+            return {
+                reply_id: String(row.reply_id ?? row.id ?? '').trim() || `${postId}_reply_${fallbackIndex + 1}`,
+                post_id: postId,
+                楼层: Math.max(1, Math.floor(toNumberOrNull(row.楼层 ?? row.floor) ?? (fallbackIndex + 1))),
+                发布者: sender,
+                内容: content,
+                ...(String(row.时间戳 ?? row.timestamp ?? fallbackTime ?? '').trim() ? { 时间戳: String(row.时间戳 ?? row.timestamp ?? fallbackTime ?? '').trim() } : {}),
+                ...(toNumberOrNull(row.引用楼层 ?? row.quote_floor) !== null ? { 引用楼层: Math.floor(toNumberOrNull(row.引用楼层 ?? row.quote_floor) || 0) } : {}),
+                ...(toNumberOrNull(row.点赞数 ?? row.likes) !== null ? { 点赞数: Math.max(0, Math.floor(toNumberOrNull(row.点赞数 ?? row.likes) || 0)) } : {})
+            };
+        };
+        const normalizeForumPostRow = (
+            raw: unknown,
+            fallbackIndex: number = 0,
+            fallbackSender: string = '',
+            fallbackTime: string = ''
+        ): Record<string, unknown> | null => {
+            if (raw === null || raw === undefined) return null;
+            const row = (typeof raw === 'object' && !Array.isArray(raw))
+                ? raw as Record<string, unknown>
+                : { 内容: String(raw) };
+            const content = String(row.内容 ?? row.content ?? '').trim();
+            const title = String(row.标题 ?? row.title ?? '').trim() || content.slice(0, 20);
+            const sender = String(row.发布者 ?? row.sender ?? fallbackSender ?? '').trim();
+            if (!content || !title || !sender) return null;
+            const tagsRaw = row.话题标签 ?? row.tags ?? row.话题;
+            const tags = Array.isArray(tagsRaw)
+                ? tagsRaw.map((item) => String(item ?? '').trim()).filter(Boolean)
+                : String(tagsRaw ?? '').split(/[，,;；|]/g).map((item) => item.trim()).filter(Boolean);
+            return {
+                post_id: String(row.post_id ?? row.id ?? '').trim() || `Forum_${fallbackIndex + 1}`,
+                board_id: String(row.board_id ?? row.boardId ?? '').trim(),
+                board_name: String(row.board_name ?? row.板块 ?? '').trim(),
+                标题: title,
+                内容: content,
+                发布者: sender,
+                ...(String(row.时间戳 ?? row.timestamp ?? fallbackTime ?? '').trim() ? { 时间戳: String(row.时间戳 ?? row.timestamp ?? fallbackTime ?? '').trim() } : {}),
+                ...(toNumberOrNull(row.点赞数 ?? row.likes) !== null ? { 点赞数: Math.max(0, Math.floor(toNumberOrNull(row.点赞数 ?? row.likes) || 0)) } : {}),
+                ...(toNumberOrNull(row.浏览数 ?? row.views) !== null ? { 浏览数: Math.max(0, Math.floor(toNumberOrNull(row.浏览数 ?? row.views) || 0)) } : {}),
+                ...(typeof row.置顶 === 'boolean' ? { 置顶: row.置顶 ? 'yes' : 'no' } : {}),
+                ...(typeof row.精华 === 'boolean' ? { 精华: row.精华 ? 'yes' : 'no' } : {}),
+                ...(tags.length > 0 ? { 话题标签: tags.join(', ') } : {}),
+                ...(String(row.图片描述 ?? row.image_desc ?? '').trim() ? { 图片描述: String(row.图片描述 ?? row.image_desc ?? '').trim() } : {}),
+                ...(Array.isArray(row.回复) ? { 回复: row.回复 } : {})
+            };
+        };
+        const rewriteLegacyBusinessCommand = (
+            action: string,
+            key: unknown,
+            value: unknown,
+            stateSnapshot: GameState
+        ): TavernCommand | null => {
+            if (!LEGACY_PATH_ACTIONS.has(action)) return null;
+            const canonicalKey = normalizeLegacyBusinessPath(key);
+            if (!canonicalKey || !isTableManagedLegacyPath(canonicalKey)) return null;
+            const fallbackSender = String(stateSnapshot?.角色?.姓名 ?? '').trim();
+            const fallbackTime = String(stateSnapshot?.游戏时间 ?? '').trim();
+
+            const makeGlobalUpsert = (row: Record<string, unknown>): TavernCommand | null => {
+                if (!row || Object.keys(row).length === 0) return null;
+                const currentTurn = Math.max(0, Math.floor(Number(stateSnapshot?.回合数 || 0)));
+                const snapshotX = toNumberOrNull((stateSnapshot as any)?.世界坐标?.x);
+                const snapshotY = toNumberOrNull((stateSnapshot as any)?.世界坐标?.y);
+                const baseRow: Record<string, unknown> = {
+                    当前回合: currentTurn,
+                    当前场景: String(stateSnapshot?.当前地点 ?? '').trim() || undefined,
+                    场景描述: String((stateSnapshot as any)?.场景描述 ?? '').trim() || undefined,
+                    当前日期: String((stateSnapshot as any)?.当前日期 ?? '').trim() || undefined,
+                    游戏时间: String((stateSnapshot as any)?.游戏时间 ?? '').trim() || undefined,
+                    上轮时间: String((stateSnapshot as any)?.上轮时间 ?? '').trim() || undefined,
+                    流逝时长: String((stateSnapshot as any)?.流逝时长 ?? '').trim() || undefined,
+                    世界坐标X: snapshotX ?? undefined,
+                    世界坐标Y: snapshotY ?? undefined,
+                    天气状况: String((stateSnapshot as any)?.天气 ?? '').trim() || undefined,
+                    战斗模式: String((stateSnapshot as any)?.战斗模式 ?? '').trim() || undefined,
+                    系统通知: String((stateSnapshot as any)?.系统通知 ?? '').trim() || undefined
+                };
+                const mergedRow = {
+                    ...baseRow,
+                    ...row,
+                    当前回合: Math.max(0, Math.floor(toNumberOrNull((row as any)?.当前回合) ?? currentTurn))
+                };
+                return {
+                    action: 'upsert_sheet_rows',
+                    value: {
+                        sheetId: 'SYS_GlobalState',
+                        keyField: '当前回合',
+                        rows: [mergedRow]
+                    }
+                } as TavernCommand;
+            };
+
+            if (
+                canonicalKey === 'gameState.当前地点'
+                || canonicalKey === 'gameState.当前日期'
+                || canonicalKey === 'gameState.游戏时间'
+                || canonicalKey === 'gameState.上轮时间'
+                || canonicalKey === 'gameState.流逝时长'
+                || canonicalKey === 'gameState.场景描述'
+                || canonicalKey === 'gameState.天气'
+                || canonicalKey === 'gameState.战斗模式'
+                || canonicalKey === 'gameState.系统通知'
+                || canonicalKey === 'gameState.世界坐标'
+                || canonicalKey === 'gameState.世界坐标.x'
+                || canonicalKey === 'gameState.世界坐标.y'
+            ) {
+                const row: Record<string, unknown> = {};
+                if (canonicalKey === 'gameState.当前地点') row.当前场景 = String(value ?? '').trim();
+                if (canonicalKey === 'gameState.当前日期') row.当前日期 = String(value ?? '').trim();
+                if (canonicalKey === 'gameState.游戏时间') row.游戏时间 = String(value ?? '').trim();
+                if (canonicalKey === 'gameState.上轮时间') row.上轮时间 = String(value ?? '').trim();
+                if (canonicalKey === 'gameState.流逝时长') row.流逝时长 = String(value ?? '').trim();
+                if (canonicalKey === 'gameState.场景描述') row.场景描述 = String(value ?? '').trim();
+                if (canonicalKey === 'gameState.天气') row.天气状况 = String(value ?? '').trim();
+                if (canonicalKey === 'gameState.战斗模式') row.战斗模式 = String(value ?? '').trim();
+                if (canonicalKey === 'gameState.系统通知') row.系统通知 = String(value ?? '').trim();
+                if (canonicalKey === 'gameState.世界坐标') {
+                    const obj = (value && typeof value === 'object') ? value as Record<string, unknown> : {};
+                    const x = toNumberOrNull(obj.x);
+                    const y = toNumberOrNull(obj.y);
+                    if (x !== null) row.世界坐标X = Math.round(x);
+                    if (y !== null) row.世界坐标Y = Math.round(y);
+                }
+                if (canonicalKey === 'gameState.世界坐标.x') {
+                    const incoming = toNumberOrNull(value);
+                    const base = toNumberOrNull((stateSnapshot as any)?.世界坐标?.x) ?? 0;
+                    if (incoming !== null) row.世界坐标X = Math.round(action === 'add' ? base + incoming : incoming);
+                }
+                if (canonicalKey === 'gameState.世界坐标.y') {
+                    const incoming = toNumberOrNull(value);
+                    const base = toNumberOrNull((stateSnapshot as any)?.世界坐标?.y) ?? 0;
+                    if (incoming !== null) row.世界坐标Y = Math.round(action === 'add' ? base + incoming : incoming);
+                }
+                return makeGlobalUpsert(row);
+            }
+
+            if (canonicalKey === 'gameState.社交') {
+                if (action === 'push' || action === 'set') {
+                    const rows = Array.isArray(value) ? value : [value];
+                    const normalizedRows = rows
+                        .filter((row) => !!row && typeof row === 'object')
+                        .map((row) => row as Record<string, unknown>);
+                    if (normalizedRows.length === 0) return null;
+                    return { action: 'upsert_npc', value: normalizedRows } as TavernCommand;
+                }
+                return null;
+            }
+
+            const socialMatch = canonicalKey.match(/^gameState\.社交(?:\[(\d+)\]|\.(\d+))(?:\.(.+))?$/);
+            if (socialMatch) {
+                const socialIndex = Number(socialMatch[1] ?? socialMatch[2]);
+                const rawField = String(socialMatch[3] || '').trim();
+                const social = Array.isArray(stateSnapshot?.社交) ? stateSnapshot.社交 : [];
+                const targetNpc = social[socialIndex];
+                if (!targetNpc) return null;
+                if (!rawField && action === 'set' && value && typeof value === 'object') {
+                    return { action: 'upsert_npc', value: [{ ...value, id: (value as any).id || targetNpc.id || targetNpc.姓名 }] } as TavernCommand;
+                }
+                if (!rawField) return null;
+                const field = rawField
+                    .replace(/^affinity$/i, '好感度')
+                    .replace(/^favorability$/i, '好感度')
+                    .replace(/^isPresent$/i, '是否在场')
+                    .replace(/^status$/i, '当前状态')
+                    .replace(/^relationshipStatus$/i, '关系状态')
+                    .replace(/^relation$/i, '与主角关系')
+                    .replace(/^locationDetail$/i, '位置详情')
+                    .replace(/^location$/i, '所在位置')
+                    .replace(/^memory$/i, '记忆')
+                    .replace(/^memories$/i, '记忆')
+                    .replace(/^recentMemory$/i, '记忆');
+                const row: Record<string, unknown> = {
+                    id: targetNpc.id || targetNpc.姓名 || `npc_${socialIndex + 1}`
+                };
+                if (field === '好感度') {
+                    const incoming = toNumberOrNull(value);
+                    if (incoming === null) return null;
+                    const base = toNumberOrNull((targetNpc as any).好感度) ?? 0;
+                    row.好感度 = action === 'add' ? base + incoming : incoming;
+                } else if (field === '是否在场') {
+                    row.是否在场 = action === 'delete' ? false : Boolean(value);
+                } else if (field === '当前状态') {
+                    row.当前状态 = String(value ?? '').trim() || undefined;
+                } else if (field === '关系状态') {
+                    row.关系状态 = String(value ?? '').trim() || undefined;
+                    row.与主角关系 = String(value ?? '').trim() || undefined;
+                } else if (field === '与主角关系') {
+                    row.与主角关系 = String(value ?? '').trim() || undefined;
+                } else if (field === '位置详情' || field === '所在位置') {
+                    const text = String(value ?? '').trim();
+                    row.所在位置 = text || undefined;
+                    row.位置详情 = text || undefined;
+                } else if (field === '记忆') {
+                    const fallbackTime = String(stateSnapshot?.游戏时间 || '未知').trim() || '未知';
+                    const existingMemories = Array.isArray((targetNpc as any)?.记忆) ? [...(targetNpc as any).记忆] : [];
+                    if (action === 'push') {
+                        const incomingRaw = Array.isArray(value) ? value : [value];
+                        const incoming = incomingRaw
+                            .map((item) => normalizeNpcMemoryEntry(item, fallbackTime))
+                            .filter((item): item is { 内容: string; 时间戳: string } => !!item);
+                        if (incoming.length === 0) return null;
+                        row.记忆 = [...existingMemories, ...incoming];
+                    } else if (action === 'set') {
+                        const incomingRaw = Array.isArray(value) ? value : [value];
+                        const incoming = incomingRaw
+                            .map((item) => normalizeNpcMemoryEntry(item, fallbackTime))
+                            .filter((item): item is { 内容: string; 时间戳: string } => !!item);
+                        if (incoming.length === 0) return null;
+                        row.记忆 = incoming;
+                    }
+                } else {
+                    return null;
+                }
+                return { action: 'upsert_npc', value: [row] } as TavernCommand;
+            }
+
+            if (canonicalKey === 'gameState.世界.NPC后台跟踪') {
+                if (action === 'set' || action === 'push') {
+                    const sourceRows = Array.isArray(value) ? value : [value];
+                    const rows = sourceRows
+                        .map((item, index) => normalizeWorldTrackingRow(item, index))
+                        .filter((row): row is Record<string, unknown> => !!row);
+                    if (rows.length === 0) return null;
+                    return {
+                        action: 'upsert_sheet_rows',
+                        value: {
+                            sheetId: 'WORLD_NpcTracking',
+                            keyField: 'tracking_id',
+                            rows
+                        }
+                    } as TavernCommand;
+                }
+                return null;
+            }
+
+            const trackingMatch = canonicalKey.match(/^gameState\.世界\.NPC后台跟踪(?:\[(\d+)\]|\.(\d+))(?:\.(.+))?$/);
+            if (trackingMatch) {
+                const trackIndex = Number(trackingMatch[1] ?? trackingMatch[2]);
+                const rawField = String(trackingMatch[3] || '').trim();
+                const trackingList = Array.isArray((stateSnapshot as any)?.世界?.NPC后台跟踪)
+                    ? (stateSnapshot as any).世界.NPC后台跟踪
+                    : [];
+                const existing = trackingList[trackIndex];
+                if (!existing) return null;
+                const normalizedBase = normalizeWorldTrackingRow(existing, trackIndex);
+                if (!normalizedBase) return null;
+                if (!rawField) return null;
+                const field = rawField
+                    .replace(/^NPC$/i, 'npc_name')
+                    .replace(/^当前行动$/i, 'current_action')
+                    .replace(/^位置$/i, 'location')
+                    .replace(/^进度$/i, 'progress')
+                    .replace(/^预计完成$/i, 'eta');
+                if (field === 'npc_name' || field === 'current_action' || field === 'location' || field === 'progress' || field === 'eta') {
+                    (normalizedBase as any)[field] = String(value ?? '').trim();
+                    if (!String((normalizedBase as any).npc_name || '').trim() || !String((normalizedBase as any).current_action || '').trim()) {
+                        return null;
+                    }
+                    return {
+                        action: 'upsert_sheet_rows',
+                        value: {
+                            sheetId: 'WORLD_NpcTracking',
+                            keyField: 'tracking_id',
+                            rows: [normalizedBase]
+                        }
+                    } as TavernCommand;
+                }
+            }
+
+            if (canonicalKey === 'gameState.世界.头条新闻') {
+                if (action === 'set' || action === 'push') {
+                    const sourceRows = Array.isArray(value) ? value : [value];
+                    const rows = sourceRows
+                        .map((item, index) => normalizeWorldNewsRow(item, index))
+                        .filter((row): row is Record<string, unknown> => !!row);
+                    if (rows.length === 0) return null;
+                    return {
+                        action: 'upsert_sheet_rows',
+                        value: {
+                            sheetId: 'WORLD_News',
+                            keyField: 'news_id',
+                            rows
+                        }
+                    } as TavernCommand;
+                }
+                return null;
+            }
+            const newsMatch = canonicalKey.match(/^gameState\.世界\.头条新闻(?:\[(\d+)\]|\.(\d+))(?:\.(.+))?$/);
+            if (newsMatch && action === 'set') {
+                const newsIndex = Number(newsMatch[1] ?? newsMatch[2]);
+                const rawField = String(newsMatch[3] || '').trim();
+                const newsList = Array.isArray((stateSnapshot as any)?.世界?.头条新闻)
+                    ? (stateSnapshot as any).世界.头条新闻
+                    : [];
+                const existing = newsList[newsIndex];
+                if (!existing) return null;
+                const base = normalizeWorldNewsRow(existing, newsIndex);
+                if (!base || !rawField) return null;
+                const field = rawField
+                    .replace(/^id$/i, 'news_id')
+                    .replace(/^title$/i, '标题')
+                    .replace(/^content$/i, '内容')
+                    .replace(/^timestamp$/i, '时间戳')
+                    .replace(/^source$/i, '来源')
+                    .replace(/^priority$/i, '重要度')
+                    .replace(/^linkedRumor$/i, '关联传闻');
+                if (!['news_id', '标题', '内容', '时间戳', '来源', '重要度', '关联传闻'].includes(field)) return null;
+                (base as any)[field] = String(value ?? '').trim();
+                if (!String((base as any).标题 || '').trim()) return null;
+                return {
+                    action: 'upsert_sheet_rows',
+                    value: {
+                        sheetId: 'WORLD_News',
+                        keyField: 'news_id',
+                        rows: [base]
+                    }
+                } as TavernCommand;
+            }
+
+            if (canonicalKey === 'gameState.世界.街头传闻') {
+                if (action === 'set' || action === 'push') {
+                    const sourceRows = Array.isArray(value) ? value : [value];
+                    const rows = sourceRows
+                        .map((item, index) => normalizeWorldRumorRow(item, index))
+                        .filter((row): row is Record<string, unknown> => !!row);
+                    if (rows.length === 0) return null;
+                    return {
+                        action: 'upsert_sheet_rows',
+                        value: {
+                            sheetId: 'WORLD_Rumors',
+                            keyField: 'rumor_id',
+                            rows
+                        }
+                    } as TavernCommand;
+                }
+                return null;
+            }
+            const rumorMatch = canonicalKey.match(/^gameState\.世界\.街头传闻(?:\[(\d+)\]|\.(\d+))(?:\.(.+))?$/);
+            if (rumorMatch && action === 'set') {
+                const rumorIndex = Number(rumorMatch[1] ?? rumorMatch[2]);
+                const rawField = String(rumorMatch[3] || '').trim();
+                const rumorList = Array.isArray((stateSnapshot as any)?.世界?.街头传闻)
+                    ? (stateSnapshot as any).世界.街头传闻
+                    : [];
+                const existing = rumorList[rumorIndex];
+                if (!existing) return null;
+                const base = normalizeWorldRumorRow(existing, rumorIndex);
+                if (!base || !rawField) return null;
+                const field = rawField
+                    .replace(/^id$/i, 'rumor_id')
+                    .replace(/^topic$/i, '主题')
+                    .replace(/^content$/i, '内容')
+                    .replace(/^spread$/i, '传播度')
+                    .replace(/^credibility$/i, '可信度')
+                    .replace(/^source$/i, '来源')
+                    .replace(/^tags$/i, '话题标签')
+                    .replace(/^foundAt$/i, '发现时间')
+                    .replace(/^commentCount$/i, '评论数')
+                    .replace(/^upgraded$/i, '已升级为新闻')
+                    .replace(/^linkedNews$/i, '关联新闻');
+                if (!['rumor_id', '主题', '内容', '传播度', '可信度', '来源', '话题标签', '发现时间', '评论数', '已升级为新闻', '关联新闻'].includes(field)) return null;
+                if (field === '传播度' || field === '评论数') {
+                    const n = toNumberOrNull(value);
+                    if (n === null) return null;
+                    (base as any)[field] = Math.max(0, Math.floor(n));
+                } else if (field === '已升级为新闻') {
+                    (base as any)[field] = Boolean(value) ? '是' : '否';
+                } else if (field === '话题标签' && Array.isArray(value)) {
+                    (base as any)[field] = value.map((item) => String(item ?? '').trim()).filter(Boolean).join(', ');
+                } else {
+                    (base as any)[field] = String(value ?? '').trim();
+                }
+                if (!String((base as any).主题 || '').trim()) return null;
+                return {
+                    action: 'upsert_sheet_rows',
+                    value: {
+                        sheetId: 'WORLD_Rumors',
+                        keyField: 'rumor_id',
+                        rows: [base]
+                    }
+                } as TavernCommand;
+            }
+
+            if (canonicalKey === 'gameState.世界.诸神神会') {
+                if (action === 'set') {
+                    const row = normalizeWorldDenatusRow(value);
+                    if (!row) return null;
+                    return {
+                        action: 'upsert_sheet_rows',
+                        value: {
+                            sheetId: 'WORLD_Denatus',
+                            keyField: 'denatus_id',
+                            rows: [row]
+                        }
+                    } as TavernCommand;
+                }
+                return null;
+            }
+            const denatusMatch = canonicalKey.match(/^gameState\.世界\.诸神神会\.(.+)$/);
+            if (denatusMatch && action === 'set') {
+                const rawField = String(denatusMatch[1] || '').trim();
+                const current = ((stateSnapshot as any)?.世界?.诸神神会 && typeof (stateSnapshot as any).世界.诸神神会 === 'object')
+                    ? (stateSnapshot as any).世界.诸神神会
+                    : {};
+                const row = normalizeWorldDenatusRow(current) || normalizeWorldDenatusRow({});
+                if (!row) return null;
+                const field = rawField
+                    .replace(/^nextTime$/i, '下次神会开启时间')
+                    .replace(/^topic$/i, '神会主题')
+                    .replace(/^discussion$/i, '讨论内容')
+                    .replace(/^result$/i, '最终结果');
+                if (!['下次神会开启时间', '神会主题', '讨论内容', '最终结果'].includes(field)) return null;
+                (row as any)[field] = value as any;
+                return {
+                    action: 'upsert_sheet_rows',
+                    value: {
+                        sheetId: 'WORLD_Denatus',
+                        keyField: 'denatus_id',
+                        rows: [row]
+                    }
+                } as TavernCommand;
+            }
+
+            if (canonicalKey === 'gameState.世界.战争游戏') {
+                if (action === 'set') {
+                    const row = normalizeWorldWarGameRow(value);
+                    if (!row) return null;
+                    return {
+                        action: 'upsert_sheet_rows',
+                        value: {
+                            sheetId: 'WORLD_WarGame',
+                            keyField: 'war_game_id',
+                            rows: [row]
+                        }
+                    } as TavernCommand;
+                }
+                return null;
+            }
+            const warGameMatch = canonicalKey.match(/^gameState\.世界\.战争游戏\.(.+)$/);
+            if (warGameMatch && action === 'set') {
+                const rawField = String(warGameMatch[1] || '').trim();
+                const current = ((stateSnapshot as any)?.世界?.战争游戏 && typeof (stateSnapshot as any).世界.战争游戏 === 'object')
+                    ? (stateSnapshot as any).世界.战争游戏
+                    : {};
+                const row = normalizeWorldWarGameRow(current) || normalizeWorldWarGameRow({});
+                if (!row) return null;
+                const field = rawField
+                    .replace(/^status$/i, '状态')
+                    .replace(/^participants$/i, '参战眷族')
+                    .replace(/^mode$/i, '形式')
+                    .replace(/^stake$/i, '赌注')
+                    .replace(/^startAt$/i, '举办时间')
+                    .replace(/^endAt$/i, '结束时间')
+                    .replace(/^result$/i, '结果')
+                    .replace(/^note$/i, '备注');
+                if (!['状态', '参战眷族', '形式', '赌注', '举办时间', '结束时间', '结果', '备注'].includes(field)) return null;
+                if (field === '参战眷族' && Array.isArray(value)) {
+                    (row as any)[field] = value.map((item) => String(item ?? '').trim()).filter(Boolean).join(', ');
+                } else {
+                    (row as any)[field] = String(value ?? '').trim();
+                }
+                return {
+                    action: 'upsert_sheet_rows',
+                    value: {
+                        sheetId: 'WORLD_WarGame',
+                        keyField: 'war_game_id',
+                        rows: [row]
+                    }
+                } as TavernCommand;
+            }
+
+            if (canonicalKey === 'gameState.手机.朋友圈' && action === 'set' && value && typeof value === 'object') {
+                const payload = value as Record<string, unknown>;
+                const sourceRows = Array.isArray(payload.帖子) ? payload.帖子 : [];
+                const rows = sourceRows
+                    .map((item, index) => normalizeMomentRow(item, index, fallbackSender, fallbackTime))
+                    .filter((row): row is Record<string, unknown> => !!row);
+                if (rows.length === 0) return null;
+                return {
+                    action: 'upsert_sheet_rows',
+                    value: {
+                        sheetId: 'PHONE_Moments',
+                        keyField: 'moment_id',
+                        rows
+                    }
+                } as TavernCommand;
+            }
+
+            if (canonicalKey === 'gameState.手机.朋友圈.帖子') {
+                if (action === 'set' || action === 'push') {
+                    const sourceRows = Array.isArray(value) ? value : [value];
+                    const rows = sourceRows
+                        .map((item, index) => normalizeMomentRow(item, index, fallbackSender, fallbackTime))
+                        .filter((row): row is Record<string, unknown> => !!row);
+                    if (rows.length === 0) return null;
+                    return {
+                        action: 'upsert_sheet_rows',
+                        value: {
+                            sheetId: 'PHONE_Moments',
+                            keyField: 'moment_id',
+                            rows
+                        }
+                    } as TavernCommand;
+                }
+                return null;
+            }
+
+            const momentMatch = canonicalKey.match(/^gameState\.手机\.朋友圈\.帖子(?:\[(\d+)\]|\.(\d+))(?:\.(.+))?$/);
+            if (momentMatch) {
+                const postIndex = Number(momentMatch[1] ?? momentMatch[2]);
+                const rawField = String(momentMatch[3] || '').trim();
+                const posts = Array.isArray((stateSnapshot as any)?.手机?.朋友圈?.帖子)
+                    ? (stateSnapshot as any).手机.朋友圈.帖子
+                    : [];
+                const existing = posts[postIndex];
+                if (!existing) return null;
+                if (!rawField && action === 'set' && value && typeof value === 'object') {
+                    const row = normalizeMomentRow(value, postIndex, fallbackSender, fallbackTime);
+                    if (!row) return null;
+                    return {
+                        action: 'upsert_sheet_rows',
+                        value: { sheetId: 'PHONE_Moments', keyField: 'moment_id', rows: [row] }
+                    } as TavernCommand;
+                }
+                if (!rawField) return null;
+                const base = normalizeMomentRow(existing, postIndex, fallbackSender, fallbackTime);
+                if (!base) return null;
+                const field = rawField
+                    .replace(/^id$/i, 'moment_id')
+                    .replace(/^sender$/i, '发布者')
+                    .replace(/^content$/i, '内容')
+                    .replace(/^timestamp$/i, '时间戳')
+                    .replace(/^visibility$/i, '可见性')
+                    .replace(/^likes$/i, '点赞数')
+                    .replace(/^comment_count$/i, '评论数')
+                    .replace(/^tags$/i, '话题标签')
+                    .replace(/^image_desc$/i, '图片描述');
+                if (!['moment_id', '发布者', '内容', '时间戳', '可见性', '点赞数', '评论数', '话题标签', '图片描述'].includes(field)) return null;
+                if (field === '点赞数' || field === '评论数') {
+                    const incoming = toNumberOrNull(value);
+                    if (incoming === null) return null;
+                    const current = toNumberOrNull((base as any)[field]) ?? 0;
+                    (base as any)[field] = Math.max(0, Math.floor(action === 'add' ? current + incoming : incoming));
+                } else if (field === '话题标签') {
+                    const tags = Array.isArray(value)
+                        ? value.map((item) => String(item ?? '').trim()).filter(Boolean)
+                        : String(value ?? '').split(/[，,;；|]/g).map((item) => item.trim()).filter(Boolean);
+                    (base as any)[field] = tags.join(', ');
+                } else {
+                    (base as any)[field] = String(value ?? '').trim();
+                }
+                if (!String((base as any).内容 || '').trim() || !String((base as any).发布者 || '').trim()) return null;
+                return {
+                    action: 'upsert_sheet_rows',
+                    value: { sheetId: 'PHONE_Moments', keyField: 'moment_id', rows: [base] }
+                } as TavernCommand;
+            }
+
+            if (canonicalKey === 'gameState.手机.公共帖子' && action === 'set' && value && typeof value === 'object') {
+                const payload = value as Record<string, unknown>;
+                const postRows = (Array.isArray(payload.帖子) ? payload.帖子 : [])
+                    .map((item, index) => normalizeForumPostRow(item, index, fallbackSender, fallbackTime))
+                    .filter((row): row is Record<string, unknown> => !!row);
+                if (postRows.length > 0) {
+                    return {
+                        action: 'upsert_sheet_rows',
+                        value: {
+                            sheetId: 'FORUM_Posts',
+                            keyField: 'post_id',
+                            rows: postRows
+                        }
+                    } as TavernCommand;
+                }
+                const boardRows = (Array.isArray(payload.板块) ? payload.板块 : [])
+                    .map((item, index) => normalizeForumBoardRow(item, index))
+                    .filter((row): row is Record<string, unknown> => !!row);
+                if (boardRows.length > 0) {
+                    return {
+                        action: 'upsert_sheet_rows',
+                        value: {
+                            sheetId: 'FORUM_Boards',
+                            keyField: 'board_id',
+                            rows: boardRows
+                        }
+                    } as TavernCommand;
+                }
+                return null;
+            }
+
+            if (canonicalKey === 'gameState.手机.公共帖子.板块') {
+                if (action === 'set' || action === 'push') {
+                    const sourceRows = Array.isArray(value) ? value : [value];
+                    const rows = sourceRows
+                        .map((item, index) => normalizeForumBoardRow(item, index))
+                        .filter((row): row is Record<string, unknown> => !!row);
+                    if (rows.length === 0) return null;
+                    return {
+                        action: 'upsert_sheet_rows',
+                        value: {
+                            sheetId: 'FORUM_Boards',
+                            keyField: 'board_id',
+                            rows
+                        }
+                    } as TavernCommand;
+                }
+                return null;
+            }
+
+            const forumBoardMatch = canonicalKey.match(/^gameState\.手机\.公共帖子\.板块(?:\[(\d+)\]|\.(\d+))(?:\.(.+))?$/);
+            if (forumBoardMatch) {
+                const boardIndex = Number(forumBoardMatch[1] ?? forumBoardMatch[2]);
+                const rawField = String(forumBoardMatch[3] || '').trim();
+                const boards = Array.isArray((stateSnapshot as any)?.手机?.公共帖子?.板块)
+                    ? (stateSnapshot as any).手机.公共帖子.板块
+                    : [];
+                const existing = boards[boardIndex];
+                if (!existing) return null;
+                if (!rawField && action === 'set' && value && typeof value === 'object') {
+                    const row = normalizeForumBoardRow(value, boardIndex);
+                    if (!row) return null;
+                    return {
+                        action: 'upsert_sheet_rows',
+                        value: { sheetId: 'FORUM_Boards', keyField: 'board_id', rows: [row] }
+                    } as TavernCommand;
+                }
+                if (!rawField) return null;
+                const base = normalizeForumBoardRow(existing, boardIndex);
+                if (!base) return null;
+                const field = rawField
+                    .replace(/^id$/i, 'board_id')
+                    .replace(/^name$/i, '名称')
+                    .replace(/^icon$/i, '图标')
+                    .replace(/^color$/i, '颜色')
+                    .replace(/^desc$/i, '描述')
+                    .replace(/^description$/i, '描述');
+                if (!['board_id', '名称', '图标', '颜色', '描述'].includes(field)) return null;
+                (base as any)[field] = String(value ?? '').trim();
+                if (!String((base as any).名称 || '').trim()) return null;
+                return {
+                    action: 'upsert_sheet_rows',
+                    value: { sheetId: 'FORUM_Boards', keyField: 'board_id', rows: [base] }
+                } as TavernCommand;
+            }
+
+            if (canonicalKey === 'gameState.手机.公共帖子.帖子') {
+                if (action === 'set' || action === 'push') {
+                    const sourceRows = Array.isArray(value) ? value : [value];
+                    const rows = sourceRows
+                        .map((item, index) => normalizeForumPostRow(item, index, fallbackSender, fallbackTime))
+                        .filter((row): row is Record<string, unknown> => !!row);
+                    if (rows.length === 0) return null;
+                    return {
+                        action: 'upsert_sheet_rows',
+                        value: {
+                            sheetId: 'FORUM_Posts',
+                            keyField: 'post_id',
+                            rows
+                        }
+                    } as TavernCommand;
+                }
+                return null;
+            }
+
+            const forumPostMatch = canonicalKey.match(/^gameState\.手机\.公共帖子\.帖子(?:\[(\d+)\]|\.(\d+))(?:\.(.+))?$/);
+            if (forumPostMatch) {
+                const postIndex = Number(forumPostMatch[1] ?? forumPostMatch[2]);
+                const rawField = String(forumPostMatch[3] || '').trim();
+                const posts = Array.isArray((stateSnapshot as any)?.手机?.公共帖子?.帖子)
+                    ? (stateSnapshot as any).手机.公共帖子.帖子
+                    : [];
+                const existing = posts[postIndex];
+                if (!existing) return null;
+
+                if (!rawField && action === 'set' && value && typeof value === 'object') {
+                    const row = normalizeForumPostRow(value, postIndex, fallbackSender, fallbackTime);
+                    if (!row) return null;
+                    return {
+                        action: 'upsert_sheet_rows',
+                        value: { sheetId: 'FORUM_Posts', keyField: 'post_id', rows: [row] }
+                    } as TavernCommand;
+                }
+                if (!rawField) return null;
+
+                if (rawField === '回复') {
+                    if (action !== 'push' && action !== 'set') return null;
+                    const postId = String(existing?.id || `Forum_${postIndex + 1}`).trim();
+                    const sourceRows = Array.isArray(value) ? value : [value];
+                    const rows = sourceRows
+                        .map((item, index) => normalizeForumReplyRow(item, postId, index, fallbackTime))
+                        .filter((row): row is Record<string, unknown> => !!row);
+                    if (rows.length === 0) return null;
+                    return {
+                        action: 'upsert_sheet_rows',
+                        value: {
+                            sheetId: 'FORUM_Replies',
+                            keyField: 'reply_id',
+                            rows
+                        }
+                    } as TavernCommand;
+                }
+
+                const replyFieldMatch = rawField.match(/^回复(?:\[(\d+)\]|\.(\d+))(?:\.(.+))?$/);
+                if (replyFieldMatch) {
+                    const postId = String(existing?.id || `Forum_${postIndex + 1}`).trim();
+                    const replyIndex = Number(replyFieldMatch[1] ?? replyFieldMatch[2]);
+                    const nestedField = String(replyFieldMatch[3] || '').trim();
+                    const existingReplies = Array.isArray((existing as any)?.回复) ? (existing as any).回复 : [];
+                    const targetReply = existingReplies[replyIndex];
+                    if (!targetReply) return null;
+                    if (!nestedField && action === 'set' && value && typeof value === 'object') {
+                        const row = normalizeForumReplyRow(value, postId, replyIndex, fallbackTime);
+                        if (!row) return null;
+                        return {
+                            action: 'upsert_sheet_rows',
+                            value: { sheetId: 'FORUM_Replies', keyField: 'reply_id', rows: [row] }
+                        } as TavernCommand;
+                    }
+                    if (!nestedField) return null;
+                    const baseReply = normalizeForumReplyRow(targetReply, postId, replyIndex, fallbackTime);
+                    if (!baseReply) return null;
+                    const field = nestedField
+                        .replace(/^id$/i, 'reply_id')
+                        .replace(/^sender$/i, '发布者')
+                        .replace(/^content$/i, '内容')
+                        .replace(/^timestamp$/i, '时间戳')
+                        .replace(/^floor$/i, '楼层')
+                        .replace(/^quote_floor$/i, '引用楼层')
+                        .replace(/^likes$/i, '点赞数');
+                    if (!['reply_id', '楼层', '发布者', '内容', '时间戳', '引用楼层', '点赞数'].includes(field)) return null;
+                    if (field === '楼层' || field === '引用楼层' || field === '点赞数') {
+                        const incoming = toNumberOrNull(value);
+                        if (incoming === null) return null;
+                        const current = toNumberOrNull((baseReply as any)[field]) ?? 0;
+                        (baseReply as any)[field] = Math.max(0, Math.floor(action === 'add' ? current + incoming : incoming));
+                    } else {
+                        (baseReply as any)[field] = String(value ?? '').trim();
+                    }
+                    if (!String((baseReply as any).发布者 || '').trim() || !String((baseReply as any).内容 || '').trim()) return null;
+                    return {
+                        action: 'upsert_sheet_rows',
+                        value: { sheetId: 'FORUM_Replies', keyField: 'reply_id', rows: [baseReply] }
+                    } as TavernCommand;
+                }
+
+                const base = normalizeForumPostRow(existing, postIndex, fallbackSender, fallbackTime);
+                if (!base) return null;
+                const field = rawField
+                    .replace(/^id$/i, 'post_id')
+                    .replace(/^title$/i, '标题')
+                    .replace(/^content$/i, '内容')
+                    .replace(/^sender$/i, '发布者')
+                    .replace(/^timestamp$/i, '时间戳')
+                    .replace(/^board$/i, 'board_name')
+                    .replace(/^boardId$/i, 'board_id')
+                    .replace(/^likes$/i, '点赞数')
+                    .replace(/^views$/i, '浏览数')
+                    .replace(/^tags$/i, '话题标签')
+                    .replace(/^image_desc$/i, '图片描述');
+                if (!['post_id', 'board_id', 'board_name', '标题', '内容', '发布者', '时间戳', '点赞数', '浏览数', '置顶', '精华', '话题标签', '图片描述'].includes(field)) return null;
+                if (field === '点赞数' || field === '浏览数') {
+                    const incoming = toNumberOrNull(value);
+                    if (incoming === null) return null;
+                    const current = toNumberOrNull((base as any)[field]) ?? 0;
+                    (base as any)[field] = Math.max(0, Math.floor(action === 'add' ? current + incoming : incoming));
+                } else if (field === '话题标签') {
+                    const tags = Array.isArray(value)
+                        ? value.map((item) => String(item ?? '').trim()).filter(Boolean)
+                        : String(value ?? '').split(/[，,;；|]/g).map((item) => item.trim()).filter(Boolean);
+                    (base as any)[field] = tags.join(', ');
+                } else if (field === '置顶' || field === '精华') {
+                    (base as any)[field] = Boolean(value) ? 'yes' : 'no';
+                } else {
+                    (base as any)[field] = String(value ?? '').trim();
+                }
+                if (!String((base as any).标题 || '').trim() || !String((base as any).内容 || '').trim() || !String((base as any).发布者 || '').trim()) {
+                    return null;
+                }
+                return {
+                    action: 'upsert_sheet_rows',
+                    value: { sheetId: 'FORUM_Posts', keyField: 'post_id', rows: [base] }
+                } as TavernCommand;
+            }
+
+            return null;
+        };
+        if (Array.isArray(commandBatch)) {
+            commandBatch.forEach(cmd => {
                 try {
-                    const normalizedAction = String(
+                    let normalizedAction = String(
                         (cmd as any)?.action
                         ?? (cmd as any)?.type
                         ?? (cmd as any)?.command
                         ?? (cmd as any)?.mode
                         ?? ''
                     ).trim().toLowerCase();
-                    const normalizedKeyRaw = (cmd as any)?.key ?? (cmd as any)?.path;
-                    const normalizedKey = typeof normalizedKeyRaw === 'string' ? normalizedKeyRaw.trim() : normalizedKeyRaw;
+                    let normalizedKeyRaw = (cmd as any)?.key ?? (cmd as any)?.path;
+                    let normalizedKey = typeof normalizedKeyRaw === 'string' ? normalizedKeyRaw.trim() : normalizedKeyRaw;
+                    const normalizedValue = normalizeCommandPayload(normalizedAction, cmd as any);
+                    if (normalizedValue !== undefined) {
+                        (cmd as any).value = normalizedValue;
+                    }
+                    const rewrittenLegacyCommand = LEGACY_COMMAND_REWRITE_ENABLED
+                        ? rewriteLegacyBusinessCommand(
+                            normalizedAction,
+                            normalizedKey,
+                            (cmd as any)?.value,
+                            nextState
+                        )
+                        : null;
+                    if (rewrittenLegacyCommand) {
+                        (cmd as any).action = (rewrittenLegacyCommand as any).action;
+                        if ('key' in rewrittenLegacyCommand) {
+                            (cmd as any).key = (rewrittenLegacyCommand as any).key;
+                        } else if ('key' in (cmd as any)) {
+                            delete (cmd as any).key;
+                        }
+                        if ('path' in rewrittenLegacyCommand) {
+                            (cmd as any).path = (rewrittenLegacyCommand as any).path;
+                        } else if ('path' in (cmd as any)) {
+                            delete (cmd as any).path;
+                        }
+                        (cmd as any).value = normalizeCommandPayload(
+                            String((rewrittenLegacyCommand as any).action || '').trim().toLowerCase(),
+                            rewrittenLegacyCommand
+                        );
+                        normalizedAction = String(
+                            (cmd as any)?.action
+                            ?? (cmd as any)?.type
+                            ?? (cmd as any)?.command
+                            ?? (cmd as any)?.mode
+                            ?? ''
+                        ).trim().toLowerCase();
+                        normalizedKeyRaw = (cmd as any)?.key ?? (cmd as any)?.path;
+                        normalizedKey = typeof normalizedKeyRaw === 'string' ? normalizedKeyRaw.trim() : normalizedKeyRaw;
+                    }
                     const isSpecialAttentionMutation = isSpecialAttentionCommand(normalizedKey);
                     if (isSpecialAttentionMutation) {
                         return;
                     }
                     const actionWithoutKey = new Set([
+                        'upsert_sheet_rows',
+                        'delete_sheet_rows',
+                        'append_econ_ledger',
+                        'apply_econ_delta',
                         'set_encounter_rows',
                         'upsert_battle_map_rows',
                         'set_map_visuals',
@@ -1371,8 +2733,6 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                         'append_combat_resolution',
                         'append_log_summary',
                         'append_log_outline',
-                        'set_action_options',
-                        'upsert_npc',
                         'set_action_options',
                         'upsert_npc',
                         'upsert_inventory',
@@ -1396,6 +2756,22 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     let handled = false;
                     let result: { success: boolean; error?: string } | undefined;
                     switch (normalizedAction) {
+                        case 'upsert_sheet_rows':
+                            result = handleUpsertSheetRows(nextState, (cmd as any)?.value);
+                            handled = true;
+                            break;
+                        case 'delete_sheet_rows':
+                            result = handleDeleteSheetRows(nextState, (cmd as any)?.value);
+                            handled = true;
+                            break;
+                        case 'append_econ_ledger':
+                            result = handleAppendEconomicLedger(nextState, (cmd as any)?.value);
+                            handled = true;
+                            break;
+                        case 'apply_econ_delta':
+                            result = handleApplyEconomicDelta(nextState, (cmd as any)?.value);
+                            handled = true;
+                            break;
                         case 'set_encounter_rows':
                             result = handleSetEncounterRows(nextState, (cmd as any)?.value);
                             handled = true;
@@ -1564,9 +2940,25 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
 
                     // B-002 FIX: Check validation results and log errors to system logs
                     if (result && !result.success && result.error) {
-                        const errorMsg = `指令验证失败 [${normalizedAction}]: ${result.error}`;
+                        const sheetId = String((cmd as any)?.value?.sheetId || '').trim();
+                        const softSheetFail = normalizedAction === 'upsert_sheet_rows'
+                            && (
+                                sheetId === 'LOG_Summary'
+                                || sheetId === 'LOG_Outline'
+                                || sheetId === 'NPC_Registry'
+                                || sheetId === 'WORLD_NpcTracking'
+                                || sheetId === 'WORLD_News'
+                                || sheetId === 'WORLD_Rumors'
+                                || sheetId === 'WORLD_Denatus'
+                                || sheetId === 'WORLD_WarGame'
+                            );
+                        const softFail = SOFT_VALIDATION_ACTIONS.has(normalizedAction) || softSheetFail;
+                        const msgPrefix = softFail ? '指令已跳过' : '指令验证失败';
+                        const errorMsg = `${msgPrefix} [${normalizedAction}]: ${result.error}`;
                         console.warn(errorMsg);
-                        hasError = true;
+                        if (!softFail) {
+                            hasError = true;
+                        }
                         systemLogs.push({
                             id: nextSystemLogId(),
                             sender: '系统',
@@ -1575,15 +2967,23 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                             type: 'system' as const
                         });
                     }
+                    if (handled && result && result.success) {
+                        sheetPatches.push(...buildSheetPatchesForCommand(normalizedAction, cmd as TavernCommand));
+                    }
 
                     // If not an extended action, use legacy path-based handler
                     if (!handled) {
                         const pathResult = updateStateByPath(nextState, normalizedKey, (cmd as any)?.value, normalizedAction);
                         // A-012 FIX: Log path errors to game logs (not just console)
                         if (!pathResult.success && pathResult.error) {
-                            const errorMsg = `路径更新失败 [${normalizedKey}]: ${pathResult.error}`;
+                            const isBlockedLegacyPath = pathResult.error.includes('Legacy path action is blocked for business fields');
+                            const errorMsg = isBlockedLegacyPath
+                                ? `路径写入已阻断 [${normalizedKey}]: ${pathResult.error}`
+                                : `路径更新失败 [${normalizedKey}]: ${pathResult.error}`;
                             console.warn(errorMsg);
-                            hasError = true;
+                            if (!isBlockedLegacyPath) {
+                                hasError = true;
+                            }
                             systemLogs.push({
                                 id: nextSystemLogId(),
                                 sender: '系统',
@@ -1619,11 +3019,173 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         nextState = reconcileEquipmentWithInventory(nextState);
         nextState.任务 = dedupeTasks(nextState.任务 as Task[] | undefined, nextState.游戏时间 || state.游戏时间 || '未知');
         nextState = ensureDerivedStats(nextState);
-        return { newState: nextState, logs: systemLogs, hasError };
+
+        const syncShadowRows = (sheetId: string, rows: Array<Record<string, unknown>>) => {
+            if (!(nextState as any).__tableRows || typeof (nextState as any).__tableRows !== 'object') {
+                (nextState as any).__tableRows = {};
+            }
+            (nextState as any).__tableRows[sheetId] = rows.map((row) => ({ ...row }));
+        };
+        const toLogSummaryShadowRows = (): Array<Record<string, unknown>> => (
+            Array.isArray(nextState.日志摘要)
+                ? nextState.日志摘要.map((row: any) => ({
+                    时间跨度: row?.时间跨度 || row?.时间 || '',
+                    地点: row?.地点 || nextState.当前地点 || '',
+                    纪要: row?.纪要 || row?.摘要 || '',
+                    重要对话: row?.重要对话 || '',
+                    编码索引: row?.编码索引 || ''
+                }))
+                : []
+        );
+        const toLogOutlineShadowRows = (): Array<Record<string, unknown>> => (
+            Array.isArray(nextState.日志大纲)
+                ? nextState.日志大纲.map((row: any) => ({
+                    时间跨度: row?.时间跨度 || (typeof row?.结束回合 === 'number'
+                        ? `${row?.开始回合 ?? ''}-${row?.结束回合 ?? ''}`
+                        : String(row?.开始回合 ?? '')),
+                    大纲: row?.大纲 || [row?.标题, Array.isArray(row?.事件列表) ? row?.事件列表.join('；') : ''].filter(Boolean).join('：'),
+                    编码索引: row?.编码索引 || ''
+                }))
+                : []
+        );
+        const toNpcShadowRows = (): Array<Record<string, unknown>> => (
+            Array.isArray(nextState.社交)
+                ? nextState.社交.map((npc: any) => ({
+                    NPC_ID: npc?.id || npc?.姓名,
+                    姓名: npc?.姓名,
+                    '种族/性别/年龄': [npc?.种族, npc?.性别, npc?.年龄].filter((item) => item !== undefined && item !== null && String(item).trim() !== '').join('/'),
+                    '职业/身份': npc?.职业身份 ?? npc?.身份,
+                    外貌描述: npc?.外貌,
+                    等级: npc?.等级,
+                    当前状态: npc?.当前状态 || (npc?.是否在场 ? '在场' : '离场'),
+                    所在位置: npc?.所在位置 ?? npc?.位置详情 ?? nextState.当前地点,
+                    与主角关系: npc?.与主角关系 ?? npc?.关系状态,
+                    关键经历: Array.isArray(npc?.记忆)
+                        ? npc.记忆.slice(-3).map((m: any) => String(m?.内容 || '')).filter(Boolean).join(' | ')
+                        : ''
+                })).filter((row) => !!(row as any)?.NPC_ID)
+                : []
+        );
+
+        const previousPairingIssues = collectIndexedLogPairingIssues({
+            日志摘要: state.日志摘要 as any,
+            日志大纲: state.日志大纲 as any
+        });
+        const currentPairingIssues = collectIndexedLogPairingIssues({
+            日志摘要: nextState.日志摘要 as any,
+            日志大纲: nextState.日志大纲 as any
+        });
+        const previousMissingOutline = new Set(previousPairingIssues.missingOutline);
+        const previousMissingSummary = new Set(previousPairingIssues.missingSummary);
+        let introducedMissingOutline = currentPairingIssues.missingOutline.filter((index) => !previousMissingOutline.has(index));
+        let introducedMissingSummary = currentPairingIssues.missingSummary.filter((index) => !previousMissingSummary.has(index));
+        if (introducedMissingOutline.length > 0 || introducedMissingSummary.length > 0) {
+            const summaryList = Array.isArray(nextState.日志摘要) ? nextState.日志摘要 : [];
+            const outlineList = Array.isArray(nextState.日志大纲) ? nextState.日志大纲 : [];
+            const findSummaryByAm = (am: string) => summaryList.find((row: any) => String(row?.编码索引 || '').trim() === am);
+            const findOutlineByAm = (am: string) => outlineList.find((row: any) => String(row?.编码索引 || '').trim() === am);
+
+            introducedMissingOutline.forEach((am) => {
+                if (findOutlineByAm(am)) return;
+                const summary = findSummaryByAm(am);
+                if (!summary) return;
+                const fallbackOutline = String(summary.纪要 || summary.摘要 || '').trim();
+                if (!fallbackOutline) return;
+                outlineList.push({
+                    章节: `第${Math.max(1, Number(summary.回合 || nextState.回合数 || 1))}回`,
+                    标题: `自动补全 ${am}`,
+                    开始回合: Math.max(0, Number(summary.回合 || nextState.回合数 || 0)),
+                    编码索引: am,
+                    时间跨度: summary.时间跨度 || undefined,
+                    大纲: fallbackOutline,
+                    事件列表: [fallbackOutline]
+                } as any);
+                systemLogs.push({
+                    id: nextSystemLogId(),
+                    sender: '系统',
+                    text: `日志配对自动补全：已补全大纲 ${am}`,
+                    timestamp: Date.now(),
+                    type: 'system' as const
+                });
+            });
+
+            introducedMissingSummary.forEach((am) => {
+                if (findSummaryByAm(am)) return;
+                const outline = findOutlineByAm(am);
+                if (!outline) return;
+                const fallbackSummary = String(outline.大纲 || outline.标题 || '').trim();
+                if (!fallbackSummary) return;
+                summaryList.push({
+                    回合: Math.max(0, Number(outline.开始回合 || nextState.回合数 || 0)),
+                    时间: nextState.游戏时间 || '未知时间',
+                    摘要: fallbackSummary,
+                    编码索引: am,
+                    时间跨度: outline.时间跨度 || undefined,
+                    地点: nextState.当前地点 || undefined,
+                    纪要: fallbackSummary
+                } as any);
+                systemLogs.push({
+                    id: nextSystemLogId(),
+                    sender: '系统',
+                    text: `日志配对自动补全：已补全摘要 ${am}`,
+                    timestamp: Date.now(),
+                    type: 'system' as const
+                });
+            });
+        }
+        const repairedPairingIssues = collectIndexedLogPairingIssues({
+            日志摘要: nextState.日志摘要 as any,
+            日志大纲: nextState.日志大纲 as any
+        });
+        introducedMissingOutline = repairedPairingIssues.missingOutline.filter((index) => !previousMissingOutline.has(index));
+        introducedMissingSummary = repairedPairingIssues.missingSummary.filter((index) => !previousMissingSummary.has(index));
+        if (introducedMissingOutline.length > 0 || introducedMissingSummary.length > 0) {
+            hasError = true;
+            const detail = [
+                introducedMissingOutline.length > 0
+                    ? `缺少日志大纲: ${introducedMissingOutline.join(', ')}`
+                    : '',
+                introducedMissingSummary.length > 0
+                    ? `缺少日志摘要: ${introducedMissingSummary.join(', ')}`
+                    : ''
+            ].filter(Boolean).join('；');
+            systemLogs.push({
+                id: nextSystemLogId(),
+                sender: '系统',
+                text: `日志配对校验失败：${detail}`,
+                timestamp: Date.now(),
+                type: 'system' as const
+            });
+        }
+
+        syncShadowRows('LOG_Summary', toLogSummaryShadowRows());
+        syncShadowRows('LOG_Outline', toLogOutlineShadowRows());
+        syncShadowRows('NPC_Registry', toNpcShadowRows());
+
+        const previousInvariantSet = new Set(
+            validateStateInvariants(state).map((issue) => `${issue.code}:${issue.path}:${issue.message}`)
+        );
+        const introducedInvariantIssues = validateStateInvariants(nextState).filter(
+            (issue) => !previousInvariantSet.has(`${issue.code}:${issue.path}:${issue.message}`)
+        );
+        if (introducedInvariantIssues.length > 0) {
+            hasError = true;
+            introducedInvariantIssues.slice(0, 4).forEach((issue) => {
+                systemLogs.push({
+                    id: nextSystemLogId(),
+                    sender: '系统',
+                    text: `数值守卫阻断：${issue.path} - ${issue.message}`,
+                    timestamp: Date.now(),
+                    type: 'system' as const
+                });
+            });
+        }
+
+        return { newState: nextState, logs: systemLogs, hasError, sheetPatches };
     };
 
     const applyCommandsWithTurnTransaction = (state: GameState, commands: TavernCommand[]) => {
-        return applyTurnTransaction(state, commands, processTavernCommands);
+        return applyTurnTransaction(state, commands, processTavernCommands, { forceAtomic: true });
     };
 
     const isAbortError = (error: any) => {
@@ -1737,18 +3299,43 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         (commands || []).forEach(cmd => {
             const action = String((cmd as any)?.action ?? (cmd as any)?.type ?? (cmd as any)?.command ?? '').trim().toLowerCase();
             const key = String((cmd as any)?.key ?? (cmd as any)?.path ?? '').trim();
+            const unwrapRows = (raw: unknown): any[] => {
+                if (Array.isArray(raw)) return raw;
+                if (!raw || typeof raw !== 'object') return [];
+                const obj = raw as Record<string, unknown>;
+                const nestedKeys = ['rows', 'value', 'data', 'payload', 'npcs', 'records'];
+                for (const nestedKey of nestedKeys) {
+                    if (obj[nestedKey] !== undefined && obj[nestedKey] !== raw) {
+                        const nested = unwrapRows(obj[nestedKey]);
+                        if (nested.length > 0) return nested;
+                    }
+                }
+                return [obj];
+            };
             const indexMatch = key.match(/^gameState\.社交(?:\[(\d+)\]|\.(\d+))/);
             if (indexMatch) {
                 indices.add(Number(indexMatch[1] ?? indexMatch[2]));
             }
             if (action === 'upsert_npc') {
-                const payload = Array.isArray((cmd as any)?.value) ? (cmd as any).value : [(cmd as any)?.value];
+                const payload = unwrapRows((cmd as any)?.value ?? (cmd as any)?.rows ?? (cmd as any)?.data ?? (cmd as any)?.payload);
                 payload.forEach((npc: any) => {
-                    const name = String(npc?.姓名 || '').trim();
+                    const name = String(npc?.姓名 ?? npc?.name ?? npc?.NPC ?? '').trim();
                     if (!name) return;
                     const idx = social.findIndex(row => String(row?.姓名 || '').trim() === name);
                     if (idx >= 0) indices.add(idx);
                 });
+            }
+            if (action === 'upsert_sheet_rows') {
+                const sheetId = String((cmd as any)?.value?.sheetId || '').trim();
+                if (sheetId === 'NPC_Registry') {
+                    const payload = unwrapRows((cmd as any)?.value?.rows);
+                    payload.forEach((npc: any) => {
+                        const name = String(npc?.姓名 ?? npc?.name ?? npc?.NPC ?? '').trim();
+                        if (!name) return;
+                        const idx = social.findIndex(row => String(row?.姓名 || '').trim() === name);
+                        if (idx >= 0) indices.add(idx);
+                    });
+                }
             }
         });
 
@@ -1964,7 +3551,13 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     const buildServiceInput = (
         serviceKey: string,
         state: GameState,
-        meta: { playerInput: string; logs: { sender: string; text: string }[]; appliedCommands: TavernCommand[] }
+        meta: {
+            playerInput: string;
+            logs: { sender: string; text: string }[];
+            appliedCommands: TavernCommand[];
+            turnIndex?: number;
+            memoryJobs?: MemoryFillJob[];
+        }
     ) => {
         const base = {
             当前日期: state.当前日期,
@@ -2017,6 +3610,70 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 位置详情: c.位置详情,
                 坐标: c.坐标
             }));
+        } else if (serviceKey === 'memory') {
+            const rawJobs = Array.isArray(meta.memoryJobs) ? meta.memoryJobs : [];
+            const latestJobByTurn = new Map<number, MemoryFillJob>();
+            for (const job of rawJobs) {
+                const turn = Math.max(1, Math.floor(Number(job?.turnIndex || 0)));
+                if (!Number.isFinite(turn)) continue;
+                const previous = latestJobByTurn.get(turn);
+                if (!previous || (Number(job.enqueuedAt || 0) >= Number(previous.enqueuedAt || 0))) {
+                    latestJobByTurn.set(turn, job);
+                }
+            }
+
+            const orderedJobs = Array.from(latestJobByTurn.values()).sort((a, b) => a.turnIndex - b.turnIndex);
+            const jobs = orderedJobs.length > 0
+                ? orderedJobs
+                : [{
+                    turnIndex: Math.max(1, Math.floor(meta.turnIndex ?? ((state.回合数 || 1) - 1))),
+                    playerInput: meta.playerInput,
+                    logs: Array.isArray(meta.logs) ? meta.logs : [],
+                    appliedCommands: Array.isArray(meta.appliedCommands) ? meta.appliedCommands : [],
+                    stateSnapshot: state,
+                    enqueuedAt: Date.now()
+                }];
+            const latestSnapshot = jobs[jobs.length - 1]?.stateSnapshot || state;
+
+            payload.社交 = socialBrief;
+            payload.目标回合 = jobs[jobs.length - 1]?.turnIndex || 1;
+            payload.待填回合 = jobs.map((job) => {
+                const targetTurn = Math.max(1, Math.floor(Number(job.turnIndex || 0)));
+                const snapshot = job.stateSnapshot || latestSnapshot;
+                const turnLogs = (Array.isArray(snapshot.日志) ? snapshot.日志 : [])
+                    .filter((log) => Number(log?.turnIndex || 0) === targetTurn)
+                    .map((log) => ({
+                        sender: log.sender,
+                        text: log.text,
+                        gameTime: log.gameTime || ''
+                    }))
+                    .slice(-12);
+                const existingSummary = (Array.isArray(snapshot.日志摘要) ? snapshot.日志摘要 : [])
+                    .filter((row: any) => Number(row?.回合 || 0) === targetTurn)
+                    .slice(-3);
+                const existingOutline = (Array.isArray(snapshot.日志大纲) ? snapshot.日志大纲 : [])
+                    .filter((row: any) => Number(row?.开始回合 || 0) === targetTurn)
+                    .slice(-3);
+                return {
+                    目标回合: targetTurn,
+                    本回合玩家输入: job.playerInput,
+                    本回合叙事片段: Array.isArray(job.logs) ? job.logs : [],
+                    本回合日志: turnLogs,
+                    已有摘要: existingSummary,
+                    已有大纲: existingOutline
+                };
+            });
+            payload.日志摘要尾部 = Array.isArray(latestSnapshot.日志摘要) ? latestSnapshot.日志摘要.slice(-12) : [];
+            payload.日志大纲尾部 = Array.isArray(latestSnapshot.日志大纲) ? latestSnapshot.日志大纲.slice(-12) : [];
+            payload.填表任务 = {
+                mode: 'async-batch',
+                requiredSheets: ['LOG_Summary', 'LOG_Outline'],
+                enforcePairing: true,
+                batchSize: jobs.length,
+                allowParallelGeneration: true,
+                commitPolicy: 'serial',
+                parallelBySheet: true
+            };
         } else if (serviceKey === 'npcBrain') {
             payload.社交 = socialBrief;
             payload.NPC后台跟踪 = state.世界?.NPC后台跟踪 || [];
@@ -2042,6 +3699,80 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         key: String(cmd?.key ?? cmd?.path ?? '').trim()
     });
 
+    const SHEET_ID_SET = new Set<string>(TAVERNDB_TEMPLATE_SHEET_IDS as readonly string[]);
+
+    const isKnownSheetId = (sheetId: unknown): sheetId is TavernDBSheetId => {
+        const normalized = String(sheetId || '').trim();
+        return normalized.length > 0 && SHEET_ID_SET.has(normalized);
+    };
+
+    const getSheetVersionFromState = (state: GameState, sheetId: TavernDBSheetId): number => {
+        const raw = (state as any)?.__tableMeta?.sheetVersions?.[sheetId];
+        const value = Number(raw);
+        if (!Number.isFinite(value) || value < 0) return 0;
+        return Math.floor(value);
+    };
+
+    const inferTargetSheetsFromCommand = (cmd: TavernCommand): TavernDBSheetId[] => {
+        const action = String((cmd as any)?.action ?? (cmd as any)?.type ?? (cmd as any)?.command ?? '').trim().toLowerCase();
+        const value = (cmd as any)?.value;
+        switch (action) {
+            case 'append_log_summary':
+                return ['LOG_Summary'];
+            case 'append_log_outline':
+                return ['LOG_Outline'];
+            case 'append_econ_ledger':
+            case 'apply_econ_delta':
+                return ['ECON_Ledger'];
+            case 'upsert_npc':
+                return ['NPC_Registry'];
+            case 'upsert_inventory':
+                return ['ITEM_Inventory'];
+            case 'set_action_options':
+                return ['UI_ActionOptions'];
+            case 'set_encounter_rows':
+                return ['COMBAT_Encounter'];
+            case 'upsert_battle_map_rows':
+                return ['COMBAT_BattleMap'];
+            case 'set_map_visuals':
+                return ['COMBAT_Map_Visuals'];
+            case 'upsert_exploration_map':
+                return ['EXPLORATION_Map_Data'];
+            case 'upsert_sheet_rows':
+            case 'delete_sheet_rows': {
+                const sheetId = String((value as any)?.sheetId || '').trim();
+                return isKnownSheetId(sheetId) ? [sheetId] : [];
+            }
+            default:
+                return [];
+        }
+    };
+
+    const attachExpectedSheetVersions = (
+        commands: TavernCommand[],
+        snapshotState: GameState,
+        source: string
+    ): TavernCommand[] => {
+        if (!Array.isArray(commands) || commands.length === 0) return [];
+        return commands.map((cmd) => {
+            const targetSheets = inferTargetSheetsFromCommand(cmd);
+            if (targetSheets.length === 0) return cmd;
+            const expectedSheetVersions: Record<string, number> = {};
+            targetSheets.forEach((sheetId) => {
+                expectedSheetVersions[sheetId] = getSheetVersionFromState(snapshotState, sheetId);
+            });
+            const next: any = {
+                ...cmd,
+                source,
+                expectedSheetVersions
+            };
+            if (targetSheets.length === 1) {
+                next.expectedSheetVersion = expectedSheetVersions[targetSheets[0]];
+            }
+            return next as TavernCommand;
+        });
+    };
+
     type CommandSignals = {
         hasSocialMutation: boolean;
         hasPresenceMutation: boolean;
@@ -2063,6 +3794,19 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 signals.hasSocialMutation = true;
                 signals.hasPresenceMutation = true;
             }
+            if (action === 'upsert_sheet_rows' || action === 'delete_sheet_rows') {
+                const sheetId = String((cmd as any)?.value?.sheetId || '').trim();
+                if (sheetId === 'NPC_Registry') {
+                    signals.hasSocialMutation = true;
+                    signals.hasPresenceMutation = true;
+                }
+                if (sheetId === 'WORLD_NpcTracking') {
+                    signals.hasTrackingMutation = true;
+                }
+                if (sheetId === 'SYS_GlobalState') {
+                    signals.hasLocationMutation = true;
+                }
+            }
             if (key) {
                 if (/^gameState\.社交(?:\[\d+\]|\.\d+)?/.test(key)) {
                     signals.hasSocialMutation = true;
@@ -2079,6 +3823,66 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             }
         }
         return signals;
+    };
+
+    const stripStoryTableOwnedCommands = (commands: TavernCommand[]): TavernCommand[] => {
+        if (!Array.isArray(commands) || commands.length === 0) return [];
+        const hasMemoryService = isServiceConfigured('memory');
+        const hasStateService = isServiceConfigured('state');
+        const hasPhoneService = isServiceConfigured('phone');
+        const hasWorldService = isServiceConfigured('world');
+        const hasNpcService = isServiceConfigured('social') || isServiceConfigured('npcSync') || isServiceConfigured('npcBrain');
+        const hasNpcBrainService = isServiceConfigured('npcBrain');
+
+        const shouldStripByAction = (action: string): boolean => {
+            if (action === 'append_log_summary' || action === 'append_log_outline') return hasMemoryService;
+            if (action === 'upsert_npc') return hasNpcService;
+            if (action === 'upsert_inventory' || action === 'append_econ_ledger' || action === 'apply_econ_delta') {
+                return hasStateService;
+            }
+            return false;
+        };
+
+        const shouldStripBySheet = (sheetId: string): boolean => {
+            if (!sheetId) return false;
+            if (sheetId === 'LOG_Summary' || sheetId === 'LOG_Outline') return hasMemoryService;
+            if (sheetId === 'SYS_GlobalState' || sheetId === 'ITEM_Inventory' || sheetId === 'QUEST_Active' || sheetId === 'ECON_Ledger') {
+                return hasStateService;
+            }
+            if (sheetId === 'STORY_Mainline' || sheetId === 'STORY_Triggers' || sheetId === 'STORY_Milestones' || sheetId === 'CONTRACT_Registry') {
+                return hasStateService;
+            }
+            if (sheetId === 'NPC_Registry') return hasNpcService;
+            if (sheetId === 'WORLD_NpcTracking') return hasNpcBrainService;
+            if (sheetId === 'WORLD_News' || sheetId === 'WORLD_Rumors' || sheetId === 'WORLD_Denatus' || sheetId === 'WORLD_WarGame') {
+                return hasWorldService;
+            }
+            if (
+                sheetId === 'PHONE_Device'
+                || sheetId === 'PHONE_Contacts'
+                || sheetId === 'PHONE_Threads'
+                || sheetId === 'PHONE_Messages'
+                || sheetId === 'PHONE_Pending'
+                || sheetId === 'FORUM_Boards'
+                || sheetId === 'FORUM_Posts'
+                || sheetId === 'FORUM_Replies'
+                || sheetId === 'PHONE_Moments'
+            ) {
+                return hasPhoneService;
+            }
+            return false;
+        };
+
+        return commands.filter((cmd: any) => {
+            const action = String(cmd?.action ?? cmd?.type ?? cmd?.command ?? '').trim().toLowerCase();
+            const sheetId = String(cmd?.value?.sheetId || '').trim();
+
+            if (shouldStripByAction(action)) return false;
+            if (action === 'upsert_sheet_rows' || action === 'delete_sheet_rows') {
+                if (shouldStripBySheet(sheetId)) return false;
+            }
+            return true;
+        });
     };
 
     const extractStructuredActionOptions = (response: any): ActionOption[] => {
@@ -2253,10 +4057,10 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         }
 
         if (visuals && !existingActions.has('set_map_visuals')) {
-            commands.push({ command: 'set_map_visuals', value: visuals } as TavernCommand);
+            commands.push({ action: 'set_map_visuals', command: 'set_map_visuals', value: visuals } as TavernCommand);
         }
         if (Array.isArray(battleMap) && battleMap.length > 0 && !existingActions.has('upsert_battle_map_rows')) {
-            commands.push({ command: 'upsert_battle_map_rows', value: battleMap } as TavernCommand);
+            commands.push({ action: 'upsert_battle_map_rows', command: 'upsert_battle_map_rows', value: battleMap } as TavernCommand);
         }
         return commands;
     };
@@ -2367,6 +4171,116 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         return { state: patched, appliedFallbacks };
     };
 
+    type MemoryTargetSheet = 'LOG_Summary' | 'LOG_Outline';
+
+    const parseMemoryInputPayload = (input: string): Record<string, any> | null => {
+        if (typeof input !== 'string') return null;
+        const text = input.trim();
+        if (!text || !text.startsWith('{')) return null;
+        try {
+            const parsed = JSON.parse(text);
+            return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+                ? parsed as Record<string, any>
+                : null;
+        } catch {
+            return null;
+        }
+    };
+
+    const filterMemoryCommandsBySheet = (commands: TavernCommand[], sheet: MemoryTargetSheet): TavernCommand[] => {
+        if (!Array.isArray(commands) || commands.length === 0) return [];
+        return commands.filter((cmd: any) => {
+            const action = String(cmd?.action ?? cmd?.type ?? cmd?.command ?? '').trim().toLowerCase();
+            if (sheet === 'LOG_Summary') {
+                if (action === 'append_log_summary') return true;
+                if (action === 'upsert_sheet_rows') return String(cmd?.value?.sheetId || '').trim() === 'LOG_Summary';
+                return false;
+            }
+            if (sheet === 'LOG_Outline') {
+                if (action === 'append_log_outline') return true;
+                if (action === 'upsert_sheet_rows') return String(cmd?.value?.sheetId || '').trim() === 'LOG_Outline';
+                return false;
+            }
+            return false;
+        });
+    };
+
+    const runMemoryParallelBySheet = async (
+        input: string,
+        stateSnapshot: GameState
+    ): Promise<{ tavern_commands: TavernCommand[]; rawResponse: string; repairNote?: string }> => {
+        const payload = parseMemoryInputPayload(input);
+        const rawSheets = Array.isArray(payload?.填表任务?.requiredSheets)
+            ? payload!.填表任务.requiredSheets
+            : ['LOG_Summary', 'LOG_Outline'];
+        const targetSheets = rawSheets
+            .map((item: unknown) => String(item || '').trim())
+            .filter((item): item is MemoryTargetSheet => item === 'LOG_Summary' || item === 'LOG_Outline');
+        const uniqueSheets = Array.from(new Set(targetSheets));
+
+        if (uniqueSheets.length <= 1) {
+            const fallback = await generateServiceCommands('memory', input, stateSnapshot, settings);
+            return {
+                tavern_commands: Array.isArray(fallback.tavern_commands) ? fallback.tavern_commands as TavernCommand[] : [],
+                rawResponse: fallback.rawResponse || '',
+                repairNote: fallback.repairNote
+            };
+        }
+
+        const tasks = uniqueSheets.map(async (sheet) => {
+            const scopedPayload = payload ? structuredClone(payload) : null;
+            if (scopedPayload) {
+                const existingTask = scopedPayload.填表任务 && typeof scopedPayload.填表任务 === 'object'
+                    ? scopedPayload.填表任务
+                    : {};
+                scopedPayload.填表任务 = {
+                    ...existingTask,
+                    targetSheet: sheet,
+                    requiredSheets: [sheet],
+                    allowParallelGeneration: false,
+                    commitPolicy: 'serial'
+                };
+            }
+            const scopedInput = scopedPayload ? JSON.stringify(scopedPayload, null, 2) : input;
+            const result = await generateServiceCommands('memory', scopedInput, stateSnapshot, settings);
+            return { sheet, result };
+        });
+
+        const settled = await Promise.allSettled(tasks);
+        const mergedCommands: TavernCommand[] = [];
+        const rawParts: string[] = [];
+        const repairNotes: string[] = [];
+
+        for (const item of settled) {
+            if (item.status !== 'fulfilled') continue;
+            const { sheet, result } = item.value;
+            rawParts.push(`[${sheet}] ${result.rawResponse || ''}`.trim());
+            if (result.repairNote) {
+                repairNotes.push(`${sheet}:${result.repairNote}`);
+            }
+            const filtered = filterMemoryCommandsBySheet(
+                Array.isArray(result.tavern_commands) ? result.tavern_commands as TavernCommand[] : [],
+                sheet as MemoryTargetSheet
+            );
+            mergedCommands.push(...filtered);
+        }
+
+        if (mergedCommands.length === 0) {
+            const fallback = await generateServiceCommands('memory', input, stateSnapshot, settings);
+            return {
+                tavern_commands: Array.isArray(fallback.tavern_commands) ? fallback.tavern_commands as TavernCommand[] : [],
+                rawResponse: fallback.rawResponse || '',
+                repairNote: fallback.repairNote
+            };
+        }
+
+        return {
+            tavern_commands: mergedCommands,
+            rawResponse: rawParts.join('\n\n'),
+            repairNote: repairNotes.length > 0 ? repairNotes.join(' | ') : 'parallel-by-sheet'
+        };
+    };
+
     const enqueueMicroserviceTask = (serviceKey: string, input: string, stateSnapshot: GameState, priority: number) => {
         if (!isMicroserviceMode()) {
             pushDebugToast('MS', `${serviceKey} skip: mode`);
@@ -2376,10 +4290,21 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             pushDebugToast('MS', `${serviceKey} skip: config`);
             return;
         }
+        const taskEpoch = stateEpochRef.current;
         microserviceQueueRef.current.enqueue(async () => {
+            if (taskEpoch !== stateEpochRef.current) {
+                pushDebugToast('MS', `${serviceKey} stale-skip`);
+                return;
+            }
             pushDebugToast('MS', `${serviceKey} start`);
             try {
-                const result = await generateServiceCommands(serviceKey, input, stateSnapshot, settings);
+                const result = serviceKey === 'memory'
+                    ? await runMemoryParallelBySheet(input, stateSnapshot)
+                    : await generateServiceCommands(serviceKey, input, stateSnapshot, settings);
+                if (taskEpoch !== stateEpochRef.current) {
+                    pushDebugToast('MS', `${serviceKey} stale-after-response`);
+                    return;
+                }
                 setDebugLast('__DXC_MS_LAST', {
                     ts: Date.now(),
                     serviceKey,
@@ -2416,7 +4341,23 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     if (serviceKey === 'social' && (k.includes('世界') || k.includes('战斗') || k.includes('背包'))) return false;
                     if (serviceKey === 'world') {
                         if (action === 'upsert_npc') return false;
+                        if (LEGACY_PATH_ACTIONS.has(action) && k.startsWith('gameState.世界')) return false;
                         if (k.includes('好感度') || k.includes('角色') || k.includes('背包')) return false;
+                    }
+                    if (serviceKey === 'npcBrain') {
+                        if (action === 'upsert_sheet_rows' || action === 'delete_sheet_rows') {
+                            const sheetId = String(cmd?.value?.sheetId || '').trim();
+                            return sheetId === 'WORLD_NpcTracking' || sheetId === 'NPC_Registry';
+                        }
+                        if (LEGACY_PATH_ACTIONS.has(action) && k.includes('NPC后台跟踪')) return false;
+                    }
+                    if (serviceKey === 'memory') {
+                        if (action === 'append_log_summary' || action === 'append_log_outline') return true;
+                        if (action === 'upsert_sheet_rows') {
+                            const sheetId = String(cmd?.value?.sheetId || '').trim();
+                            return sheetId === 'LOG_Summary' || sheetId === 'LOG_Outline';
+                        }
+                        return false;
                     }
                     return true;
                 });
@@ -2425,8 +4366,14 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                      pushDebugToast('MS', `${serviceKey} filtered (0 valid)`);
                      return;
                 }
+                const guardedCommands = attachExpectedSheetVersions(
+                    validCommands as TavernCommand[],
+                    stateSnapshot,
+                    `ms:${serviceKey}`
+                );
 
                 setGameState(prev => {
+                    if (taskEpoch !== stateEpochRef.current) return prev;
                     const before = {
                         location: prev.当前地点,
                         gameTime: prev.游戏时间,
@@ -2434,11 +4381,11 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                         social0Memory: prev.社交?.[0]?.记忆?.length ?? 0,
                         social1Memory: prev.社交?.[1]?.记忆?.length ?? 0
                     };
-                    const processed = applyCommandsWithTurnTransaction(prev, validCommands);
+                    const processed = applyCommandsWithTurnTransaction(prev, guardedCommands);
                     let next = processed.newState;
                     let appliedFallbacks: string[] = [];
                     if (serviceKey === 'state') {
-                        const fallbackResult = applyStateServiceFallbacks(prev, next, validCommands, stateSnapshot);
+                        const fallbackResult = applyStateServiceFallbacks(prev, next, guardedCommands, stateSnapshot);
                         next = fallbackResult.state;
                         appliedFallbacks = fallbackResult.appliedFallbacks;
                     }
@@ -2454,8 +4401,8 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     }
                     if (shouldDebugMicroservice()) {
                         console.warn('[DXC][MS APPLY]', serviceKey, {
-                            commandKeys: validCommands.map((cmd: any) => cmd?.key || cmd?.path || cmd?.command || cmd?.action),
-                            socialOps: validCommands
+                            commandKeys: guardedCommands.map((cmd: any) => cmd?.key || cmd?.path || cmd?.command || cmd?.action),
+                            socialOps: guardedCommands
                                 .filter((cmd: any) => typeof (cmd?.key || cmd?.path) === 'string' && String(cmd?.key || cmd?.path).includes('gameState.社交'))
                                 .map((cmd: any) => ({ action: cmd?.action || cmd?.type, key: cmd?.key || cmd?.path, value: cmd?.value })),
                             appliedFallbacks,
@@ -2470,7 +4417,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     }
                     return next;
                 });
-                pushDebugToast('MS', `${serviceKey} applied=${validCommands.length}`);
+                pushDebugToast('MS', `${serviceKey} applied=${guardedCommands.length}`);
             } catch (e) {
                 const message = e instanceof Error ? e.message : 'unknown error';
                 setDebugLast('__DXC_MS_LAST', {
@@ -2482,6 +4429,73 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 console.error(`Microservice ${serviceKey} failed`, e);
             }
         }, { priority });
+    };
+
+    const flushMemoryFillJobs = () => {
+        const pending = memoryFillJobsRef.current;
+        memoryFillJobsRef.current = [];
+        if (!isMicroserviceMode() || !isServiceConfigured('memory')) return;
+        if (!Array.isArray(pending) || pending.length === 0) return;
+
+        const latestByTurn = new Map<number, MemoryFillJob>();
+        for (const job of pending) {
+            const turn = Math.max(1, Math.floor(Number(job?.turnIndex || 0)));
+            if (!Number.isFinite(turn)) continue;
+            const previous = latestByTurn.get(turn);
+            if (!previous || Number(job.enqueuedAt || 0) >= Number(previous.enqueuedAt || 0)) {
+                latestByTurn.set(turn, { ...job, turnIndex: turn });
+            }
+        }
+        const ordered = Array.from(latestByTurn.values()).sort((a, b) => a.turnIndex - b.turnIndex);
+        if (ordered.length === 0) return;
+
+        for (let start = 0; start < ordered.length; start += MEMORY_FILL_BATCH_SIZE) {
+            const batch = ordered.slice(start, start + MEMORY_FILL_BATCH_SIZE);
+            const latestState = batch[batch.length - 1]?.stateSnapshot;
+            if (!latestState) continue;
+            const memoryInput = buildServiceInput('memory', latestState, {
+                playerInput: batch[batch.length - 1]?.playerInput || '',
+                logs: batch[batch.length - 1]?.logs || [],
+                appliedCommands: batch.flatMap((item) => item.appliedCommands || []),
+                turnIndex: batch[batch.length - 1]?.turnIndex,
+                memoryJobs: batch
+            });
+            enqueueMicroserviceTask('memory', memoryInput, latestState, MICROSERVICE_PRIORITIES.memory);
+            pushDebugToast('MS MEM', `batch=${batch.length} turns=${batch.map((j) => j.turnIndex).join(',')}`);
+        }
+    };
+
+    const scheduleMemoryFillFlush = () => {
+        if (memoryFillFlushTimerRef.current) return;
+        memoryFillFlushTimerRef.current = setTimeout(() => {
+            memoryFillFlushTimerRef.current = null;
+            flushMemoryFillJobs();
+        }, MEMORY_FILL_FLUSH_DELAY_MS);
+    };
+
+    const enqueueMemoryFillJob = (
+        stateSnapshot: GameState,
+        meta: { playerInput: string; logs: { sender: string; text: string }[]; appliedCommands: TavernCommand[]; turnIndex?: number; }
+    ) => {
+        if (!isMicroserviceMode() || !isServiceConfigured('memory')) return;
+        const turn = Math.max(1, Math.floor(meta.turnIndex ?? ((stateSnapshot.回合数 || 1) - 1)));
+        memoryFillJobsRef.current.push({
+            turnIndex: turn,
+            playerInput: meta.playerInput,
+            logs: Array.isArray(meta.logs) ? meta.logs : [],
+            appliedCommands: Array.isArray(meta.appliedCommands) ? meta.appliedCommands : [],
+            stateSnapshot,
+            enqueuedAt: Date.now()
+        });
+        if (memoryFillJobsRef.current.length >= MEMORY_FILL_BATCH_SIZE) {
+            if (memoryFillFlushTimerRef.current) {
+                clearTimeout(memoryFillFlushTimerRef.current);
+                memoryFillFlushTimerRef.current = null;
+            }
+            flushMemoryFillJobs();
+            return;
+        }
+        scheduleMemoryFillFlush();
     };
 
     const enqueuePhoneSyncPlan = (plan: any, baseState: GameState) => {
@@ -2624,19 +4638,207 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         return result.slice(-PHONE_THREAD_MESSAGE_LIMIT);
     };
 
+    const getPhoneProjection = (state: GameState) => buildPhoneStateFromTables(state, {
+        allowFallbackWhenEmpty: false,
+        preserveLegacySocialFeeds: false
+    });
+
+    const applyPhoneTableMutations = (state: GameState, commands: TavernCommand[]) => {
+        const processed = applyCommandsWithTurnTransaction(state, commands);
+        let next = processed.newState;
+        if (processed.logs.length > 0) {
+            next = {
+                ...next,
+                日志: [...(next.日志 || []), ...processed.logs]
+            };
+        }
+        return next;
+    };
+
+    const toPhoneThreadSheetRow = (thread: PhoneThread): Record<string, unknown> => ({
+        thread_id: thread.id,
+        type: normalizePhoneThreadType(thread.类型),
+        title: normalizePhoneThreadTitle(thread.标题) || thread.id,
+        members: Array.isArray(thread.成员) ? thread.成员.join(',') : '',
+        unread: typeof thread.未读 === 'number' ? Math.max(0, thread.未读) : 0,
+        pinned: !!thread.置顶,
+        summary: thread.摘要 || '',
+        summary_time: thread.摘要时间 || ''
+    });
+
+    const toPhoneMessageSheetRow = (
+        message: PhoneMessage,
+        thread: PhoneThread
+    ): Record<string, unknown> => ({
+        message_id: message.id,
+        thread_id: thread.id,
+        thread_type: normalizePhoneThreadType(thread.类型),
+        thread_title: normalizePhoneThreadTitle(thread.标题) || thread.id,
+        sender: message.发送者 || '未知',
+        content: message.内容 || '',
+        timestamp: message.时间戳 || '未知',
+        msg_type: message.类型 || 'text',
+        status: message.状态 || 'sent',
+        deliver_at: message.送达时间 || ''
+    });
+
+    const toPhonePendingSheetRow = (item: PhonePendingMessage): Record<string, unknown> => ({
+        pending_id: String(item?.id || '').trim() || generateLegacyId(),
+        thread_id: String(item?.threadId || '').trim(),
+        thread_type: normalizePhoneThreadType(item?.threadType || 'private'),
+        thread_title: normalizePhoneThreadTitle(item?.threadTitle || ''),
+        deliver_at: String(item?.deliverAt || '').trim() || '未知',
+        status: String(item?.status || 'scheduled').trim() || 'scheduled',
+        payload_preview: String(item?.payload?.内容 || '').trim(),
+        trigger: item?.trigger
+    });
+
+    const toForumBoardId = (name: string) => {
+        const text = String(name || '').trim();
+        if (!text) return 'board_hot';
+        let hash = 0;
+        for (let i = 0; i < text.length; i += 1) {
+            hash = ((hash << 5) - hash) + text.charCodeAt(i);
+            hash |= 0;
+        }
+        return `board_${Math.abs(hash)}`;
+    };
+
+    const toForumBoardSheetRow = (board: any, fallbackName?: string): Record<string, unknown> | null => {
+        const name = String(board?.名称 ?? board?.name ?? fallbackName ?? '').trim();
+        if (!name) return null;
+        return {
+            board_id: String(board?.id ?? board?.board_id ?? '').trim() || toForumBoardId(name),
+            名称: name,
+            图标: String(board?.图标 ?? board?.icon ?? '').trim(),
+            颜色: String(board?.颜色 ?? board?.color ?? '').trim(),
+            描述: String(board?.描述 ?? board?.description ?? '').trim()
+        };
+    };
+
+    const toForumPostSheetRow = (post: any): Record<string, unknown> | null => {
+        const title = String(post?.标题 ?? post?.title ?? '').trim();
+        const content = String(post?.内容 ?? post?.content ?? '').trim();
+        const sender = String(post?.发布者 ?? post?.sender ?? '').trim();
+        if (!title || !content || !sender) return null;
+        const boardName = String(post?.板块 ?? post?.board_name ?? post?.boardName ?? '').trim() || '热门';
+        const tagsRaw = post?.话题标签 ?? post?.tags ?? post?.话题;
+        const tags = Array.isArray(tagsRaw)
+            ? tagsRaw.map((item: unknown) => String(item ?? '').trim()).filter(Boolean)
+            : String(tagsRaw ?? '').split(/[，,;；|]/g).map((item) => item.trim()).filter(Boolean);
+        return {
+            post_id: String(post?.id ?? post?.post_id ?? '').trim() || generateLegacyId(),
+            board_id: String(post?.board_id ?? post?.boardId ?? '').trim() || toForumBoardId(boardName),
+            board_name: boardName,
+            标题: title,
+            内容: content,
+            发布者: sender,
+            时间戳: String(post?.时间戳 ?? post?.timestamp ?? gameState.游戏时间 ?? '').trim(),
+            点赞数: Number.isFinite(Number(post?.点赞数 ?? post?.likes)) ? Math.max(0, Math.floor(Number(post?.点赞数 ?? post?.likes))) : 0,
+            浏览数: Number.isFinite(Number(post?.浏览数 ?? post?.views)) ? Math.max(0, Math.floor(Number(post?.浏览数 ?? post?.views))) : 0,
+            置顶: post?.置顶 ? 'yes' : 'no',
+            精华: post?.精华 ? 'yes' : 'no',
+            话题标签: tags.join(', '),
+            图片描述: String(post?.图片描述 ?? post?.image_desc ?? '').trim()
+        };
+    };
+
+    const toForumReplySheetRow = (reply: any, postId: string, fallbackFloor: number): Record<string, unknown> | null => {
+        const sender = String(reply?.发布者 ?? reply?.sender ?? reply?.用户 ?? '').trim();
+        const content = String(reply?.内容 ?? reply?.content ?? '').trim();
+        if (!postId || !sender || !content) return null;
+        return {
+            reply_id: String(reply?.id ?? reply?.reply_id ?? '').trim() || generateLegacyId(),
+            post_id: postId,
+            楼层: Number.isFinite(Number(reply?.楼层 ?? reply?.floor))
+                ? Math.max(1, Math.floor(Number(reply?.楼层 ?? reply?.floor)))
+                : fallbackFloor,
+            发布者: sender,
+            内容: content,
+            时间戳: String(reply?.时间戳 ?? reply?.timestamp ?? gameState.游戏时间 ?? '').trim(),
+            引用楼层: Number.isFinite(Number(reply?.引用楼层 ?? reply?.quote_floor))
+                ? Math.max(1, Math.floor(Number(reply?.引用楼层 ?? reply?.quote_floor)))
+                : undefined,
+            点赞数: Number.isFinite(Number(reply?.点赞数 ?? reply?.likes))
+                ? Math.max(0, Math.floor(Number(reply?.点赞数 ?? reply?.likes)))
+                : undefined
+        };
+    };
+
+    const toPhoneMomentSheetRow = (post: any): Record<string, unknown> | null => {
+        const sender = String(post?.发布者 ?? post?.sender ?? '').trim();
+        const content = String(post?.内容 ?? post?.content ?? '').trim();
+        if (!sender || !content) return null;
+        const tagsRaw = post?.话题 ?? post?.话题标签 ?? post?.tags;
+        const tags = Array.isArray(tagsRaw)
+            ? tagsRaw.map((item: unknown) => String(item ?? '').trim()).filter(Boolean)
+            : String(tagsRaw ?? '').split(/[，,;；|]/g).map((item) => item.trim()).filter(Boolean);
+        const comments = Array.isArray(post?.评论) ? post.评论 : [];
+        return {
+            moment_id: String(post?.id ?? post?.moment_id ?? '').trim() || generateLegacyId(),
+            发布者: sender,
+            内容: content,
+            时间戳: String(post?.时间戳 ?? post?.timestamp ?? gameState.游戏时间 ?? '').trim(),
+            可见性: String(post?.可见性 ?? post?.visibility ?? 'friends').trim() || 'friends',
+            点赞数: Number.isFinite(Number(post?.点赞数 ?? post?.likes)) ? Math.max(0, Math.floor(Number(post?.点赞数 ?? post?.likes))) : 0,
+            评论数: Number.isFinite(Number(post?.评论数 ?? post?.comment_count))
+                ? Math.max(0, Math.floor(Number(post?.评论数 ?? post?.comment_count)))
+                : comments.length,
+            话题标签: tags.join(', '),
+            图片描述: String(post?.图片描述 ?? post?.image_desc ?? '').trim()
+        };
+    };
+
+    const findThreadById = (phoneState: ReturnType<typeof getPhoneProjection>, threadId: string): PhoneThread | null => {
+        const allThreads = [
+            ...(phoneState.对话?.私聊 || []),
+            ...(phoneState.对话?.群聊 || []),
+            ...(phoneState.对话?.公共频道 || [])
+        ];
+        return allThreads.find((thread) => thread.id === threadId) || null;
+    };
+
+    const findMessageContextById = (phoneState: ReturnType<typeof getPhoneProjection>, messageId: string) => {
+        const allThreads = [
+            ...(phoneState.对话?.私聊 || []),
+            ...(phoneState.对话?.群聊 || []),
+            ...(phoneState.对话?.公共频道 || [])
+        ];
+        for (const thread of allThreads) {
+            const message = (thread.消息 || []).find((item) => item.id === messageId);
+            if (message) {
+                return { thread, message };
+            }
+        }
+        return null;
+    };
+
     const enqueuePhoneMessages = (state: GameState, aiMessages: any[], playerName: string) => {
         if (!aiMessages || aiMessages.length === 0) return state;
-        const nextState = ensurePhoneStateBase({ ...state, 手机: { ...state.手机 } });
-        const phone = nextState.手机;
-        if (!phone) return state;
-        const pending = Array.isArray(phone.待发送) ? [...phone.待发送] : [];
-        const nowTime = nextState.游戏时间;
-        aiMessages.forEach(raw => {
+        const projection = getPhoneProjection(state);
+        const allThreads = [
+            ...(projection.对话?.私聊 || []),
+            ...(projection.对话?.群聊 || []),
+            ...(projection.对话?.公共频道 || [])
+        ];
+        const threadIdentityMap = new Map<string, string>();
+        allThreads.forEach((thread) => {
+            const key = `${normalizePhoneThreadType(thread.类型)}::${normalizePhoneThreadTitle(thread.标题).toLowerCase()}`;
+            if (!threadIdentityMap.has(key)) {
+                threadIdentityMap.set(key, String(thread.id || '').trim());
+            }
+        });
+        const nowTime = state.游戏时间;
+        const pendingRows: Record<string, unknown>[] = [];
+        aiMessages.forEach((raw, index) => {
             const threadTitle = normalizePhoneThreadTitle(raw.thread_title || raw.threadTitle || raw.title || raw.标题 || '未知') || '未知';
             const threadType = normalizePhoneThreadType(raw.thread_type || raw.threadType || raw.type || 'private');
-            const sender = raw.sender || raw.发送者 || threadTitle;
+            const sender = raw.sender || raw.发送者 || threadTitle || playerName || '未知';
             const delayMinutes = typeof raw.delay_minutes === 'number' ? raw.delay_minutes : 0;
             const deliverAt = raw.deliver_at_game_time || raw.deliverAt || (delayMinutes > 0 ? advanceGameTimeByMinutes(nowTime, delayMinutes).time : nowTime);
+            const identityKey = `${threadType}::${threadTitle.toLowerCase()}`;
+            const existingThreadId = threadIdentityMap.get(identityKey) || '';
+            const threadId = String(raw.thread_id || raw.threadId || existingThreadId || `Thr_${Date.now()}_${index + 1}`).trim();
             const msg = normalizePhoneMessage({
                 ...raw,
                 发送者: sender,
@@ -2645,7 +4847,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             }, deliverAt, sender);
             const pendingItem: PhonePendingMessage = {
                 id: generateLegacyId(),
-                threadId: String(raw.thread_id || raw.threadId || '').trim(),
+                threadId,
                 threadTitle,
                 threadType,
                 deliverAt,
@@ -2653,33 +4855,86 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 status: 'scheduled',
                 trigger: raw.trigger
             };
-            pending.push(pendingItem);
+            pendingRows.push(toPhonePendingSheetRow(pendingItem));
         });
-        phone.待发送 = pending;
-        nextState.手机 = phone;
-        return nextState;
+        if (pendingRows.length === 0) return state;
+        return applyPhoneTableMutations(state, [{
+            action: 'upsert_sheet_rows',
+            value: {
+                sheetId: 'PHONE_Pending',
+                keyField: 'pending_id',
+                rows: pendingRows
+            }
+        }]);
     };
 
     const applyPhoneDeliveries = (state: GameState, nowTime: string) => {
-        const nextState = ensurePhoneStateBase({ ...state, 手机: { ...state.手机 } });
-        const phone = nextState.手机;
-        if (!phone || !Array.isArray(phone.待发送) || phone.待发送.length === 0) {
-            return { nextState, delivered: [] as PhoneMessage[] };
+        const projection = getPhoneProjection(state);
+        const pending = Array.isArray(projection.待发送) ? projection.待发送 : [];
+        if (pending.length === 0) {
+            return { nextState: state, delivered: [] as PhoneMessage[] };
         }
         const nowValue = gameTimeToMinutes(nowTime) ?? 0;
-        const pendingNext: PhonePendingMessage[] = [];
+        const allThreads = [
+            ...(projection.对话?.私聊 || []),
+            ...(projection.对话?.群聊 || []),
+            ...(projection.对话?.公共频道 || [])
+        ];
+        const threadMap = new Map<string, PhoneThread>();
+        const threadIdentityMap = new Map<string, string>();
+        allThreads.forEach((thread) => {
+            const cloned: PhoneThread = {
+                ...thread,
+                成员: Array.isArray(thread.成员) ? [...thread.成员] : [],
+                消息: Array.isArray(thread.消息) ? [...thread.消息] : []
+            };
+            const threadId = String(cloned.id || '').trim();
+            if (threadId) {
+                threadMap.set(threadId, cloned);
+            }
+            const identity = `${normalizePhoneThreadType(cloned.类型)}::${normalizePhoneThreadTitle(cloned.标题).toLowerCase()}`;
+            if (!threadIdentityMap.has(identity) && threadId) {
+                threadIdentityMap.set(identity, threadId);
+            }
+        });
+
+        const pendingRowIds: string[] = [];
+        const upsertThreads = new Map<string, PhoneThread>();
+        const messageRows: Record<string, unknown>[] = [];
         const delivered: PhoneMessage[] = [];
-        phone.待发送.forEach(item => {
+        pending.forEach((item, index) => {
             const deliverAtValue = gameTimeToMinutes(item.deliverAt);
             const isDue = deliverAtValue === null ? true : deliverAtValue <= nowValue;
-            if (!isDue) {
-                pendingNext.push(item);
-                return;
+            if (!isDue) return;
+            const pendingId = String(item.id || '').trim();
+            if (pendingId) pendingRowIds.push(pendingId);
+
+            const threadType = normalizePhoneThreadType(item.threadType || 'private');
+            const threadTitle = normalizePhoneThreadTitle(item.threadTitle || item.payload?.发送者 || item.threadId || '未知') || '未知';
+            const identity = `${threadType}::${threadTitle.toLowerCase()}`;
+            const matchedThreadId = threadIdentityMap.get(identity) || '';
+            const threadId = String(item.threadId || matchedThreadId || `Thr_${Date.now()}_${index + 1}`).trim();
+            let thread = threadMap.get(threadId);
+            if (!thread && matchedThreadId) {
+                thread = threadMap.get(matchedThreadId);
             }
-            const payload = { ...item.payload, 时间戳: item.payload.时间戳 || item.deliverAt, 状态: 'received' };
-            const threadType = normalizePhoneThreadType(item.threadType);
-            const threadTitle = normalizePhoneThreadTitle(item.threadTitle || payload.发送者 || item.threadId || '未知') || '未知';
-            const thread = upsertPhoneThread(phone, threadType, threadTitle, [], item.threadId);
+            if (!thread) {
+                thread = {
+                    id: threadId,
+                    类型: threadType,
+                    标题: threadTitle,
+                    成员: [threadTitle],
+                    消息: [],
+                    未读: 0
+                };
+            }
+
+            const deliverAt = item.deliverAt || nowTime;
+            const payload = normalizePhoneMessage(
+                { ...item.payload, 时间戳: item.payload?.时间戳 || deliverAt, 状态: 'received' },
+                deliverAt,
+                item.payload?.发送者 || threadTitle || '未知'
+            );
             const previousMessages = Array.isArray(thread.消息) ? thread.消息 : [];
             const mergedMessages = mergeThreadMessages(previousMessages, [payload]);
             const isNewMessage = mergedMessages.length > previousMessages.length;
@@ -2687,10 +4942,48 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             if (isNewMessage) {
                 thread.未读 = (thread.未读 || 0) + 1;
                 delivered.push(payload);
+                messageRows.push(toPhoneMessageSheetRow(payload, thread));
+            }
+            threadMap.set(thread.id, thread);
+            threadIdentityMap.set(identity, thread.id);
+            upsertThreads.set(thread.id, thread);
+        });
+
+        if (pendingRowIds.length === 0) {
+            return { nextState: state, delivered };
+        }
+
+        const commands: TavernCommand[] = [];
+        if (upsertThreads.size > 0) {
+            commands.push({
+                action: 'upsert_sheet_rows',
+                value: {
+                    sheetId: 'PHONE_Threads',
+                    keyField: 'thread_id',
+                    rows: Array.from(upsertThreads.values()).map((thread) => toPhoneThreadSheetRow(thread))
+                }
+            });
+        }
+        if (messageRows.length > 0) {
+            commands.push({
+                action: 'upsert_sheet_rows',
+                value: {
+                    sheetId: 'PHONE_Messages',
+                    keyField: 'message_id',
+                    rows: messageRows
+                }
+            });
+        }
+        commands.push({
+            action: 'delete_sheet_rows',
+            value: {
+                sheetId: 'PHONE_Pending',
+                keyField: 'pending_id',
+                rowIds: pendingRowIds
             }
         });
-        phone.待发送 = pendingNext;
-        nextState.手机 = phone;
+
+        const nextState = applyPhoneTableMutations(state, commands);
         return { nextState, delivered };
     };
 
@@ -2873,35 +5166,239 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
 
     const mergePhoneState = (state: GameState, updates: any) => {
         if (!updates) return state;
-        const nextState = ensurePhoneStateBase({ ...state, 手机: { ...state.手机 } });
-        const phone = nextState.手机;
-        if (!phone) return state;
-        if (updates.设备) phone.设备 = { ...phone.设备, ...updates.设备 };
-        if (updates.联系人) phone.联系人 = { ...phone.联系人, ...updates.联系人 };
-        if (updates.朋友圈) {
-            const nextMoments = Array.isArray(updates.朋友圈.帖子)
-                ? [...(phone.朋友圈?.帖子 || []), ...updates.朋友圈.帖子]
-                : (phone.朋友圈?.帖子 || []);
-            const deduped = nextMoments.filter((post, idx, arr) => post?.id ? arr.findIndex(p => p?.id === post.id) === idx : true);
-            phone.朋友圈 = { ...phone.朋友圈, ...updates.朋友圈, 帖子: deduped };
+        const commands: TavernCommand[] = [];
+        if (updates.设备) {
+            commands.push({
+                action: 'upsert_sheet_rows',
+                value: {
+                    sheetId: 'PHONE_Device',
+                    keyField: 'device_id',
+                    rows: [{
+                        device_id: 'device_main',
+                        battery: updates.设备?.电量,
+                        signal: updates.设备?.当前信号,
+                        status: updates.设备?.状态 || 'online'
+                    }]
+                }
+            });
         }
-        if (updates.公共帖子) {
-            const nextForum = Array.isArray(updates.公共帖子.帖子)
-                ? [...(phone.公共帖子?.帖子 || []), ...updates.公共帖子.帖子]
-                : (phone.公共帖子?.帖子 || []);
-            const deduped = nextForum.filter((post, idx, arr) => post?.id ? arr.findIndex(p => p?.id === post.id) === idx : true);
-            phone.公共帖子 = { ...phone.公共帖子, ...updates.公共帖子, 帖子: deduped };
+        if (updates.联系人) {
+            const projection = getPhoneProjection(state);
+            const existing = new Set<string>([
+                ...(projection.联系人?.好友 || []),
+                ...(projection.联系人?.黑名单 || []),
+                ...(projection.联系人?.最近 || [])
+            ].map((item) => String(item || '').trim()).filter(Boolean));
+            if (existing.size > 0) {
+                commands.push({
+                    action: 'delete_sheet_rows',
+                    value: {
+                        sheetId: 'PHONE_Contacts',
+                        keyField: 'contact_id',
+                        rowIds: Array.from(existing)
+                    }
+                });
+            }
+            const friends = Array.isArray(updates.联系人?.好友) ? updates.联系人.好友 : [];
+            const blacklisted = Array.isArray(updates.联系人?.黑名单) ? updates.联系人.黑名单 : [];
+            const recentSet = new Set<string>(
+                (Array.isArray(updates.联系人?.最近) ? updates.联系人.最近 : [])
+                    .map((item: unknown) => String(item || '').trim())
+                    .filter(Boolean)
+            );
+            const contactRows: Record<string, unknown>[] = [];
+            friends.forEach((name: unknown) => {
+                const text = String(name || '').trim();
+                if (!text) return;
+                contactRows.push({
+                    contact_id: text,
+                    name: text,
+                    bucket: 'friend',
+                    blacklisted: false,
+                    recent: recentSet.has(text)
+                });
+            });
+            blacklisted.forEach((name: unknown) => {
+                const text = String(name || '').trim();
+                if (!text) return;
+                contactRows.push({
+                    contact_id: text,
+                    name: text,
+                    bucket: 'blacklist',
+                    blacklisted: true,
+                    recent: recentSet.has(text)
+                });
+            });
+            if (contactRows.length > 0) {
+                commands.push({
+                    action: 'upsert_sheet_rows',
+                    value: {
+                        sheetId: 'PHONE_Contacts',
+                        keyField: 'contact_id',
+                        rows: contactRows
+                    }
+                });
+            }
         }
         if (updates.对话) {
-            const dialog = { ...phone.对话 };
-            if (updates.对话.私聊) dialog.私聊 = mergeThreadList(dialog.私聊 || [], updates.对话.私聊);
-            if (updates.对话.群聊) dialog.群聊 = mergeThreadList(dialog.群聊 || [], updates.对话.群聊);
-            if (updates.对话.公共频道) dialog.公共频道 = mergeThreadList(dialog.公共频道 || [], updates.对话.公共频道);
-            phone.对话 = dialog;
+            const threadRows: Record<string, unknown>[] = [];
+            const messageRows: Record<string, unknown>[] = [];
+            const upsertDialogThreads = (
+                list: any[] | undefined,
+                threadType: 'private' | 'group' | 'public'
+            ) => {
+                if (!Array.isArray(list)) return;
+                list.forEach((rawThread, index) => {
+                    const threadId = String(rawThread?.id || rawThread?.thread_id || `Thr_${Date.now()}_${threadType}_${index + 1}`).trim();
+                    if (!threadId) return;
+                    const title = normalizePhoneThreadTitle(rawThread?.标题 || rawThread?.title || threadId) || threadId;
+                    const members = Array.isArray(rawThread?.成员)
+                        ? rawThread.成员.map((item: unknown) => String(item || '').trim()).filter(Boolean)
+                        : [];
+                    const thread: PhoneThread = {
+                        id: threadId,
+                        类型: threadType,
+                        标题: title,
+                        成员: members,
+                        消息: [],
+                        未读: Number.isFinite(Number(rawThread?.未读)) ? Number(rawThread.未读) : 0,
+                        摘要: rawThread?.摘要,
+                        摘要时间: rawThread?.摘要时间
+                    };
+                    threadRows.push(toPhoneThreadSheetRow(thread));
+                    const messages = Array.isArray(rawThread?.消息) ? rawThread.消息 : [];
+                    messages.forEach((rawMsg: any) => {
+                        const message = normalizePhoneMessage({
+                            ...rawMsg,
+                            id: rawMsg?.id || generateLegacyId(),
+                            发送者: rawMsg?.发送者 || rawMsg?.sender || title
+                        }, state.游戏时间 || '未知', rawMsg?.发送者 || rawMsg?.sender || title);
+                        messageRows.push(toPhoneMessageSheetRow(message, thread));
+                    });
+                });
+            };
+            upsertDialogThreads(updates.对话.私聊, 'private');
+            upsertDialogThreads(updates.对话.群聊, 'group');
+            upsertDialogThreads(updates.对话.公共频道, 'public');
+            if (threadRows.length > 0) {
+                commands.push({
+                    action: 'upsert_sheet_rows',
+                    value: {
+                        sheetId: 'PHONE_Threads',
+                        keyField: 'thread_id',
+                        rows: threadRows
+                    }
+                });
+            }
+            if (messageRows.length > 0) {
+                commands.push({
+                    action: 'upsert_sheet_rows',
+                    value: {
+                        sheetId: 'PHONE_Messages',
+                        keyField: 'message_id',
+                        rows: messageRows
+                    }
+                });
+            }
         }
-        if (updates.待发送) phone.待发送 = updates.待发送;
-        nextState.手机 = normalizePhoneState(phone);
-        return nextState;
+        if (Array.isArray(updates.待发送)) {
+            const projection = getPhoneProjection(state);
+            const existingPendingIds = (projection.待发送 || [])
+                .map((item) => String(item?.id || '').trim())
+                .filter(Boolean);
+            if (existingPendingIds.length > 0) {
+                commands.push({
+                    action: 'delete_sheet_rows',
+                    value: {
+                        sheetId: 'PHONE_Pending',
+                        keyField: 'pending_id',
+                        rowIds: existingPendingIds
+                    }
+                });
+            }
+            const pendingRows = updates.待发送
+                .map((item: PhonePendingMessage) => toPhonePendingSheetRow(item))
+                .filter((row: Record<string, unknown> | null): row is Record<string, unknown> => !!row);
+            if (pendingRows.length > 0) {
+                commands.push({
+                    action: 'upsert_sheet_rows',
+                    value: {
+                        sheetId: 'PHONE_Pending',
+                        keyField: 'pending_id',
+                        rows: pendingRows
+                    }
+                });
+            }
+        }
+        const socialFeedCommands: TavernCommand[] = [];
+        if (updates.朋友圈?.帖子 && Array.isArray(updates.朋友圈.帖子)) {
+            const momentRows = updates.朋友圈.帖子
+                .map((post: any) => toPhoneMomentSheetRow(post))
+                .filter((row: Record<string, unknown> | null): row is Record<string, unknown> => !!row);
+            if (momentRows.length > 0) {
+                socialFeedCommands.push({
+                    action: 'upsert_sheet_rows',
+                    value: {
+                        sheetId: 'PHONE_Moments',
+                        keyField: 'moment_id',
+                        rows: momentRows
+                    }
+                });
+            }
+        }
+        if (updates.公共帖子) {
+            const boardRows = (Array.isArray(updates.公共帖子?.板块) ? updates.公共帖子.板块 : [])
+                .map((board: any) => toForumBoardSheetRow(board))
+                .filter((row: Record<string, unknown> | null): row is Record<string, unknown> => !!row);
+            if (boardRows.length > 0) {
+                socialFeedCommands.push({
+                    action: 'upsert_sheet_rows',
+                    value: {
+                        sheetId: 'FORUM_Boards',
+                        keyField: 'board_id',
+                        rows: boardRows
+                    }
+                });
+            }
+            const postRows: Record<string, unknown>[] = [];
+            const replyRows: Record<string, unknown>[] = [];
+            (Array.isArray(updates.公共帖子?.帖子) ? updates.公共帖子.帖子 : []).forEach((post: any) => {
+                const postRow = toForumPostSheetRow(post);
+                if (!postRow) return;
+                postRows.push(postRow);
+                const postId = String((postRow as any).post_id || '').trim();
+                const replies = Array.isArray(post?.回复) ? post.回复 : [];
+                replies.forEach((reply: any, replyIndex: number) => {
+                    const replyRow = toForumReplySheetRow(reply, postId, replyIndex + 1);
+                    if (replyRow) replyRows.push(replyRow);
+                });
+            });
+            if (postRows.length > 0) {
+                socialFeedCommands.push({
+                    action: 'upsert_sheet_rows',
+                    value: {
+                        sheetId: 'FORUM_Posts',
+                        keyField: 'post_id',
+                        rows: postRows
+                    }
+                });
+            }
+            if (replyRows.length > 0) {
+                socialFeedCommands.push({
+                    action: 'upsert_sheet_rows',
+                    value: {
+                        sheetId: 'FORUM_Replies',
+                        keyField: 'reply_id',
+                        rows: replyRows
+                    }
+                });
+            }
+        }
+        if (socialFeedCommands.length > 0) {
+            commands.push(...socialFeedCommands);
+        }
+        if (commands.length === 0) return state;
+        return applyPhoneTableMutations(state, commands);
     };
 
     const appendPhoneMemoryEntries = (state: GameState, entries: string[]) => {
@@ -2921,29 +5418,43 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     };
 
     const applyThreadSummaries = (state: GameState, summaries: any[]) => {
-        if (!summaries || summaries.length === 0 || !state.手机) return state;
-        const summaryMap = new Map(summaries.map(s => [s.threadId, s.summary]));
-        const updateThread = (t: PhoneThread) => {
-            if (!summaryMap.has(t.id)) return t;
-            const lastStamp = t.消息?.[t.消息.length - 1]?.timestampValue || Date.now();
-            return {
-                ...t,
-                摘要: summaryMap.get(t.id),
-                摘要时间: state.游戏时间 || '',
-                摘要更新时间: lastStamp
-            };
-        };
-        return {
-            ...state,
-            手机: {
-                ...state.手机,
-                对话: {
-                    私聊: (state.手机.对话?.私聊 || []).map(updateThread),
-                    群聊: (state.手机.对话?.群聊 || []).map(updateThread),
-                    公共频道: (state.手机.对话?.公共频道 || []).map(updateThread),
-                }
+        if (!summaries || summaries.length === 0) return state;
+        const summaryMap = new Map(
+            summaries
+                .map((item) => ({
+                    threadId: String(item?.threadId || '').trim(),
+                    summary: String(item?.summary || '').trim()
+                }))
+                .filter((item) => item.threadId && item.summary)
+                .map((item) => [item.threadId, item.summary])
+        );
+        if (summaryMap.size === 0) return state;
+        const projection = getPhoneProjection(state);
+        const allThreads = [
+            ...(projection.对话?.私聊 || []),
+            ...(projection.对话?.群聊 || []),
+            ...(projection.对话?.公共频道 || [])
+        ];
+        const rows = allThreads
+            .filter((thread) => summaryMap.has(thread.id))
+            .map((thread) => {
+                const lastStamp = thread.消息?.[thread.消息.length - 1]?.timestampValue || Date.now();
+                return toPhoneThreadSheetRow({
+                    ...thread,
+                    摘要: summaryMap.get(thread.id),
+                    摘要时间: state.游戏时间 || '',
+                    摘要更新时间: lastStamp
+                });
+            });
+        if (rows.length === 0) return state;
+        return applyPhoneTableMutations(state, [{
+            action: 'upsert_sheet_rows',
+            value: {
+                sheetId: 'PHONE_Threads',
+                keyField: 'thread_id',
+                rows
             }
-        };
+        }]);
     };
 
     const applyPhoneResponseToState = (state: GameState, response: PhoneAIResponse, playerName: string) => {
@@ -2955,13 +5466,20 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             const hasMessages = Array.isArray(response.messages) && response.messages.length > 0;
             const getCommandKey = (cmd: any) => String(cmd?.key || cmd?.path || '');
             const commands = hasPhoneUpdates
-                ? response.tavern_commands.filter(cmd => !getCommandKey(cmd).startsWith('gameState.手机'))
+                ? response.tavern_commands.filter(cmd => {
+                    const key = getCommandKey(cmd);
+                    if (!key.startsWith('gameState.手机')) return true;
+                    if (key.startsWith('gameState.手机.公共帖子')) return true;
+                    if (key.startsWith('gameState.手机.朋友圈')) return true;
+                    return false;
+                })
                 : hasMessages
                     ? response.tavern_commands.filter(cmd => {
                         const key = getCommandKey(cmd);
                         if (!key.startsWith('gameState.手机')) return true;
-                        // Keep forum writes so PHONE_POST/FORUM_AUTO can still land in 公共帖子.
+                        // Keep social-feed writes so PHONE_POST/FORUM flows can map into FORUM/PHONE_Moments tables.
                         if (key.startsWith('gameState.手机.公共帖子')) return true;
+                        if (key.startsWith('gameState.手机.朋友圈')) return true;
                         return false;
                     })
                     : response.tavern_commands;
@@ -3049,24 +5567,28 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             const summary = Array.isArray(resp.thread_summaries) && resp.thread_summaries.length > 0 ? resp.thread_summaries[0].summary : '';
             if (!summary) return;
             setGameState(prev => {
-                const phone = prev.手机;
-                if (!phone) return prev;
-                const updateThread = (t: PhoneThread) => {
-                    if (t.id !== thread.id) return t;
-                    const lastStamp = t.消息?.[t.消息.length - 1]?.timestampValue || Date.now();
-                    return { ...t, 摘要: summary, 摘要时间: prev.游戏时间 || '', 摘要更新时间: lastStamp };
-                };
-                return {
-                    ...prev,
-                    手机: {
-                        ...phone,
-                        对话: {
-                            私聊: (phone.对话?.私聊 || []).map(updateThread),
-                            群聊: (phone.对话?.群聊 || []).map(updateThread),
-                            公共频道: (phone.对话?.公共频道 || []).map(updateThread),
-                        }
+                const projection = getPhoneProjection(prev);
+                const allThreads = [
+                    ...(projection.对话?.私聊 || []),
+                    ...(projection.对话?.群聊 || []),
+                    ...(projection.对话?.公共频道 || [])
+                ];
+                const target = allThreads.find((item) => item.id === thread.id);
+                if (!target) return prev;
+                const lastStamp = target.消息?.[target.消息.length - 1]?.timestampValue || Date.now();
+                return applyPhoneTableMutations(prev, [{
+                    action: 'upsert_sheet_rows',
+                    value: {
+                        sheetId: 'PHONE_Threads',
+                        keyField: 'thread_id',
+                        rows: [toPhoneThreadSheetRow({
+                            ...target,
+                            摘要: summary,
+                            摘要时间: prev.游戏时间 || '',
+                            摘要更新时间: lastStamp
+                        })]
                     }
-                };
+                }]);
             });
         } finally {
             phoneSummaryInFlight.current.delete(thread.id);
@@ -3097,18 +5619,48 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     };
 
     const updatePendingForTriggers = (state: GameState) => {
-        const phone = state.手机;
-        if (!phone || !Array.isArray(phone.待发送) || phone.待发送.length === 0) return { changed: false, pending: phone?.待发送 || [] };
+        const projection = getPhoneProjection(state);
+        const pending = Array.isArray(projection.待发送) ? projection.待发送 : [];
+        if (pending.length === 0) return { changed: false, state };
         const nowTime = state.游戏时间;
-        let changed = false;
-        const updated = phone.待发送.map(item => {
-            if (item.status === 'scheduled' && shouldTriggerAdvance(item.trigger, state)) {
-                changed = true;
-                return { ...item, deliverAt: nowTime };
-            }
-            return item;
+        const updatedRows = pending
+            .filter((item) => item.status === 'scheduled' && shouldTriggerAdvance(item.trigger, state))
+            .map((item) => toPhonePendingSheetRow({ ...item, deliverAt: nowTime }));
+        if (updatedRows.length === 0) return { changed: false, state };
+        return {
+            changed: true,
+            state: applyPhoneTableMutations(state, [{
+                action: 'upsert_sheet_rows',
+                value: {
+                    sheetId: 'PHONE_Pending',
+                    keyField: 'pending_id',
+                    rows: updatedRows
+                }
+            }])
+        };
+    };
+
+    const resolvePreDialogueAmRecallBlock = async (state: GameState, playerInput: string): Promise<string> => {
+        const inputText = String(playerInput || '').trim();
+        if (!/AM\d{4,}/i.test(inputText)) return '';
+        const indexEntries = buildMemoryIndexProjection(
+            Array.isArray(state.日志摘要) ? state.日志摘要 as any : [],
+            Array.isArray(state.日志大纲) ? state.日志大纲 as any : [],
+            { summaryWindow: 32, outlineWindow: 24 }
+        );
+        if (indexEntries.length === 0) return '';
+        const hits = retrieveMemoryByQuery(indexEntries, inputText, { topK: 6 });
+        if (!Array.isArray(hits) || hits.length === 0) return '';
+        const block = formatMemoryRetrievalBlock({
+            query: inputText,
+            hits,
+            totalCandidates: indexEntries.length
         });
-        return { changed, pending: updated };
+        return [
+            '[AM预召回上下文]',
+            '以下内容由对话前召回器注入，仅供事实锚点参考：',
+            block
+        ].join('\n');
     };
 
     const handleAIInteraction = async (
@@ -3201,9 +5753,15 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             })();
 
             const shouldRunIpEnrichment = contextType === 'ACTION' && (baseState.回合数 || 1) <= 1;
+            const amRecallBlock = contextType === 'ACTION'
+                ? await resolvePreDialogueAmRecallBlock(stateWithUserLog, input)
+                : '';
+            const modelInput = amRecallBlock
+                ? `${input}\n\n${amRecallBlock}`
+                : input;
 
             const aiResponse = await generateDungeonMasterResponse(
-                input,
+                modelInput,
                 stateWithUserLog,
                 settings,
                 "",
@@ -3237,22 +5795,8 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 ? stripPhoneCommands(storyCommandsForService)
                 : storyCommandsForService;
 
-            // A-011 FIX: In Microservice Mode, strip most World/Social writes to avoid clobbering.
-            // Keep a narrow allowlist for NPC presence bootstrap from main narrative.
             if (isMicroserviceMode()) {
-                filteredCommandsForService = filteredCommandsForService.filter(cmd => {
-                    const k = String(cmd?.key || '');
-                    const action = String((cmd as any)?.action ?? (cmd as any)?.type ?? (cmd as any)?.command ?? '').toLowerCase();
-                    if (k.startsWith('gameState.世界')) return false;
-                    if (k.includes('NPC后台跟踪')) return false;
-                    if (k.startsWith('gameState.社交')) {
-                        const isSocialRootPush = (k === 'gameState.社交' || k === 'gameState.社交[]') && action === 'push';
-                        const isSocialUpsert = action === 'upsert_npc';
-                        const isPresenceFieldSet = /^gameState\.社交\[\d+\]\.(是否在场|当前状态|位置详情|坐标)$/.test(k) && action === 'set';
-                        return isSocialRootPush || isSocialUpsert || isPresenceFieldSet;
-                    }
-                    return true;
-                });
+                filteredCommandsForService = stripStoryTableOwnedCommands(filteredCommandsForService);
             }
             const filteredCommandSignals = extractCommandSignals(filteredCommandsForService);
 
@@ -3278,7 +5822,37 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 logs = [{ sender: "system", text: `(数据解析异常，原始响应):\n${aiResponse.rawResponse}` }];
             }
 
-            let { newState } = applyCommandsWithTurnTransaction(stateWithUserLog, commands);
+            const appliedCommandResult = applyCommandsWithTurnTransaction(stateWithUserLog, commands);
+            let { newState } = appliedCommandResult;
+            if (!appliedCommandResult.rolledBack && Array.isArray(commands) && commands.length > 0) {
+                const beforePairingIssues = collectIndexedLogPairingIssues({
+                    日志摘要: stateWithUserLog.日志摘要 as any,
+                    日志大纲: stateWithUserLog.日志大纲 as any
+                });
+                const afterPairingIssues = collectIndexedLogPairingIssues({
+                    日志摘要: newState.日志摘要 as any,
+                    日志大纲: newState.日志大纲 as any
+                });
+                const beforeMissingOutline = new Set(beforePairingIssues.missingOutline);
+                const beforeMissingSummary = new Set(beforePairingIssues.missingSummary);
+                const introducedMissingOutline = afterPairingIssues.missingOutline.filter((index) => !beforeMissingOutline.has(index));
+                const introducedMissingSummary = afterPairingIssues.missingSummary.filter((index) => !beforeMissingSummary.has(index));
+
+                const beforeInvariantSet = new Set(
+                    validateStateInvariants(stateWithUserLog).map((issue) => `${issue.code}:${issue.path}:${issue.message}`)
+                );
+                const introducedInvariantIssues = validateStateInvariants(newState).filter(
+                    (issue) => !beforeInvariantSet.has(`${issue.code}:${issue.path}:${issue.message}`)
+                );
+
+                if (
+                    introducedMissingOutline.length > 0
+                    || introducedMissingSummary.length > 0
+                    || introducedInvariantIssues.length > 0
+                ) {
+                    newState = stateWithUserLog;
+                }
+            }
             const wearAction = contextType === 'ACTION' ? classifyDurabilityAction(input) : null;
             if (wearAction) {
                 newState = applyDurabilityWear(newState, wearAction);
@@ -3388,7 +5962,8 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 const meta = {
                     playerInput: input,
                     logs: logsForService,
-                    appliedCommands: filteredCommandsForService
+                    appliedCommands: filteredCommandsForService,
+                    turnIndex
                 };
                 const npcNames = (nextStateForPhoneSync.社交 || []).map(c => c.姓名).filter(Boolean);
                 const logText = logsForService.map(l => l.text).join('\n');
@@ -3419,6 +5994,9 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 const shouldRunStateService = routingProfile.isMicroserviceMode
                     && contextType === 'ACTION'
                     && isServiceConfigured('state');
+                const shouldRunMemoryService = routingProfile.isMicroserviceMode
+                    && contextType === 'ACTION'
+                    && isServiceConfigured('memory');
                 const shouldRunNpcSyncService = isServiceConfigured('npcSync')
                     && (locationChanged || presenceChanged || rawCommandSignals.hasPresenceMutation || filteredCommandSignals.hasPresenceMutation);
                 const currentTurn = nextStateForPhoneSync.回合数 || 0;
@@ -3429,11 +6007,14 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     && hasNpcSignal;
                 pushDebugToast(
                     'MS GATE',
-                    `state=${shouldRunStateService ? 'Y' : 'N'} sync=${shouldRunNpcSyncService ? 'Y' : 'N'} social=${shouldRunSocialService ? 'Y' : 'N'} brain=${shouldRunNpcBrainService ? 'Y' : 'N'} npc=${mentionedNpc || inputMentionsNpc ? 'Y' : 'N'} track=${hasTracking ? 'Y' : 'N'} move=${locationChanged ? 'Y' : 'N'}`
+                    `state=${shouldRunStateService ? 'Y' : 'N'} memory=${shouldRunMemoryService ? 'Y' : 'N'} sync=${shouldRunNpcSyncService ? 'Y' : 'N'} social=${shouldRunSocialService ? 'Y' : 'N'} brain=${shouldRunNpcBrainService ? 'Y' : 'N'} npc=${mentionedNpc || inputMentionsNpc ? 'Y' : 'N'} track=${hasTracking ? 'Y' : 'N'} move=${locationChanged ? 'Y' : 'N'}`
                 );
                 if (shouldRunStateService) {
                     const stateInput = buildServiceInput('state', nextStateForPhoneSync, meta);
                     enqueueMicroserviceTask('state', stateInput, nextStateForPhoneSync, MICROSERVICE_PRIORITIES.state);
+                }
+                if (shouldRunMemoryService) {
+                    enqueueMemoryFillJob(nextStateForPhoneSync, meta);
                 }
                 const socialInput = buildServiceInput('social', nextStateForPhoneSync, meta);
                 const npcSyncInput = buildServiceInput('npcSync', nextStateForPhoneSync, meta);
@@ -3535,7 +6116,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         const timestampValue = Date.now();
         const playerName = gameState.角色?.姓名 || 'Player';
         const newMsg: PhoneMessage = {
-            id: generateNextId('Msg', thread.消息 || []),
+            id: '',
             发送者: playerName,
             内容: trimmed,
             时间戳: gameState.游戏时间 || '未知',
@@ -3545,29 +6126,48 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         };
         let nextState: GameState | null = null;
         setGameState(prev => {
-            const phone = prev.手机;
-            if (!phone) return prev;
-            const updateThread = (t: PhoneThread) => {
-                if (t.id !== thread.id) return t;
-                return { ...t, 消息: [...(t.消息 || []), newMsg] };
-            };
-            const nextPhone = {
-                ...phone,
-                对话: {
-                    私聊: (phone.对话?.私聊 || []).map(updateThread),
-                    群聊: (phone.对话?.群聊 || []).map(updateThread),
-                    公共频道: (phone.对话?.公共频道 || []).map(updateThread),
+            const phoneState = getPhoneProjection(prev);
+            const targetThread = findThreadById(phoneState, thread.id) || thread;
+            const nextMessageId = generateNextId('Msg', targetThread.消息 || []);
+            newMsg.id = nextMessageId;
+            const commands: TavernCommand[] = [
+                {
+                    action: 'upsert_sheet_rows',
+                    value: {
+                        sheetId: 'PHONE_Threads',
+                        keyField: 'thread_id',
+                        rows: [toPhoneThreadSheetRow(targetThread)]
+                    }
+                },
+                {
+                    action: 'upsert_sheet_rows',
+                    value: {
+                        sheetId: 'PHONE_Messages',
+                        keyField: 'message_id',
+                        rows: [toPhoneMessageSheetRow(newMsg, targetThread)]
+                    }
                 }
-            };
-            const otherParty = thread.类型 === 'private'
-                ? (thread.成员 || []).find(m => m && m !== playerName)
+            ];
+            const otherParty = targetThread.类型 === 'private'
+                ? (targetThread.成员 || []).find(m => m && m !== playerName)
                 : null;
             if (otherParty) {
-                const recent = Array.isArray(nextPhone.联系人?.最近) ? nextPhone.联系人?.最近 : [];
-                const nextRecent = [otherParty, ...recent.filter(n => n !== otherParty)].slice(0, 8);
-                nextPhone.联系人 = { ...nextPhone.联系人, 最近: nextRecent };
+                commands.push({
+                    action: 'upsert_sheet_rows',
+                    value: {
+                        sheetId: 'PHONE_Contacts',
+                        keyField: 'contact_id',
+                        rows: [{
+                            contact_id: otherParty,
+                            name: otherParty,
+                            bucket: 'friend',
+                            blacklisted: false,
+                            recent: true
+                        }]
+                    }
+                });
             }
-            nextState = { ...prev, 手机: nextPhone };
+            nextState = applyPhoneTableMutations(prev, commands);
             return nextState;
         });
         if (!nextState) return;
@@ -3589,23 +6189,19 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             if (!phoneResp.allowed) {
                 alert(phoneResp.blocked_reason || '当前剧情环境无法使用手机');
                 setGameState(prev => {
-                    const phone = prev.手机;
-                    if (!phone) return prev;
-                    const updateThread = (t: PhoneThread) => ({
-                        ...t,
-                        消息: (t.消息 || []).map(m => m.id === newMsg.id ? { ...m, 状态: 'failed' } : m)
-                    });
-                    return {
-                        ...prev,
-                        手机: {
-                            ...phone,
-                            对话: {
-                                私聊: (phone.对话?.私聊 || []).map(updateThread),
-                                群聊: (phone.对话?.群聊 || []).map(updateThread),
-                                公共频道: (phone.对话?.公共频道 || []).map(updateThread),
-                            }
+                    const phoneState = getPhoneProjection(prev);
+                    const context = findMessageContextById(phoneState, newMsg.id);
+                    if (!context) return prev;
+                    const failedMessage: PhoneMessage = { ...context.message, 状态: 'failed' };
+                    const commands: TavernCommand[] = [{
+                        action: 'upsert_sheet_rows',
+                        value: {
+                            sheetId: 'PHONE_Messages',
+                            keyField: 'message_id',
+                            rows: [toPhoneMessageSheetRow(failedMessage, context.thread)]
                         }
-                    };
+                    }];
+                    return applyPhoneTableMutations(prev, commands);
                 });
                 return;
             }
@@ -3630,45 +6226,33 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     const handleEditPhoneMessage = (id: string, content: string) => {
         if (!id) return;
         setGameState(prev => {
-            const phone = prev.手机;
-            if (!phone) return prev;
-            const updateThread = (t: PhoneThread) => ({
-                ...t,
-                消息: (t.消息 || []).map(m => m.id === id ? { ...m, 内容: content } : m)
-            });
-            return {
-                ...prev,
-                手机: {
-                    ...phone,
-                    对话: {
-                        私聊: (phone.对话?.私聊 || []).map(updateThread),
-                        群聊: (phone.对话?.群聊 || []).map(updateThread),
-                        公共频道: (phone.对话?.公共频道 || []).map(updateThread),
-                    }
+            const phoneState = getPhoneProjection(prev);
+            const context = findMessageContextById(phoneState, id);
+            if (!context) return prev;
+            const editedMessage: PhoneMessage = { ...context.message, 内容: content };
+            const commands: TavernCommand[] = [{
+                action: 'upsert_sheet_rows',
+                value: {
+                    sheetId: 'PHONE_Messages',
+                    keyField: 'message_id',
+                    rows: [toPhoneMessageSheetRow(editedMessage, context.thread)]
                 }
-            };
+            }];
+            return applyPhoneTableMutations(prev, commands);
         });
     };
     const handleDeletePhoneMessage = (id: string) => {
         if (!id) return;
         setGameState(prev => {
-            const phone = prev.手机;
-            if (!phone) return prev;
-            const updateThread = (t: PhoneThread) => ({
-                ...t,
-                消息: (t.消息 || []).filter(m => m.id !== id)
-            });
-            return {
-                ...prev,
-                手机: {
-                    ...phone,
-                    对话: {
-                        私聊: (phone.对话?.私聊 || []).map(updateThread),
-                        群聊: (phone.对话?.群聊 || []).map(updateThread),
-                        公共频道: (phone.对话?.公共频道 || []).map(updateThread),
-                    }
+            const commands: TavernCommand[] = [{
+                action: 'delete_sheet_rows',
+                value: {
+                    sheetId: 'PHONE_Messages',
+                    keyField: 'message_id',
+                    rowIds: [id]
                 }
-            };
+            }];
+            return applyPhoneTableMutations(prev, commands);
         });
     };
 
@@ -3703,17 +6287,16 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             图片描述: imageDesc || undefined,
             可见性: 'friends'
         };
-        const nextState: GameState = {
-            ...gameState,
-            手机: {
-                ...gameState.手机,
-                朋友圈: {
-                    ...gameState.手机?.朋友圈,
-                    仅好友可见: gameState.手机?.朋友圈?.仅好友可见 ?? true,
-                    帖子: [...(gameState.手机?.朋友圈?.帖子 || []), newPost]
-                }
+        const momentRow = toPhoneMomentSheetRow(newPost);
+        if (!momentRow) return;
+        const nextState = applyPhoneTableMutations(gameState, [{
+            action: 'upsert_sheet_rows',
+            value: {
+                sheetId: 'PHONE_Moments',
+                keyField: 'moment_id',
+                rows: [momentRow]
             }
-        };
+        }]);
         setGameState(nextState);
         const descText = imageDesc ? `（图片描述：${imageDesc}）` : '';
         if (!isPhoneApiConfigured(settings)) {
@@ -3729,19 +6312,14 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             if (!phoneResp.allowed) {
                 alert(phoneResp.blocked_reason || '当前剧情环境无法使用手机');
                 setGameState(prev => {
-                    const phone = prev.手机;
-                    if (!phone) return prev;
-                    const nextPosts = (phone.朋友圈?.帖子 || []).filter(p => p.id !== postId);
-                    return {
-                        ...prev,
-                        手机: {
-                            ...phone,
-                            朋友圈: {
-                                仅好友可见: phone.朋友圈?.仅好友可见 ?? true,
-                                帖子: nextPosts
-                            }
+                    return applyPhoneTableMutations(prev, [{
+                        action: 'delete_sheet_rows',
+                        value: {
+                            sheetId: 'PHONE_Moments',
+                            keyField: 'moment_id',
+                            rowIds: [postId]
                         }
-                    };
+                    }]);
                 });
                 return;
             }
@@ -3763,7 +6341,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         const title = payload?.title?.trim() || '';
         const content = payload?.content?.trim() || '';
         const imageDesc = payload?.imageDesc;
-        const boardName = payload?.boardName;
+        const boardName = payload?.boardName?.trim() || '';
         if (!content) return;
         const localCheck = isPhoneLocallyAvailable(gameState);
         if (!localCheck.ok) {
@@ -3786,16 +6364,30 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             图片描述: imageDesc || undefined,
             话题标签: boardName ? [boardName] : undefined
         };
-        const nextState: GameState = {
-            ...gameState,
-            手机: {
-                ...gameState.手机,
-                公共帖子: {
-                    ...gameState.手机?.公共帖子,
-                    帖子: [...(gameState.手机?.公共帖子?.帖子 || []), newPost]
+        const boardLabel = newPost.板块 || '热门';
+        const boardRow = toForumBoardSheetRow({ 名称: boardLabel });
+        const postRow = toForumPostSheetRow(newPost);
+        if (!postRow) return;
+        const commands: TavernCommand[] = [];
+        if (boardRow) {
+            commands.push({
+                action: 'upsert_sheet_rows',
+                value: {
+                    sheetId: 'FORUM_Boards',
+                    keyField: 'board_id',
+                    rows: [boardRow]
                 }
+            });
+        }
+        commands.push({
+            action: 'upsert_sheet_rows',
+            value: {
+                sheetId: 'FORUM_Posts',
+                keyField: 'post_id',
+                rows: [postRow]
             }
-        };
+        });
+        const nextState = applyPhoneTableMutations(gameState, commands);
         setGameState(nextState);
         const descText = imageDesc ? `（图片描述：${imageDesc}）` : '';
         const topicText = boardName ? `（板块：${boardName}）` : '';
@@ -3813,19 +6405,14 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             if (!phoneResp.allowed) {
                 alert(phoneResp.blocked_reason || '当前剧情环境无法使用手机');
                 setGameState(prev => {
-                    const phone = prev.手机;
-                    if (!phone) return prev;
-                    const nextPosts = (phone.公共帖子?.帖子 || []).filter(p => p.id !== postId);
-                    return {
-                        ...prev,
-                        手机: {
-                            ...phone,
-                            公共帖子: {
-                                ...(phone.公共帖子 || {}),
-                                帖子: nextPosts
-                            }
+                    return applyPhoneTableMutations(prev, [{
+                        action: 'delete_sheet_rows',
+                        value: {
+                            sheetId: 'FORUM_Posts',
+                            keyField: 'post_id',
+                            rowIds: [postId]
                         }
-                    };
+                    }]);
                 });
                 return;
             }
@@ -3852,40 +6439,55 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     const handleLikeForumPost = (postId: string) => {
         if (!postId) return;
         setGameState(prev => {
-            const phone = prev.手机;
-            if (!phone) return prev;
-            const nextPosts = (phone.公共帖子?.帖子 || []).map(post => {
-                if (post.id !== postId) return post;
-                return { ...post, 点赞数: (post.点赞数 || 0) + 1 };
-            });
-            return {
-                ...prev,
-                手机: {
-                    ...phone,
-                    公共帖子: {
-                        ...(phone.公共帖子 || {}),
-                        帖子: nextPosts
-                    }
+            const projection = getPhoneProjection(prev);
+            const target = (projection.公共帖子?.帖子 || []).find(post => post.id === postId);
+            if (!target) return prev;
+            const updated = { ...target, 点赞数: (target.点赞数 || 0) + 1 };
+            const row = toForumPostSheetRow(updated);
+            if (!row) return prev;
+            return applyPhoneTableMutations(prev, [{
+                action: 'upsert_sheet_rows',
+                value: {
+                    sheetId: 'FORUM_Posts',
+                    keyField: 'post_id',
+                    rows: [row]
                 }
-            };
+            }]);
         });
     };
     const prepareForumStateForGeneration = (state: GameState): { state: GameState; cleared: boolean } => {
-        const phone = state.手机;
-        const posts = phone?.公共帖子?.帖子 || [];
-        if (!phone || posts.length < 20) {
+        const projection = getPhoneProjection(state);
+        const posts = projection?.公共帖子?.帖子 || [];
+        if (posts.length < 20) {
             return { state, cleared: false };
         }
-        const nextState: GameState = {
-            ...state,
-            手机: {
-                ...phone,
-                公共帖子: {
-                    ...(phone.公共帖子 || {}),
-                    帖子: []
+        const postRowIds = posts.map(post => String(post.id || '').trim()).filter(Boolean);
+        const replyRowIds = posts.flatMap(post => {
+            const replies = Array.isArray(post?.回复) ? post.回复 : [];
+            return replies.map(reply => String(reply?.id || '').trim()).filter(Boolean);
+        });
+        const commands: TavernCommand[] = [];
+        if (replyRowIds.length > 0) {
+            commands.push({
+                action: 'delete_sheet_rows',
+                value: {
+                    sheetId: 'FORUM_Replies',
+                    keyField: 'reply_id',
+                    rowIds: replyRowIds
                 }
-            }
-        };
+            });
+        }
+        if (postRowIds.length > 0) {
+            commands.push({
+                action: 'delete_sheet_rows',
+                value: {
+                    sheetId: 'FORUM_Posts',
+                    keyField: 'post_id',
+                    rowIds: postRowIds
+                }
+            });
+        }
+        const nextState = commands.length > 0 ? applyPhoneTableMutations(state, commands) : state;
         return { state: nextState, cleared: true };
     };
     const convertPublicMessagesToForumPosts = (messages: any[] | undefined, state: GameState): ForumPost[] => {
@@ -3950,30 +6552,27 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         };
         let repliedState: GameState | null = null;
         setGameState(prev => {
-            const phone = prev.手机;
-            if (!phone) return prev;
-            const nextPosts = (phone.公共帖子?.帖子 || []).map(post => {
-                if (post.id !== postId) return post;
-                const replies = Array.isArray(post.回复) ? post.回复 : [];
-                const nextReply = { ...reply, 楼层: replies.length + 1 };
-                return { ...post, 回复: [...replies, nextReply] };
-            });
-            let nextState = {
-                ...prev,
-                手机: {
-                    ...phone,
-                    公共帖子: {
-                        ...(phone.公共帖子 || {}),
-                        帖子: nextPosts
-                    }
+            const projection = getPhoneProjection(prev);
+            const targetPost = (projection.公共帖子?.帖子 || []).find(post => post.id === postId);
+            if (!targetPost) return prev;
+            const floor = (Array.isArray(targetPost.回复) ? targetPost.回复.length : 0) + 1;
+            const replyRow = toForumReplySheetRow({ ...reply, 楼层: floor }, postId, floor);
+            if (!replyRow) return prev;
+            let nextState = applyPhoneTableMutations(prev, [{
+                action: 'upsert_sheet_rows',
+                value: {
+                    sheetId: 'FORUM_Replies',
+                    keyField: 'reply_id',
+                    rows: [replyRow]
                 }
-            };
+            }]);
             nextState = appendPhoneMemoryEntries(nextState, [`【手机】论坛回复：${content}`]);
             repliedState = nextState;
             return nextState;
         });
         if (!repliedState) return;
-        const targetPost = repliedState.手机?.公共帖子?.帖子?.find(post => post.id === postId);
+        const repliedProjection = getPhoneProjection(repliedState);
+        const targetPost = repliedProjection.公共帖子?.帖子?.find(post => post.id === postId);
         const targetTitle = targetPost?.标题 || '未知帖子';
         const targetBoard = targetPost?.板块 || '热门';
         forumPendingUserReplyQueueRef.current = [
@@ -4049,25 +6648,44 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             let noForumOutput = false;
             setGameState(prev => {
                 const normalizedBase = prepareForumStateForGeneration(prev).state;
-                const beforeCount = normalizedBase.手机?.公共帖子?.帖子?.length || 0;
+                const beforeCount = getPhoneProjection(normalizedBase).公共帖子?.帖子?.length || 0;
                 let nextState = applyPhoneResponseToState(normalizedBase, forumScopedResponse, normalizedBase.角色?.姓名 || 'Player');
-                const afterCount = nextState.手机?.公共帖子?.帖子?.length || 0;
+                const afterCount = getPhoneProjection(nextState).公共帖子?.帖子?.length || 0;
                 if (afterCount <= beforeCount) {
-                    if (fallbackForumPosts.length > 0 && nextState.手机) {
-                        const phone = nextState.手机;
-                        const mergedPosts = [...(phone.公共帖子?.帖子 || []), ...fallbackForumPosts];
-                        const dedupedPosts = mergedPosts.filter((post, idx, arr) => post?.id ? arr.findIndex(p => p?.id === post.id) === idx : true);
-                        nextState = {
-                            ...nextState,
-                            手机: {
-                                ...phone,
-                                公共帖子: {
-                                    ...(phone.公共帖子 || {}),
-                                    帖子: dedupedPosts
+                    if (fallbackForumPosts.length > 0) {
+                        const boardRows = Array.from(new Set(fallbackForumPosts.map((post) => String(post?.板块 || '').trim()).filter(Boolean)))
+                            .map((name) => toForumBoardSheetRow({ 名称: name }))
+                            .filter((row: Record<string, unknown> | null): row is Record<string, unknown> => !!row);
+                        const postRows = fallbackForumPosts
+                            .map((post) => toForumPostSheetRow(post))
+                            .filter((row: Record<string, unknown> | null): row is Record<string, unknown> => !!row);
+                        const commands: TavernCommand[] = [];
+                        if (boardRows.length > 0) {
+                            commands.push({
+                                action: 'upsert_sheet_rows',
+                                value: {
+                                    sheetId: 'FORUM_Boards',
+                                    keyField: 'board_id',
+                                    rows: boardRows
                                 }
-                            }
-                        };
-                        fallbackApplied = true;
+                            });
+                        }
+                        if (postRows.length > 0) {
+                            commands.push({
+                                action: 'upsert_sheet_rows',
+                                value: {
+                                    sheetId: 'FORUM_Posts',
+                                    keyField: 'post_id',
+                                    rows: postRows
+                                }
+                            });
+                        }
+                        if (commands.length > 0) {
+                            nextState = applyPhoneTableMutations(nextState, commands);
+                            fallbackApplied = true;
+                        } else {
+                            noForumOutput = true;
+                        }
                     } else {
                         noForumOutput = true;
                     }
@@ -4112,40 +6730,34 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         const title = normalizePhoneThreadTitle(payload.title);
         if (!title) return;
         setGameState(prev => {
-            const phone = prev.手机;
-            if (!phone) return prev;
-            const dialog = phone.对话 || { 私聊: [], 群聊: [], 公共频道: [] };
-            const bucket = payload.type === 'private'
-                ? dialog.私聊
-                : payload.type === 'group'
-                    ? dialog.群聊
-                    : dialog.公共频道;
-            const exists = bucket.some((t: PhoneThread) => {
+            const phoneState = getPhoneProjection(prev);
+            const allThreads = [
+                ...(phoneState.对话?.私聊 || []),
+                ...(phoneState.对话?.群聊 || []),
+                ...(phoneState.对话?.公共频道 || [])
+            ];
+            const exists = allThreads.some((t: PhoneThread) => {
                 return normalizePhoneThreadType(t.类型) === normalizePhoneThreadType(payload.type)
                     && normalizePhoneThreadTitle(t.标题).toLowerCase() === title.toLowerCase();
             });
             if (exists) return prev;
+            const nextThreadId = generatePhoneThreadId(phoneState.对话 || { 私聊: [], 群聊: [], 公共频道: [] });
             const newThread: PhoneThread = {
-                id: generatePhoneThreadId(dialog),
+                id: nextThreadId,
                 类型: payload.type,
                 标题: title,
                 成员: Array.isArray(payload.members) && payload.members.length > 0 ? payload.members : [title],
                 消息: [],
                 未读: 0
             };
-            const nextDialog = {
-                ...dialog,
-                私聊: payload.type === 'private' ? [...dialog.私聊, newThread] : dialog.私聊,
-                群聊: payload.type === 'group' ? [...dialog.群聊, newThread] : dialog.群聊,
-                公共频道: payload.type === 'public' ? [...dialog.公共频道, newThread] : dialog.公共频道
-            };
-            return {
-                ...prev,
-                手机: {
-                    ...phone,
-                    对话: nextDialog
+            return applyPhoneTableMutations(prev, [{
+                action: 'upsert_sheet_rows',
+                value: {
+                    sheetId: 'PHONE_Threads',
+                    keyField: 'thread_id',
+                    rows: [toPhoneThreadSheetRow(newThread)]
                 }
-            };
+            }]);
         });
     };
     const handleWorldInfoUpdate = async (
@@ -4312,42 +6924,33 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     const handleMarkThreadRead = useCallback((threadId: string) => {
         if (!threadId) return;
         setGameState(prev => {
-            const phone = prev.手机;
-            if (!phone) return prev;
+            const phoneState = getPhoneProjection(prev);
+            const targetThread = findThreadById(phoneState, threadId);
+            if (!targetThread) return prev;
+            const messages = Array.isArray(targetThread.消息) ? targetThread.消息 : [];
+            const hasUnread = (targetThread.未读 || 0) > 0;
+            const receivedMessages = messages.filter((message) => message.状态 === 'received');
+            if (!hasUnread && receivedMessages.length === 0) return prev;
 
-            let hasChange = false;
-            const updateThread = (thread: PhoneThread) => {
-                if (thread.id !== threadId) return thread;
-
-                const messages = Array.isArray(thread.消息) ? thread.消息 : [];
-                const hasUnread = (thread.未读 || 0) > 0;
-                const hasReceived = messages.some(message => message.状态 === 'received');
-                if (!hasUnread && !hasReceived) return thread;
-
-                hasChange = true;
-                const nextMessages = messages.map(message => (
-                    message.状态 === 'received' ? { ...message, 状态: 'read' } : message
-                ));
-                return { ...thread, 未读: 0, 消息: nextMessages };
-            };
-
-            const nextPrivate = (phone.对话?.私聊 || []).map(updateThread);
-            const nextGroup = (phone.对话?.群聊 || []).map(updateThread);
-            const nextPublic = (phone.对话?.公共频道 || []).map(updateThread);
-
-            if (!hasChange) return prev;
-
-            return {
-                ...prev,
-                手机: {
-                    ...phone,
-                    对话: {
-                        私聊: nextPrivate,
-                        群聊: nextGroup,
-                        公共频道: nextPublic,
-                    }
+            const commands: TavernCommand[] = [{
+                action: 'upsert_sheet_rows',
+                value: {
+                    sheetId: 'PHONE_Threads',
+                    keyField: 'thread_id',
+                    rows: [toPhoneThreadSheetRow({ ...targetThread, 未读: 0 })]
                 }
-            };
+            }];
+            if (receivedMessages.length > 0) {
+                commands.push({
+                    action: 'upsert_sheet_rows',
+                    value: {
+                        sheetId: 'PHONE_Messages',
+                        keyField: 'message_id',
+                        rows: receivedMessages.map((message) => toPhoneMessageSheetRow({ ...message, 状态: 'read' }, targetThread))
+                    }
+                });
+            }
+            return applyPhoneTableMutations(prev, commands);
         });
     }, [setGameState]);
 
@@ -4496,10 +7099,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     useEffect(() => {
         if (!gameState.手机?.待发送 || gameState.手机.待发送.length === 0) return;
         const triggerResult = updatePendingForTriggers(gameState);
-        let nextState = gameState;
-        if (triggerResult.changed) {
-            nextState = { ...nextState, 手机: { ...nextState.手机, 待发送: triggerResult.pending } };
-        }
+        const nextState = triggerResult.state;
         const delivery = applyPhoneDeliveries(nextState, nextState.游戏时间);
         if (!triggerResult.changed && delivery.delivered.length === 0) return;
         let finalState = delivery.nextState;
@@ -4571,6 +7171,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         let stateToUse = gameState;
         if (lastLog.snapshot) { try { stateToUse = JSON.parse(lastLog.snapshot); } catch (e) { stateToUse = { ...gameState, 日志: logs.slice(0, lastPlayerIndex) }; } }
         else { stateToUse = { ...gameState, 日志: logs.slice(0, lastPlayerIndex) }; }
+        bumpStateEpoch();
         handleAIInteraction(lastLog.text, 'ACTION', [], stateToUse);
     };
     const applyAiResponseToState = (
@@ -4585,9 +7186,12 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         );
         const phoneSyncEnabled = !!(response as any)?.phone_sync_plan && isPhoneApiConfigured(settings);
         const shouldStripPhoneWrites = phoneSyncEnabled || shouldStripStoryPhoneWrites();
-        const commands = shouldStripPhoneWrites
+        let commands = shouldStripPhoneWrites
             ? stripPhoneCommands(rawCommands)
             : rawCommands;
+        if (isMicroserviceMode()) {
+            commands = stripStoryTableOwnedCommands(commands);
+        }
         let { newState } = applyCommandsWithTurnTransaction(state, commands);
         if ((state.回合数 || 1) <= 1) {
             newState = applyFamousIpFirstTurnEnrichment(newState).state;
@@ -4617,6 +7221,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     };
 
     const handleEditLog = (logId: string, newRawResponse: string) => {
+        bumpStateEpoch();
         setGameState(prev => {
             const targetIndex = prev.日志.findIndex(l => l.id === logId);
             if (targetIndex === -1) return prev;
@@ -4731,6 +7336,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         if (!log || !log.snapshot) { alert("无法回溯此节点 (缺少快照)"); return; }
         try {
             const restoredState = JSON.parse(log.snapshot);
+            bumpStateEpoch();
             handleAIInteraction(newText, 'ACTION', [], restoredState);
         } catch (e) { console.error("Rewrite failed", e); }
     };
