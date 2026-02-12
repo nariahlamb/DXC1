@@ -924,7 +924,7 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
 
               <div className="space-y-4 p-4">
                 {visibleMoments.length > 0 ? visibleMoments.map((post) => (
-                  <PostCard key={post.id} post={post} />
+                  <PostCard key={post.id} post={post} resolvedPlayerName={resolvedPlayerName} />
                 )) : <EmptyState icon={<Lock size={32} />} text="暂无好友动态" />}
               </div>
             </div>
@@ -992,6 +992,7 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
                         post={post}
                         onOpen={() => setActiveForumPostId(post.id)}
                         onLike={() => onLikeForumPost?.(post.id)}
+                        resolvedPlayerName={resolvedPlayerName}
                       />
                     )) : (
                         <div className="py-12 flex flex-col items-center justify-center text-zinc-600 gap-2">
@@ -1061,6 +1062,7 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
                   onReply={handleReplyForumPost}
                   onBack={() => setActiveForumPostId(null)}
                   onLike={() => onLikeForumPost?.(activeForumPost.id)}
+                  resolvedPlayerName={resolvedPlayerName}
                 />
               )}
             </div>
@@ -1253,7 +1255,7 @@ const ForumBoardNav = ({ boards, activeId, onSelect, action }: { boards: ForumBo
   </div>
 );
 
-const ForumPostCard: React.FC<{ post: ForumPost; onOpen: () => void; onLike?: () => void }> = ({ post, onOpen, onLike }) => (
+const ForumPostCard: React.FC<{ post: ForumPost; onOpen: () => void; onLike?: () => void; resolvedPlayerName: string }> = ({ post, onOpen, onLike, resolvedPlayerName }) => (
   <div 
     onClick={onOpen}
     className="bg-[#18181b] border-b border-zinc-800 p-4 active:bg-zinc-800 transition-colors cursor-pointer"
@@ -1307,7 +1309,7 @@ const ForumPostCard: React.FC<{ post: ForumPost; onOpen: () => void; onLike?: ()
   </div>
 );
 
-const ForumThreadView = ({ post, replyText, onReplyChange, onReply, onBack, onLike }: { post: ForumPost; replyText: string; onReplyChange: (value: string) => void; onReply: () => void; onBack: () => void; onLike?: () => void }) => (
+const ForumThreadView = ({ post, replyText, onReplyChange, onReply, onBack, onLike, resolvedPlayerName }: { post: ForumPost; replyText: string; onReplyChange: (value: string) => void; onReply: () => void; onBack: () => void; onLike?: () => void; resolvedPlayerName: string }) => (
   <div className="flex-1 flex flex-col">
     <div className="sticky top-0 bg-zinc-900/90 backdrop-blur px-4 py-3 border-b border-zinc-800 z-20 flex items-center gap-3">
       <button onClick={onBack} className="text-zinc-400 hover:text-white"><ArrowLeft size={16} /></button>
@@ -1359,7 +1361,7 @@ const ForumThreadView = ({ post, replyText, onReplyChange, onReply, onBack, onLi
   </div>
 );
 
-const PostCard = ({ post, isForum }: { post: PhonePost; isForum?: boolean }) => (
+const PostCard = ({ post, isForum, resolvedPlayerName }: { post: PhonePost; isForum?: boolean; resolvedPlayerName: string }) => (
   <div className="bg-zinc-900/50 border border-zinc-700/50 p-4 shadow-sm backdrop-blur-sm rounded-sm">
     <div className="flex items-start gap-3 mb-3">
       <div className={`w-8 h-8 border border-zinc-700 flex items-center justify-center font-bold text-white text-xs shrink-0 rounded-full ${getAvatarColor(post.发布者 || 'Unknown')}`}>
