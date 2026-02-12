@@ -189,9 +189,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (isOpen && !wasOpenRef.current) {
           setFormData(settings);
           setAvatarPreview(avatarUrl);
-          setCurrentView(initialView || 'VISUALS');
+          // Map 'MAIN' to 'VISUALS' since there's no 'MAIN' content view
+          const resolvedView = (initialView && initialView !== 'MAIN' && initialView !== 'DATA') ? initialView : 'VISUALS';
+          setCurrentView(resolvedView);
           loadSaveSlots();
-          setShowSidebar(true);
+          // If a specific view was requested (not MAIN/default), skip sidebar on mobile
+          if (initialView && initialView !== 'MAIN') {
+              setShowSidebar(false);
+          } else {
+              setShowSidebar(true);
+          }
       }
 
       wasOpenRef.current = isOpen;
@@ -576,7 +583,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               />
               <SettingToggle
                   label="图形化战斗界面"
-                  desc="遭遇战斗时显示可视化的状态面板"
+                  desc="遭遇战斗时显示可视化状态面板；此处决定默认状态，顶部按钮可临时切换"
                   active={formData.enableCombatUI}
                   onToggle={() => {
                       setFormData(prev => ({...prev, enableCombatUI: !prev.enableCombatUI}));
@@ -902,7 +909,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const renderMemoryView = () => (
       <div className="space-y-6 animate-in fade-in duration-300">
-          <SectionHeader title="记忆配置" icon={<History />} description="调整记忆系统的容量与限制" />
+          <SectionHeader title="记忆系统配置" icon={<History />} description="调整记忆系统的容量与限制" />
           
           <div className="bg-surface-overlay border border-white/5 rounded-xl p-6 space-y-6">
               <div className="p-4 bg-accent-blue/10 border border-accent-blue/20 rounded-lg text-sm text-accent-blue flex gap-3 items-start">
@@ -1177,12 +1184,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="text-xs font-bold text-content-muted uppercase tracking-widest px-4 py-2 mt-2 mb-1">Core Modules</div>
                 <SettingsTab icon={<Cpu size={18}/>} label="AI 服务终端" active={currentView === 'AI_SERVICES'} onClick={() => { setCurrentView('AI_SERVICES'); setShowSidebar(false); }} />
                 <SettingsTab icon={<Eye size={18}/>} label="视觉与交互" active={currentView === 'VISUALS'} onClick={() => { setCurrentView('VISUALS'); setShowSidebar(false); }} />
-                <SettingsTab icon={<HardDrive size={18}/>} label="存档管理" active={currentView === 'DATA'} onClick={() => { setCurrentView('DATA'); setShowSidebar(false); }} />
 
                 <div className="text-xs font-bold text-content-muted uppercase tracking-widest px-4 py-2 mt-6 mb-1">Advanced</div>
                 <SettingsTab icon={<User size={18}/>} label="提示词工程" active={currentView === 'PROMPTS'} onClick={() => { setCurrentView('PROMPTS'); setShowSidebar(false); }} />
                 <SettingsTab icon={<LayoutList size={18}/>} label="上下文组装" active={currentView === 'AI_CONTEXT'} onClick={() => { setCurrentView('AI_CONTEXT'); setShowSidebar(false); }} />
-                <SettingsTab icon={<History size={18}/>} label="记忆配置" active={currentView === 'MEMORY'} onClick={() => { setCurrentView('MEMORY'); setShowSidebar(false); }} />
+                <SettingsTab icon={<History size={18}/>} label="记忆系统配置" active={currentView === 'MEMORY'} onClick={() => { setCurrentView('MEMORY'); setShowSidebar(false); }} />
 
                 <div className="text-xs font-bold text-content-muted uppercase tracking-widest px-4 py-2 mt-6 mb-1">Developer</div>
                 <SettingsTab icon={<FileJson size={18}/>} label="变量调试" active={currentView === 'VARIABLES'} onClick={() => { setCurrentView('VARIABLES'); setShowSidebar(false); }} />
@@ -1218,7 +1224,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="flex-1 overflow-y-auto custom-scrollbar p-8">
                     {/* Only render active view content to save resources */}
                     {currentView === 'VISUALS' && renderVisualsView()}
-                    {currentView === 'DATA' && renderDataView()}
                     {currentView === 'STORAGE' && renderStorageView()}
                     {currentView === 'PROMPTS' && (
                         /* Reusing existing logic but wrapped in polished container if needed */

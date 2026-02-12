@@ -1,17 +1,10 @@
 import { AppSettings, GameState, InventoryItem } from '../types';
 import { dispatchAIRequest, resolveServiceConfig } from './aiDispatch';
+import { reconcileEquipmentNameByInventory } from './equipmentLinking';
 
-export type FamousIpSeedItem = {
-  名称: string;
-  描述: string;
-  类型: InventoryItem['类型'];
-  数量?: number;
-  品质?: InventoryItem['品质'];
-  攻击力?: number;
-  防御力?: number;
-  效果?: string;
-  标签?: string[];
-};
+export type FamousIpSeedItem =
+  Pick<InventoryItem, '名称' | '描述' | '类型'>
+  & Partial<Omit<InventoryItem, '名称' | '描述' | '类型'>>;
 
 export type FamousIpProfile = {
   id: string;
@@ -33,16 +26,10 @@ type IpAiExtraction = {
   background?: string;
   backgroundKeywords?: string[];
   equipment?: Record<string, string>;
-  items?: Array<{
+  items?: Array<Partial<InventoryItem> & {
     名称?: string;
     描述?: string;
     类型?: string;
-    数量?: number;
-    品质?: string;
-    攻击力?: number;
-    防御力?: number;
-    效果?: string;
-    标签?: string[];
   }>;
 };
 
@@ -98,7 +85,7 @@ const STATIC_FAMOUS_IP_PROFILES: FamousIpProfile[] = [
       身体: '红白巫女服',
       主手: '御币',
       副手: '退魔针',
-      饰品1: '阴阳玉护符'
+      饰品1: '阴阳玉'
     },
     items: [
       {
@@ -204,6 +191,78 @@ const normalizeItemType = (value: string | undefined): InventoryItem['类型'] =
   return '关键物品';
 };
 
+const isEmptyValue = (value: unknown) => {
+  if (value === undefined || value === null) return true;
+  if (typeof value === 'string') return value.trim().length === 0;
+  if (Array.isArray(value)) return value.length === 0;
+  return false;
+};
+
+const toPositiveInt = (value: unknown, fallback?: number) => {
+  if (typeof value !== 'number' || Number.isNaN(value)) return fallback;
+  const normalized = Math.floor(value);
+  if (normalized <= 0) return fallback;
+  return normalized;
+};
+
+const toFiniteNumber = (value: unknown) => {
+  if (typeof value !== 'number' || Number.isNaN(value)) return undefined;
+  return Number.isFinite(value) ? value : undefined;
+};
+
+const sanitizeAffixes = (value: unknown): { 名称: string; 数值: string }[] | undefined => {
+  if (!Array.isArray(value)) return undefined;
+  const rows = value
+    .filter((entry) => entry && typeof entry === 'object')
+    .map((entry: any) => ({
+      名称: String(entry.名称 ?? entry.name ?? '').trim(),
+      数值: String(entry.数值 ?? entry.value ?? '').trim()
+    }))
+    .filter((entry) => entry.名称 && entry.数值);
+  return rows.length > 0 ? rows : undefined;
+};
+
+const normalizeSeedItem = (
+  item: Partial<InventoryItem> & { 名称?: string; 描述?: string; 类型?: string }
+): FamousIpSeedItem | null => {
+  const name = typeof item.名称 === 'string' ? item.名称.trim() : '';
+  const desc = typeof item.描述 === 'string' ? item.描述.trim() : '';
+  if (!name || !desc) return null;
+
+  const normalized: FamousIpSeedItem = {
+    ...item,
+    名称: name,
+    描述: desc,
+    类型: normalizeItemType(typeof item.类型 === 'string' ? item.类型 : undefined),
+    数量: toPositiveInt(item.数量, 1),
+    攻击力: toFiniteNumber(item.攻击力),
+    防御力: toFiniteNumber(item.防御力),
+    恢复量: toFiniteNumber(item.恢复量),
+    价值: toFiniteNumber(item.价值),
+    重量: toFiniteNumber(item.重量),
+    等级需求: toPositiveInt(item.等级需求),
+    耐久: toFiniteNumber(item.耐久),
+    最大耐久: toFiniteNumber(item.最大耐久),
+    堆叠上限: toPositiveInt(item.堆叠上限),
+    装备槽位: typeof item.装备槽位 === 'string' ? item.装备槽位 : undefined,
+    图标: typeof item.图标 === 'string' ? item.图标 : undefined,
+    来源: typeof item.来源 === 'string' ? item.来源 : undefined,
+    制作者: typeof item.制作者 === 'string' ? item.制作者 : undefined,
+    材质: typeof item.材质 === 'string' ? item.材质 : undefined,
+    效果: typeof item.效果 === 'string' ? item.效果 : undefined,
+    攻击特效: typeof item.攻击特效 === 'string' ? item.攻击特效 : undefined,
+    防御特效: typeof item.防御特效 === 'string' ? item.防御特效 : undefined,
+    是否绑定: typeof item.是否绑定 === 'boolean' ? item.是否绑定 : undefined,
+    附加属性: sanitizeAffixes(item.附加属性),
+    标签: Array.isArray(item.标签)
+      ? item.标签.filter(Boolean).map((entry) => String(entry))
+      : (typeof item.标签 === 'string' ? [item.标签] : undefined),
+    品质: item.品质 as InventoryItem['品质']
+  };
+
+  return normalized;
+};
+
 const normalizeEquipment = (equipment: Record<string, string> | undefined) => {
   const normalized: Record<string, string> = {};
   if (!equipment || typeof equipment !== 'object') return normalized;
@@ -227,17 +286,11 @@ const toProfileFromAi = (roleName: string, extraction: IpAiExtraction): FamousIp
   const equipment = normalizeEquipment(extraction.equipment);
   const items = Array.isArray(extraction.items)
     ? extraction.items
-        .filter(item => item?.名称 && item?.描述)
-        .map(item => ({
-          名称: item.名称!.trim(),
-          描述: item.描述!.trim(),
-          类型: normalizeItemType(item.类型),
-          数量: typeof item.数量 === 'number' && item.数量 > 0 ? Math.floor(item.数量) : 1,
-          品质: item.品质 as InventoryItem['品质'],
-          攻击力: typeof item.攻击力 === 'number' ? item.攻击力 : undefined,
-          防御力: typeof item.防御力 === 'number' ? item.防御力 : undefined,
-          效果: item.效果,
-          标签: Array.isArray(item.标签) ? item.标签 : ['AI补全']
+        .map(normalizeSeedItem)
+        .filter((item): item is FamousIpSeedItem => Boolean(item))
+        .map((item) => ({
+          ...item,
+          标签: Array.isArray(item.标签) && item.标签.length > 0 ? item.标签 : ['AI补全']
         }))
     : [];
 
@@ -275,7 +328,14 @@ const buildAiSystemPrompt = (roleName: string) => [
   '- background: string（角色背景简述）',
   '- backgroundKeywords: string[]',
   '- equipment: object（可用槽位：主手/副手/头部/身体/手部/腿部/足部/饰品1/饰品2/饰品3）',
-  '- items: array（每项包含 名称/描述/类型/数量/品质/攻击力/防御力/效果/标签）',
+  '- items: array（每项尽量补全 InventoryItem 字段）',
+  '- items[].必填: 名称, 描述, 类型',
+  '- items[].基础字段: 数量, 品质, 稀有度, 装备槽位, 标签, 来源, 制作者, 材质, 图标, 堆叠上限, 是否绑定',
+  '- items[].数值字段: 攻击力, 防御力, 恢复量, 耐久, 最大耐久, 价值, 重量, 等级需求',
+  '- items[].效果字段: 效果, 攻击特效, 防御特效, 附加属性[{名称, 数值}]',
+  '- items[].扩展字段: 武器{类型,伤害类型,射程,攻速,双手,特性}, 防具{类型,部位,护甲等级,抗性}, 消耗{类别,持续,冷却,副作用}, 材料{来源,用途,处理}, 魔剑{魔法名称,属性,威力,触发方式,冷却,剩余次数,最大次数,破损率,过载惩罚,备注}',
+  '- 约束: equipment 中出现的物品名必须与 items[].名称一致，禁止同一物品使用不同别名',
+  '- 约束: 不确定字段可省略，不要编造',
   `目标角色：${roleName}`
 ].join('\n');
 
@@ -359,28 +419,55 @@ const mergeEquipment = (currentEquipment: Record<string, string>, incomingEquipm
 };
 
 const toInventoryItem = (profileId: string, seed: FamousIpSeedItem, index: number): InventoryItem => ({
-  id: `IP_${profileId}_${index + 1}`,
+  ...seed,
+  id: seed.id || `IP_${profileId}_${index + 1}`,
   名称: seed.名称,
   描述: seed.描述,
   数量: seed.数量 ?? 1,
-  类型: seed.类型,
-  品质: seed.品质,
-  攻击力: seed.攻击力,
-  防御力: seed.防御力,
-  效果: seed.效果,
-  标签: seed.标签
+  类型: seed.类型
 });
 
+const mergeInventoryItemByMissingFields = (existing: InventoryItem, incoming: InventoryItem): { item: InventoryItem; changed: boolean } => {
+  const merged: InventoryItem = { ...existing };
+  let changed = false;
+
+  (Object.keys(incoming) as Array<keyof InventoryItem>).forEach((key) => {
+    const nextValue = incoming[key];
+    if (isEmptyValue(nextValue)) return;
+    if (!isEmptyValue(merged[key])) return;
+    (merged as any)[key] = nextValue;
+    changed = true;
+  });
+
+  if (!merged.id && incoming.id) {
+    merged.id = incoming.id;
+    changed = true;
+  }
+
+  return { item: merged, changed };
+};
+
 const mergeInventoryItems = (currentInventory: InventoryItem[], profileId: string, seeds: FamousIpSeedItem[]) => {
-  const existingNames = new Set(currentInventory.map(item => item.名称));
-  const additions: InventoryItem[] = [];
+  const nextInventory = [...currentInventory];
+  let changed = false;
+
   seeds.forEach((seed, index) => {
-    if (!existingNames.has(seed.名称)) {
-      additions.push(toInventoryItem(profileId, seed, index));
+    const incoming = toInventoryItem(profileId, seed, index);
+    const existingIndex = nextInventory.findIndex((item) => item.名称 === incoming.名称);
+    if (existingIndex < 0) {
+      nextInventory.push(incoming);
+      changed = true;
+      return;
+    }
+
+    const merged = mergeInventoryItemByMissingFields(nextInventory[existingIndex], incoming);
+    if (merged.changed) {
+      nextInventory[existingIndex] = merged.item;
+      changed = true;
     }
   });
-  if (additions.length === 0) return { value: currentInventory, changed: false };
-  return { value: [...currentInventory, ...additions], changed: true };
+
+  return { value: nextInventory, changed };
 };
 
 export const applyFamousIpFirstTurnEnrichment = (
@@ -416,6 +503,12 @@ export const applyFamousIpFirstTurnEnrichment = (
 
   const inventoryResult = mergeInventoryItems(state.背包 || [], profile.id, profile.items);
   if (inventoryResult.changed) {
+    changed = true;
+  }
+
+  const reconciledEquipment = reconcileEquipmentNameByInventory(nextCharacter.装备 || {}, inventoryResult.value);
+  if (reconciledEquipment.changed) {
+    nextCharacter.装备 = reconciledEquipment.equipment;
     changed = true;
   }
 

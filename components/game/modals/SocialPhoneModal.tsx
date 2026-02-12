@@ -1,7 +1,8 @@
 ﻿
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Sparkles, X, MessageCircle, Users, Send, BookUser, Camera, ChevronRight, Heart, MessageSquare, ArrowLeft, Plus, Check, Image as ImageIcon, Clock, Lock, Battery, Signal, Edit2, Trash2, Globe, Loader2, Smartphone, Settings, RefreshCw } from 'lucide-react';
-import { PhoneState, PhoneThread, PhoneMessage, PhonePost, Confidant, NpcBackgroundTracking, ForumBoard, ForumPost, SystemSettings } from '../../../types';
+import { PhoneState, PhoneThread, PhoneMessage, PhonePost, Confidant, NpcBackgroundTracking, ForumBoard, ForumPost, SystemSettings, FamiliaState } from '../../../types';
+import { Swords, Crown, Shield, Backpack, Activity, Dna, Home, Package, ShieldCheck, Coins } from 'lucide-react';
 import { getAvatarColor } from '../../../utils/uiUtils';
 import { ModalWrapper } from '../../ui/ModalWrapper';
 import clsx from 'clsx';
@@ -18,7 +19,7 @@ interface SocialPhoneModalProps {
   npcTracking?: NpcBackgroundTracking[];
   playerName: string;
   hasPhone?: boolean;
-  initialTab?: 'COMM' | 'CHAT' | 'CONTACTS' | 'MOMENTS' | 'FORUM';
+  initialTab?: PhoneTab;
   onSendMessage: (text: string, thread: PhoneThread) => void;
   onEditMessage?: (id: string, content: string) => void;
   onDeleteMessage?: (id: string) => void;
@@ -37,9 +38,10 @@ interface SocialPhoneModalProps {
   phoneProcessingScope?: 'chat' | 'moment' | 'forum' | 'sync' | null;
   systemSettings?: SystemSettings;
   onUpdateSettings?: (settings: any) => void;
+  familia?: FamiliaState;
 }
 
-type PhoneTab = 'COMM' | 'CHAT' | 'CONTACTS' | 'MOMENTS' | 'FORUM';
+type PhoneTab = 'COMM' | 'CHAT' | 'CONTACTS' | 'MOMENTS' | 'FORUM' | 'PARTY' | 'FAMILIA';
 type ChatType = 'private' | 'group' | 'public';
 
 const DEFAULT_PHONE: PhoneState = {
@@ -77,7 +79,8 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
   phoneProcessingThreadId = null,
   phoneProcessingScope = null,
   systemSettings,
-  onUpdateSettings
+  onUpdateSettings,
+  familia
 }) => {
   const phone = phoneState || DEFAULT_PHONE;
   const resolvedPlayerName = resolvePlayerName(playerName);
@@ -267,6 +270,22 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
     if (!timestamp) return '??:??';
     const match = timestamp.match(/(\d{1,2}:\d{2})/);
     return match ? match[1] : timestamp;
+  };
+
+  const normalizeMemoryEntry = (entry: any) => {
+    if (typeof entry === 'string') {
+      return { content: entry, timestamp: '' };
+    }
+    if (entry && typeof entry === 'object') {
+      const content = typeof entry.内容 === 'string'
+        ? entry.内容
+        : (typeof entry.content === 'string' ? entry.content : '');
+      const timestamp = typeof entry.时间戳 === 'string'
+        ? entry.时间戳
+        : (typeof entry.timestamp === 'string' ? entry.timestamp : '');
+      return { content, timestamp };
+    }
+    return { content: String(entry ?? ''), timestamp: '' };
   };
 
   const handleTabChange = (tab: PhoneTab) => {
@@ -486,26 +505,29 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
         size="s"
         className="!p-0"
         noBodyPadding={true}
+        bodyClassName="!overflow-hidden"
     >
-        <div className="flex-1 bg-transparent relative overflow-hidden flex flex-col min-h-[min(600px,100dvh)]">
+        <div className="h-full min-h-0 bg-transparent relative overflow-hidden flex flex-col">
         {/* Navigation Bar */}
         {!viewingContact && !isCreatingGroup && !isStartingPrivate && (
-          <div className="flex w-full bg-zinc-900/80 backdrop-blur-md border-b border-zinc-800/50 shrink-0 z-20">
+          <div className="sticky top-0 flex w-full bg-zinc-900/80 backdrop-blur-md border-b border-zinc-800/50 shrink-0 z-30">
             <PhoneTabBtn icon={<Users size={18} />} label="通讯" active={activeTab === 'COMM'} onClick={() => handleTabChange('COMM')} />
             <PhoneTabBtn icon={<MessageCircle size={18} />} label="消息" active={activeTab === 'CHAT'} onClick={() => handleTabChange('CHAT')} />
             <PhoneTabBtn icon={<BookUser size={18} />} label="联系人" active={activeTab === 'CONTACTS'} onClick={() => handleTabChange('CONTACTS')} />
             <PhoneTabBtn icon={<Camera size={18} />} label="动态" active={activeTab === 'MOMENTS'} onClick={() => handleTabChange('MOMENTS')} />
             <PhoneTabBtn icon={<Globe size={18} />} label="论坛" active={activeTab === 'FORUM'} onClick={() => handleTabChange('FORUM')} />
+            <PhoneTabBtn icon={<Swords size={18} />} label="队伍" active={activeTab === 'PARTY'} onClick={() => handleTabChange('PARTY')} />
+            <PhoneTabBtn icon={<Crown size={18} />} label="眷族" active={activeTab === 'FAMILIA'} onClick={() => handleTabChange('FAMILIA')} />
           </div>
         )}
 
         {/* Sub-Header / Breadcrumbs */}
         {(viewingContact || isCreatingGroup || isStartingPrivate) && (
-            <div className="bg-zinc-800/50 backdrop-blur-md px-4 py-2 border-b border-zinc-700/50 flex items-center gap-2 z-20 shrink-0">
+            <div className="sticky top-0 bg-zinc-800/50 backdrop-blur-md px-4 py-2 border-b border-zinc-700/50 flex items-center gap-2 z-30 shrink-0">
                   {viewingContact ? (
                     <>
                         <button onClick={() => setViewingContact(null)} className="flex items-center gap-1 text-xs font-bold text-zinc-400 hover:text-white transition-colors">
-                            <ArrowLeft size={14} /> 返回联系人
+                            <ArrowLeft size={14} /> {activeTab === 'PARTY' ? '返回队伍' : '返回联系人'}
                         </button>
                     </>
                   ) : isCreatingGroup ? (
@@ -851,15 +873,29 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
                 </div>
 
                 <div className="mt-3 grid grid-cols-2 gap-2">
-                  <InfoBlock className="col-span-2" label="INFO" content={viewingContact.简介 || '暂无信息'} />
-                  <InfoBlock label="RACE" content={viewingContact.种族 || '未知'} />
-                  <InfoBlock label="RELATION" content={viewingContact.关系状态 || '未知'} />
+                  <InfoBlock label="等级" content={`Lv.${viewingContact.等级 ?? 1}`} />
+                  <InfoBlock label="身份" content={viewingContact.身份 || '未知'} />
+                  <InfoBlock label="眷族" content={viewingContact.眷族 || '无眷族'} />
                   <InfoBlock label="好感度" content={`${viewingContact.好感度 ?? 0}`} />
-                  <InfoBlock label="TITLE" content={viewingContact.称号 || '无'} />
-                  <InfoBlock label="ROLE" content={`${viewingContact.身份 || '未知'} / ${viewingContact.眷族 || '无眷族'}`} />
-                  <InfoBlock className="col-span-2" label="TRACK" content={buildTrackingSummary(npcTracking.find(t => t.NPC === viewingContact.姓名))} />
-                  <InfoBlock className="col-span-2" label="LOCATION" content={viewingContact.位置详情 || (viewingContact.坐标 ? `坐标 ${Math.round(viewingContact.坐标.x)}, ${Math.round(viewingContact.坐标.y)}` : '未知')} />
+                  <InfoBlock className="col-span-2" label="位置" content={viewingContact.位置详情 || (viewingContact.坐标 ? `坐标 ${Math.round(viewingContact.坐标.x)}, ${Math.round(viewingContact.坐标.y)}` : '未知')} />
+                  <InfoBlock className="col-span-2" label="后台跟踪" content={buildTrackingSummary(npcTracking.find(t => t.NPC === viewingContact.姓名))} />
                 </div>
+
+                {viewingContact.生存数值 && (
+                  <div className="mt-3 space-y-1.5">
+                    <PhoneStatBar label="HP" current={viewingContact.生存数值.当前生命 || 0} max={viewingContact.生存数值.最大生命 || 100} color="bg-emerald-500" />
+                    <PhoneStatBar label="MP" current={viewingContact.生存数值.当前精神 || 0} max={viewingContact.生存数值.最大精神 || 50} color="bg-purple-500" />
+                    <PhoneStatBar label="SP" current={viewingContact.生存数值.当前体力 || 0} max={viewingContact.生存数值.最大体力 || 100} color="bg-amber-500" />
+                  </div>
+                )}
+
+                {viewingContact.装备 && (
+                  <div className="mt-3 flex flex-wrap gap-2 text-[10px]">
+                    {viewingContact.装备.主手 && <span className="px-2 py-0.5 bg-zinc-800 rounded text-zinc-300 truncate max-w-[160px]">⚔ 主手: {viewingContact.装备.主手}</span>}
+                    {viewingContact.装备.副手 && <span className="px-2 py-0.5 bg-zinc-800 rounded text-zinc-300 truncate max-w-[160px]">🛡 副手: {viewingContact.装备.副手}</span>}
+                    {viewingContact.装备.身体 && <span className="px-2 py-0.5 bg-zinc-800 rounded text-zinc-300 truncate max-w-[160px]">🧥 身体: {viewingContact.装备.身体}</span>}
+                  </div>
+                )}
 
                 {viewingContact.记忆 && viewingContact.记忆.length > 0 && (
                   <div className="mt-5 border-t border-zinc-800/50 pt-3">
@@ -868,20 +904,22 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
                       <span>交互回忆 ({viewingContact.记忆.length})</span>
                     </div>
                     <div className="space-y-2 max-h-[160px] overflow-y-auto custom-scrollbar pr-1 bg-zinc-900/20 p-2 rounded-lg border border-zinc-800/30">
-                      {[...viewingContact.记忆].reverse().map((mem, idx) => (
+                      {[...viewingContact.记忆].reverse().map((mem, idx) => {
+                        const normalized = normalizeMemoryEntry(mem);
+                        return (
                         <div key={idx} className="bg-[#0c0c10]/80 p-3 rounded-md border border-zinc-800/60 shadow-sm relative group overflow-hidden">
                           <div className="absolute top-0 left-0 w-0.5 h-full bg-pink-500/20 group-hover:bg-pink-500/50 transition-colors"/>
                           <div className="flex justify-between items-center mb-1.5 opacity-60">
                              <div className="text-[10px] font-mono text-pink-300 bg-pink-900/20 px-1.5 py-0.5 rounded flex items-center gap-1">
-                                <Clock size={10}/> {mem.时间戳}
+                                <Clock size={10}/> {normalized.timestamp || '--:--'}
                              </div>
                              <div className="text-[9px] text-zinc-600">Memory #{viewingContact.记忆.length - idx}</div>
                           </div>
                           <p className="text-xs text-zinc-300 leading-relaxed font-serif italic selection:bg-pink-500/30">
-                            "{replaceUserPlaceholders(mem.内容 || '', resolvedPlayerName)}"
+                            "{replaceUserPlaceholders(normalized.content || '', resolvedPlayerName)}"
                           </p>
                         </div>
-                      ))}
+                      )})}
                     </div>
                   </div>
                 )}
@@ -1065,6 +1103,242 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
                   resolvedPlayerName={resolvedPlayerName}
                 />
               )}
+            </div>
+          )}
+
+          {activeTab === 'PARTY' && (
+            viewingContact ? (
+              <div className="flex-1 overflow-hidden bg-[#0a0a0f] px-3 py-3">
+                <div className="flex items-center gap-3">
+                  <div className={`w-12 h-12 rounded-full border border-zinc-800 flex items-center justify-center text-xl font-bold text-white ${getAvatarColor(viewingContact.姓名)}`}>
+                    {viewingContact.姓名[0]}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[16px] font-display text-zinc-100 truncate">{viewingContact.姓名}</div>
+                    <div className="text-[10px] text-zinc-500 truncate">
+                      {viewingContact.身份 || '未知'} · {viewingContact.眷族 || '无眷族'}
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setViewingContact(null);
+                      setActiveTab('CHAT');
+                      openThreadByTitle('private', viewingContact.姓名, [playerName, viewingContact.姓名]);
+                    }}
+                    className="px-3 py-1.5 rounded-full text-[10px] font-bold uppercase border border-blue-500/60 text-blue-300 hover:text-white hover:bg-blue-600/20 transition-colors"
+                  >
+                    私信
+                  </button>
+                </div>
+
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <ActionButton
+                    active={!!viewingContact.特别关注}
+                    onClick={() => handleToggleAttention(viewingContact)}
+                    label={viewingContact.特别关注 ? '特别关注中' : '特别关注'}
+                    colorClass={
+                      viewingContact.特别关注
+                        ? "text-pink-300 border-pink-500/50 bg-pink-500/10 hover:bg-pink-500/20 shadow-[0_0_10px_rgba(236,72,153,0.15)]"
+                        : "text-zinc-400 border-zinc-500/30 bg-zinc-500/5 hover:bg-zinc-500/10 hover:text-zinc-300"
+                    }
+                    disabled={!onUpdateConfidant}
+                  />
+                  <ActionButton
+                    active={!!viewingContact.是否队友}
+                    onClick={() => handleToggleParty(viewingContact)}
+                    label={viewingContact.是否队友 ? '队伍中' : '邀请入队'}
+                    colorClass="text-indigo-400 border-indigo-500/50 bg-indigo-500/10 hover:bg-indigo-500/20"
+                    disabled={!onUpdateConfidant}
+                  />
+                  <ActionButton
+                    active={!!viewingContact.排除提示词}
+                    onClick={() => handleToggleExclude(viewingContact)}
+                    label={viewingContact.排除提示词 ? '已屏蔽' : '屏蔽AI'}
+                    colorClass="text-red-400 border-red-500/50 bg-red-500/10 hover:bg-red-500/20"
+                    disabled={!onUpdateConfidant}
+                  />
+                  <button
+                    onClick={() => handleToggleParty(viewingContact)}
+                    disabled={!onUpdateConfidant || !viewingContact.是否队友}
+                    className="px-3 py-1.5 rounded-full text-[10px] font-bold uppercase border border-red-500/50 text-red-300 bg-red-500/10 hover:bg-red-500/20 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    移出队伍
+                  </button>
+                </div>
+
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <InfoBlock label="等级" content={`Lv.${viewingContact.等级 ?? 1}`} />
+                  <InfoBlock label="身份" content={viewingContact.身份 || '未知'} />
+                  <InfoBlock label="眷族" content={viewingContact.眷族 || '无眷族'} />
+                  <InfoBlock label="好感度" content={`${viewingContact.好感度 ?? 0}`} />
+                  <InfoBlock className="col-span-2" label="位置" content={viewingContact.位置详情 || (viewingContact.坐标 ? `坐标 ${Math.round(viewingContact.坐标.x)}, ${Math.round(viewingContact.坐标.y)}` : '未知')} />
+                  <InfoBlock className="col-span-2" label="后台跟踪" content={buildTrackingSummary(npcTracking.find(t => t.NPC === viewingContact.姓名))} />
+                </div>
+
+                {viewingContact.生存数值 && (
+                  <div className="mt-3 space-y-1.5">
+                    <PhoneStatBar label="HP" current={viewingContact.生存数值.当前生命 || 0} max={viewingContact.生存数值.最大生命 || 100} color="bg-emerald-500" />
+                    <PhoneStatBar label="MP" current={viewingContact.生存数值.当前精神 || 0} max={viewingContact.生存数值.最大精神 || 50} color="bg-purple-500" />
+                    <PhoneStatBar label="SP" current={viewingContact.生存数值.当前体力 || 0} max={viewingContact.生存数值.最大体力 || 100} color="bg-amber-500" />
+                  </div>
+                )}
+
+                {viewingContact.装备 && (
+                  <div className="mt-3 flex flex-wrap gap-2 text-[10px]">
+                    {viewingContact.装备.主手 && <span className="px-2 py-0.5 bg-zinc-800 rounded text-zinc-300 truncate max-w-[160px]">⚔ 主手: {viewingContact.装备.主手}</span>}
+                    {viewingContact.装备.副手 && <span className="px-2 py-0.5 bg-zinc-800 rounded text-zinc-300 truncate max-w-[160px]">🛡 副手: {viewingContact.装备.副手}</span>}
+                    {viewingContact.装备.身体 && <span className="px-2 py-0.5 bg-zinc-800 rounded text-zinc-300 truncate max-w-[160px]">🧥 身体: {viewingContact.装备.身体}</span>}
+                  </div>
+                )}
+
+                {viewingContact.记忆 && viewingContact.记忆.length > 0 && (
+                  <div className="mt-5 border-t border-zinc-800/50 pt-3">
+                    <div className="flex items-center gap-2 mb-2 text-pink-400 font-bold text-xs uppercase tracking-widest bg-pink-500/5 p-1.5 rounded w-fit border border-pink-500/20">
+                      <Sparkles size={12} className="text-pink-300" />
+                      <span>交互回忆 ({viewingContact.记忆.length})</span>
+                    </div>
+                    <div className="space-y-2 max-h-56 overflow-y-auto custom-scrollbar pr-1">
+                      {[...viewingContact.记忆].reverse().map((mem, idx) => {
+                        const normalized = normalizeMemoryEntry(mem);
+                        return (
+                        <div key={idx} className="border border-zinc-800/50 bg-zinc-900/40 rounded-md p-2.5">
+                          <div className="text-[10px] text-zinc-300 leading-relaxed whitespace-pre-wrap">{replaceUserPlaceholders(normalized.content || '', resolvedPlayerName)}</div>
+                          <div className="text-[9px] text-zinc-600 mt-1.5 font-mono">{normalized.timestamp || '--:--'} · Memory #{viewingContact.记忆.length - idx}</div>
+                        </div>
+                      )})}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex-1 overflow-y-auto custom-scrollbar relative bg-[#0a0a0f]">
+                <div className="p-4">
+                  <div className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest mb-3 flex items-center gap-2">
+                    <Swords size={12} className="text-red-400" /> 当前队伍
+                  </div>
+                  {(() => {
+                    const partyMembers = contacts.filter(c => c.是否队友);
+                    return partyMembers.length > 0 ? (
+                      <div className="space-y-3">
+                        {partyMembers.map(member => (
+                          <button
+                            key={member.id}
+                            onClick={() => setViewingContact(member)}
+                            className="w-full text-left bg-zinc-900/60 border border-zinc-800/50 rounded-lg p-3 hover:border-red-500/30 transition-colors"
+                          >
+                            <div className="flex items-center gap-3 mb-2">
+                              <div className={`w-10 h-10 flex items-center justify-center text-white text-sm font-bold rounded-full ${getAvatarColor(member.姓名)}`}>
+                                {member.姓名[0]}
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <div className="font-bold text-sm text-zinc-100 truncate">{member.姓名}</div>
+                                <div className="text-[10px] text-zinc-500 flex gap-2">
+                                  <span>Lv.{member.等级}</span>
+                                  <span>{member.身份}</span>
+                                  {member.眷族 && <span className="text-red-400/60">{member.眷族}</span>}
+                                </div>
+                              </div>
+                            </div>
+                            {member.生存数值 && (
+                              <div className="space-y-1.5 mt-2">
+                                <PhoneStatBar label="HP" current={member.生存数值.当前生命 || 0} max={member.生存数值.最大生命 || 100} color="bg-emerald-500" />
+                                <PhoneStatBar label="MP" current={member.生存数值.当前精神 || 0} max={member.生存数值.最大精神 || 50} color="bg-purple-500" />
+                                <PhoneStatBar label="SP" current={member.生存数值.当前体力 || 0} max={member.生存数值.最大体力 || 100} color="bg-amber-500" />
+                              </div>
+                            )}
+                            {member.装备 && (
+                              <div className="flex gap-2 mt-2 text-[10px]">
+                                {member.装备.主手 && <span className="px-2 py-0.5 bg-zinc-800 rounded text-zinc-400 truncate max-w-[120px]">⚔ {member.装备.主手}</span>}
+                                {member.装备.身体 && <span className="px-2 py-0.5 bg-zinc-800 rounded text-zinc-400 truncate max-w-[120px]">🛡 {member.装备.身体}</span>}
+                              </div>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <EmptyState icon={<Swords size={32} />} text="暂无队友" />
+                    );
+                  })()}
+                </div>
+              </div>
+            )
+          )}
+
+          {activeTab === 'FAMILIA' && (
+            <div className="flex-1 overflow-y-auto custom-scrollbar relative bg-[#0a0a0f]">
+              {(() => {
+                const safeFamilia = familia || { 名称: '无', 主神: 'None', 等级: 'I', 资金: 0, 声望: 0, 仓库: [], 设施状态: {} };
+                return (
+                  <div className="p-4 space-y-4">
+                    {/* Familia Header */}
+                    <div className="bg-zinc-900/60 border border-zinc-800/50 rounded-lg p-4 text-center">
+                      <div className="w-12 h-12 mx-auto bg-red-950/30 border border-red-500/30 rounded-full flex items-center justify-center text-red-500 mb-2">
+                        <Crown size={24} />
+                      </div>
+                      <div className="text-lg font-display font-bold text-white uppercase tracking-wider">{safeFamilia.名称}</div>
+                      <div className="text-[10px] text-zinc-500 uppercase tracking-widest mt-1">
+                        主神: <span className="text-zinc-300">{safeFamilia.主神}</span> · 等级 {safeFamilia.等级}
+                      </div>
+                    </div>
+
+                    {/* Quick Stats */}
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="bg-zinc-900/40 border border-zinc-800/50 rounded-lg p-3">
+                        <div className="flex items-center gap-1.5 mb-1">
+                          <Coins size={12} className="text-amber-500" />
+                          <span className="text-[10px] text-zinc-500 font-bold uppercase">资金</span>
+                        </div>
+                        <div className="text-lg font-mono font-bold text-amber-400">{safeFamilia.资金?.toLocaleString() || 0}</div>
+                      </div>
+                      <div className="bg-zinc-900/40 border border-zinc-800/50 rounded-lg p-3">
+                        <div className="flex items-center gap-1.5 mb-1">
+                          <ShieldCheck size={12} className="text-purple-500" />
+                          <span className="text-[10px] text-zinc-500 font-bold uppercase">声望</span>
+                        </div>
+                        <div className="text-lg font-mono font-bold text-purple-400">{safeFamilia.声望 ?? 0}</div>
+                      </div>
+                    </div>
+
+                    {/* Warehouse */}
+                    <div className="bg-zinc-900/40 border border-zinc-800/50 rounded-lg p-3">
+                      <div className="flex items-center gap-1.5 mb-2">
+                        <Package size={12} className="text-red-400" />
+                        <span className="text-[10px] text-zinc-500 font-bold uppercase">仓库 ({safeFamilia.仓库?.length || 0})</span>
+                      </div>
+                      {safeFamilia.仓库 && safeFamilia.仓库.length > 0 ? (
+                        <div className="space-y-1 max-h-32 overflow-y-auto custom-scrollbar">
+                          {safeFamilia.仓库.map((item, idx) => (
+                            <div key={idx} className="flex justify-between items-center text-xs px-2 py-1 bg-zinc-800/30 rounded">
+                              <span className="text-zinc-300 truncate">{item.名称}</span>
+                              <span className="text-zinc-500 font-mono">x{item.数量}</span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="text-[10px] text-zinc-600 italic text-center py-2">仓库为空</div>
+                      )}
+                    </div>
+
+                    {/* Facilities */}
+                    {safeFamilia.设施状态 && Object.keys(safeFamilia.设施状态).length > 0 && (
+                      <div className="bg-zinc-900/40 border border-zinc-800/50 rounded-lg p-3">
+                        <div className="flex items-center gap-1.5 mb-2">
+                          <Home size={12} className="text-red-400" />
+                          <span className="text-[10px] text-zinc-500 font-bold uppercase">设施</span>
+                        </div>
+                        <div className="space-y-1">
+                          {Object.entries(safeFamilia.设施状态).map(([name, status]) => (
+                            <div key={name} className="flex justify-between items-center text-xs px-2 py-1 bg-zinc-800/30 rounded">
+                              <span className="text-zinc-300">{name}</span>
+                              <span className="text-[10px] text-red-400 font-bold uppercase">{String(status)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           )}
 
@@ -1412,5 +1686,15 @@ const ToggleRow = ({ label, checked, onChange }: { label: string; checked: boole
         >
             <div className={`absolute top-1 w-3 h-3 rounded-full bg-white transition-all ${checked ? 'left-6' : 'left-1'}`} />
         </button>
+    </div>
+);
+
+const PhoneStatBar = ({ label, current, max, color }: { label: string; current: number; max: number; color: string }) => (
+    <div className="flex items-center gap-2 text-[10px]">
+        <span className="w-5 font-mono text-zinc-500 font-bold">{label}</span>
+        <div className="flex-1 h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+            <div className={`h-full rounded-full ${color}`} style={{ width: `${max > 0 ? (current / max) * 100 : 0}%` }} />
+        </div>
+        <span className="font-mono text-zinc-500 w-14 text-right">{current}/{max}</span>
     </div>
 );

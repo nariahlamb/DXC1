@@ -95,7 +95,8 @@ import {
   List,
   Eye,
   EyeOff,
-  Crown
+  Crown,
+  MessageSquare,
 } from 'lucide-react';
 
 // Define a union type for both icon libraries props
@@ -177,6 +178,7 @@ export const Icons = {
   List: List,
   Eye: Eye,
   EyeOff: EyeOff,
+  Chat: MessageSquare,
 
   // RPG / Game Specific
   Backpack: wrapGi(GiBackpack),

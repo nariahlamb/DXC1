@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { InventoryItem } from '../../types';
 import { getItemCategory, getQualityLabel, getTypeLabel, isWeaponItem, isArmorItem, getQualityRank, getDefaultEquipSlot } from '../../utils/itemUtils';
+import { UnifiedItemDetailSections } from '../game/UnifiedItemDetailSections';
 import { InventoryItemCard, getRarityConfig, getItemIcon } from '../game/InventoryItemCard';
 import { BaseModal } from '../ui/base/BaseModal';
 import { BaseButton } from '../ui/base/BaseButton';
@@ -192,27 +193,7 @@ export const MobileInventoryView: React.FC<MobileInventoryViewProps> = ({
                             <span className="text-xs text-content-muted font-bold uppercase">{getTypeLabel(selectedItem.类型)}</span>
                         </div>
 
-                        {/* Stats */}
-                        <div className="grid grid-cols-2 gap-3">
-                             {selectedItem.攻击力 !== undefined && (
-                                <div className="bg-surface-overlay p-3 rounded-lg border border-white/5 flex justify-between">
-                                    <span className="text-[10px] font-bold text-content-muted uppercase">ATK</span>
-                                    <span className="font-mono font-bold text-accent-red">+{selectedItem.攻击力}</span>
-                                </div>
-                            )}
-                             {selectedItem.防御力 !== undefined && (
-                                <div className="bg-surface-overlay p-3 rounded-lg border border-white/5 flex justify-between">
-                                    <span className="text-[10px] font-bold text-content-muted uppercase">DEF</span>
-                                    <span className="font-mono font-bold text-accent-blue">+{selectedItem.防御力}</span>
-                                </div>
-                            )}
-                        </div>
-
-                        <div className="p-4 bg-surface-overlay/50 rounded-xl border border-white/5">
-                            <p className="text-sm text-content-secondary italic leading-relaxed text-center">
-                                "{selectedItem.描述 || 'No description.'}"
-                            </p>
-                        </div>
+                        <UnifiedItemDetailSections item={selectedItem} />
                     </div>
 
                     {/* Actions */}

@@ -1,11 +1,12 @@
 
 import React, { useState, useMemo } from 'react';
-import { Archive, Search, SlidersHorizontal, Package, Sparkles } from 'lucide-react';
+import { Archive, Search, Package } from 'lucide-react';
 import { InventoryItem } from '../../../types';
 import { ModalWrapper } from '../../ui/ModalWrapper';
 import { InventoryItemCard, getRarityConfig, getItemIcon } from '../InventoryItemCard';
 import { getItemCategory, getQualityLabel, getTypeLabel, isWeaponItem, isArmorItem, getDefaultEquipSlot, getQualityRank } from '../../../utils/itemUtils';
 import clsx from 'clsx';
+import { UnifiedItemDetailSections } from '../UnifiedItemDetailSections';
 
 interface InventoryModalProps {
   isOpen: boolean;
@@ -202,88 +203,9 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                              )}
                          </div>
 
-                         {/* Details List */}
                          <div className="space-y-6 px-2">
-                             {/* Description */}
-                             <div className="relative p-4 bg-white/[0.03] rounded-sm text-sm text-zinc-300/90 italic font-serif leading-relaxed text-center border-l-2 border-white/10">
-                                 <span className="text-2xl text-white/10 absolute top-0 left-2 font-serif">“</span>
-                                 {selectedItem.描述 || '暂无描述'}
-                                 <span className="text-2xl text-white/10 absolute bottom-0 right-2 font-serif tracking-tighter">”</span>
-                             </div>
-                             
-                             {/* Stats Grid */}
-                             {(selectedItem.攻击力 || selectedItem.防御力 || selectedItem.恢复量 || selectedItem.价值) && (
-                                 <div>
-                                     <div className="text-[10px] text-zinc-600 uppercase font-bold tracking-widest mb-2 flex items-center gap-2">
-                                        <SlidersHorizontal size={10} /> 属性
-                                     </div>
-                                     <div className="grid grid-cols-2 gap-2">
-                                        {selectedItem.攻击力 && (
-                                            <div className="bg-black/40 border border-white/5 p-2 rounded flex justify-between items-center">
-                                                <span className="text-[10px] text-zinc-500">攻击</span>
-                                                <span className="text-red-400 font-mono font-bold">+{selectedItem.攻击力}</span>
-                                            </div>
-                                        )}
-                                        {selectedItem.防御力 && (
-                                            <div className="bg-black/40 border border-white/5 p-2 rounded flex justify-between items-center">
-                                                <span className="text-[10px] text-zinc-500">防御</span>
-                                                <span className="text-blue-400 font-mono font-bold">+{selectedItem.防御力}</span>
-                                            </div>
-                                        )}
-                                        {selectedItem.恢复量 && (
-                                            <div className="bg-black/40 border border-white/5 p-2 rounded flex justify-between items-center">
-                                                <span className="text-[10px] text-zinc-500">回复</span>
-                                                <span className="text-emerald-400 font-mono font-bold">{selectedItem.恢复量}</span>
-                                            </div>
-                                        )}
-                                        {selectedItem.价值 && (
-                                            <div className="bg-black/40 border border-white/5 p-2 rounded flex justify-between items-center">
-                                                <span className="text-[10px] text-zinc-500">估值</span>
-                                                <span className="text-amber-400 font-mono font-bold">{selectedItem.价值}</span>
-                                            </div>
-                                        )}
-                                     </div>
-                                 </div>
-                             )}
-
-                             {/* Durability */}
-                             {selectedItem.耐久 !== undefined && (
-                                 <div>
-                                     <div className="text-[10px] text-zinc-600 uppercase font-bold tracking-widest mb-1">耐久度</div>
-                                     <div className="h-1.5 w-full bg-zinc-800 rounded-full overflow-hidden">
-                                         <div 
-                                            className="h-full bg-zinc-400" 
-                                            style={{ width: `${Math.min(100, Math.max(0, (selectedItem.耐久 / (selectedItem.最大耐久 || 100)) * 100))}%` }} 
-                                         />
-                                     </div>
-                                     <div className="text-right text-[10px] text-zinc-500 font-mono mt-1">
-                                         {selectedItem.耐久} / {selectedItem.最大耐久 || selectedItem.耐久 || 100}
-                                     </div>
-                                 </div>
-                             )}
-
-                             {/* Magic Sword / Effects */}
-                             {selectedItem.魔剑 && (
-                                 <div className="border border-purple-500/30 bg-purple-900/10 p-3 rounded">
-                                     <div className="text-[10px] text-purple-400 font-bold uppercase mb-1 flex items-center gap-1">
-                                         <Sparkles size={12} /> 魔剑技
-                                     </div>
-                                     <div className="text-sm font-bold text-purple-200 mb-1">{selectedItem.魔剑.魔法名称}</div>
-                                     <div className="text-[10px] text-purple-300/70 leading-relaxed">
-                                         {selectedItem.魔剑.备注 || '蕴含着强大的魔法能量。'}
-                                     </div>
-                                 </div>
-                             )}
-                             
-                             {selectedItem.效果 && (
-                                 <div>
-                                     <div className="text-[10px] text-zinc-600 uppercase font-bold tracking-widest mb-2">特效</div>
-                                     <div className="text-xs text-cyan-300/80 px-2 py-1.5 border-l-2 border-cyan-500 bg-cyan-900/10">
-                                         {selectedItem.效果}
-                                     </div>
-                                 </div>
-                             )}
-                         </div>
+                            <UnifiedItemDetailSections item={selectedItem} />
+                        </div>
                      </div>
                  ) : (
                      <div className="flex-1 flex flex-col items-center justify-center text-zinc-700 gap-4 opacity-50 p-10 text-center">

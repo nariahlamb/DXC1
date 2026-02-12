@@ -17,6 +17,7 @@ interface DynamicWorldModalProps {
   onSilentWorldUpdate?: () => void;
   systemSettings?: SystemSettings;
   onUpdateSettings?: (settings: any) => void;
+  embedded?: boolean;
 }
 
 type WorldTab = 'GUILD' | 'DENATUS' | 'RUMORS' | 'TRACKING' | 'FACTIONS' | 'WAR_GAME';
@@ -29,7 +30,8 @@ export const DynamicWorldModal: React.FC<DynamicWorldModalProps> = ({
     turnCount,
     onSilentWorldUpdate,
     systemSettings,
-    onUpdateSettings
+    onUpdateSettings,
+    embedded = false
 }) => {
   const [activeTab, setActiveTab] = useState<WorldTab>('GUILD');
   const [showSettings, setShowSettings] = useState(false);
@@ -73,17 +75,9 @@ export const DynamicWorldModal: React.FC<DynamicWorldModalProps> = ({
       { id: 'TRACKING', label: '后台跟踪', icon: <Radar size={18}/> },
   ];
 
-  return (
-    <ModalWrapper
-        isOpen={isOpen}
-        onClose={onClose}
-        title="世界情报监测"
-        icon={<Globe size={20} />}
-        size="xl"
-        theme="monitor"
-        className="flex flex-col h-full overflow-hidden bg-[#0a0a0f] border-none"
-        headerActions={
-            <div className="flex items-center gap-4">
+  const innerContent = (
+        <div className="flex flex-col h-full overflow-hidden bg-[#0a0a0f]">
+        <div className="flex items-center gap-4 px-4 py-2 shrink-0 justify-end">
                 <div className="hidden md:flex flex-col items-end leading-tight group cursor-default">
                     <div className="flex items-center gap-2 text-[10px] text-content-muted font-mono tracking-wider">
                          <span className={clsx("w-1.5 h-1.5 rounded-full animate-pulse", isUpdateDue ? "bg-accent-green shadow-[0_0_8px_lime]" : "bg-accent-blue shadow-[0_0_5px_cyan]")}/>
@@ -112,15 +106,13 @@ export const DynamicWorldModal: React.FC<DynamicWorldModalProps> = ({
                     <Settings size={18} />
                 </button>
             </div>
-        }
-    >
         <div className="flex flex-1 overflow-hidden relative">
             
-            <div className="hidden md:flex flex-col w-56 bg-[#0f0f13] border-r border-white/5 shrink-0 overflow-y-auto custom-scrollbar p-3 z-20">
+            <div className="hidden md:flex flex-col h-full w-56 bg-[#0f0f13] border-r border-white/5 shrink-0 p-3 z-20 overflow-hidden">
                 <div className="text-[10px] text-content-muted font-bold tracking-[0.2em] uppercase mb-6 px-4 pt-2 border-b border-white/5 pb-2">
                     监控模块
                 </div>
-                <div className="space-y-1">
+                <div className="space-y-1 flex-1 min-h-0 overflow-hidden">
                     {TAB_CONFIG.map(tab => (
                         <button
                             key={tab.id}
@@ -149,10 +141,10 @@ export const DynamicWorldModal: React.FC<DynamicWorldModalProps> = ({
                     ))}
                 </div>
                 
-                 <div className="mt-auto pt-6 border-t border-white/5 px-4 pb-2">
-                    <div className="mb-3 text-[10px] text-content-muted font-mono uppercase tracking-wider opacity-60">系统状态</div>
+                <div className="mt-3 pt-4 border-t border-white/5 px-4 pb-2 shrink-0 bg-black/10 rounded-lg">
+                    <div className="mb-2 text-[10px] text-content-muted font-mono uppercase tracking-wider opacity-70">系统状态</div>
                     
-                    <div className="flex items-center gap-3 mb-2 p-2 bg-black/20 rounded border border-white/5">
+                    <div className="flex items-center gap-3 mb-2 p-2 bg-black/30 rounded border border-white/10">
                         <div className="relative">
                             <Activity size={14} className="text-accent-green" />
                             <span className="absolute inset-0 animate-ping opacity-75 bg-accent-green rounded-full blur-[2px]"/>
@@ -163,7 +155,7 @@ export const DynamicWorldModal: React.FC<DynamicWorldModalProps> = ({
                         </div>
                     </div>
 
-                    <div className="text-[10px] text-content-muted font-mono flex justify-between items-center px-1">
+                    <div className="text-[10px] text-content-muted font-mono flex justify-between items-center px-1 leading-none">
                         <span>刷新间隔</span>
                         <span className="text-content-primary">{typeof systemSettings?.世界更新间隔回合 === 'number' ? systemSettings.世界更新间隔回合 : 3} 回合</span>
                     </div>
@@ -225,6 +217,24 @@ export const DynamicWorldModal: React.FC<DynamicWorldModalProps> = ({
                 </div>
             </div>
         </div>
+        </div>
+  );
+
+  if (embedded) return innerContent;
+
+  return (
+    <ModalWrapper
+        isOpen={isOpen}
+        onClose={onClose}
+        title="世界情报监测"
+        icon={<Globe size={20} />}
+        size="xl"
+        theme="monitor"
+        className="flex flex-col h-full overflow-hidden bg-[#0a0a0f] border-none"
+        noBodyPadding={true}
+        bodyClassName="!overflow-hidden"
+    >
+        {innerContent}
     </ModalWrapper>
   );
 };

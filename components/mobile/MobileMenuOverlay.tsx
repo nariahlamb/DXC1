@@ -1,47 +1,40 @@
 
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useRef, useCallback, useState } from 'react';
 import { Icons } from '../../utils/iconMapper';
-import { Calendar, ScrollText } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 
 interface MobileMenuOverlayProps {
     isOpen: boolean;
     onClose: () => void;
     hasPhone?: boolean;
-    initialGroup?: 'ADVENTURE' | 'SOCIAL' | 'SYSTEM';
+    summary?: {
+        activeTasks?: number;
+        unreadMessages?: number;
+        unreadNews?: number;
+        partySize?: number;
+        lootCount?: number;
+    };
     actions: {
         onOpenSettings: () => void;
-        onOpenEquipment: () => void;
-        onOpenSocial: () => void;
+        onOpenCharacterPanel: (tab?: 'STATUS' | 'EQUIP' | 'SKILLS') => void;
         onOpenTasks: () => void;
-        onOpenSkills: () => void;
         onOpenPhone: (tab?: 'COMM' | 'CHAT' | 'CONTACTS' | 'MOMENTS' | 'FORUM') => void;
-        onOpenWorld: () => void;
-        onOpenFamilia: () => void;
-        onOpenStory: () => void;
-        onOpenDashboard?: () => void;
-        onOpenLootVault: () => void;
+        onOpenArchivePanel: (tab?: 'WORLD' | 'STORY' | 'MEMORY') => void;
+        onOpenMap: () => void;
         onOpenSaveManager: () => void;
-        onOpenMemory: () => void;
         onOpenNotes: () => void;
-        onOpenLibrary: () => void;
-        onOpenParty: () => void;
-        onOpenMap?: () => void;
-        onOpenInventory?: () => void;
     };
 }
 
 // Swipe configuration
-const SWIPE_THRESHOLD = 100; // px - minimum distance to trigger dismiss
-const SWIPE_VELOCITY_THRESHOLD = 0.5; // px/ms - velocity to trigger dismiss
-const SWIPE_SENSITIVITY = 1; // multiplier for swipe distance
+const SWIPE_THRESHOLD = 100;
+const SWIPE_VELOCITY_THRESHOLD = 0.5;
 
-export const MobileMenuOverlay: React.FC<MobileMenuOverlayProps> = ({ isOpen, onClose, actions, hasPhone = true }) => {
+export const MobileMenuOverlay: React.FC<MobileMenuOverlayProps> = ({ isOpen, onClose, actions, hasPhone = true, summary }) => {
     if (!isOpen) return null;
 
-    const [expandedSection, setExpandedSection] = useState<string | null>('ADVENTURE');
     const [swipeOffset, setSwipeOffset] = useState(0);
     const [isDragging, setIsDragging] = useState(false);
-
     const touchStartY = useRef(0);
     const touchStartTime = useRef(0);
     const menuRef = useRef<HTMLDivElement>(null);
@@ -54,103 +47,96 @@ export const MobileMenuOverlay: React.FC<MobileMenuOverlayProps> = ({ isOpen, on
 
     const handleTouchMove = useCallback((e: React.TouchEvent) => {
         if (!isDragging) return;
-
-        const currentY = e.touches[0].clientY;
-        const deltaY = currentY - touchStartY.current;
-
-        // Only allow swiping down (positive deltaY)
+        const deltaY = e.touches[0].clientY - touchStartY.current;
         if (deltaY > 0) {
-            // Apply sensitivity multiplier and clamp to prevent excessive movement
-            const offset = Math.min(deltaY * SWIPE_SENSITIVITY, window.innerHeight * 0.5);
-            setSwipeOffset(offset);
+            setSwipeOffset(Math.min(deltaY, window.innerHeight * 0.5));
         }
     }, [isDragging]);
 
     const handleTouchEnd = useCallback(() => {
         if (!isDragging) return;
-
         setIsDragging(false);
-        const swipeDuration = Date.now() - touchStartTime.current;
-        const velocity = swipeOffset / swipeDuration;
-
-        // Dismiss if swiped past threshold OR if velocity is high enough
-        const shouldDismiss = swipeOffset > SWIPE_THRESHOLD || velocity > SWIPE_VELOCITY_THRESHOLD;
-
-        if (shouldDismiss) {
-            // Animate out before closing
+        const velocity = swipeOffset / (Date.now() - touchStartTime.current);
+        if (swipeOffset > SWIPE_THRESHOLD || velocity > SWIPE_VELOCITY_THRESHOLD) {
             setSwipeOffset(window.innerHeight);
             setTimeout(onClose, 200);
         } else {
-            // Spring back to original position
             setSwipeOffset(0);
         }
     }, [isDragging, swipeOffset, onClose]);
 
-    const toggleSection = (section: string) => {
-        setExpandedSection(prev => prev === section ? null : section);
+    /* ---------- Helpers ---------- */
+    const fireAndClose = (fn: (() => void) | undefined) => {
+        fn?.();
+        onClose();
     };
 
-    const MenuRow = ({ label, icon: Icon, onClick, disabled, badge }: any) => (
+    /* ---------- Grid Item ---------- */
+    const GridItem = ({ icon: Icon, label, color, onClick, disabled, badge }: {
+        icon: React.FC<{ size?: number; className?: string }>;
+        label: string;
+        color: string;
+        onClick: () => void;
+        disabled?: boolean;
+        badge?: number;
+    }) => (
         <button
-            onClick={() => {
-                if (disabled) return;
-                onClick();
-                onClose();
-            }}
+            onClick={() => !disabled && fireAndClose(onClick)}
             disabled={disabled}
-            className={`w-full flex items-center justify-between px-5 py-3 border-l-2 border-transparent hover:border-guild-gold bg-black/20 hover:bg-white/5 transition-all group ${disabled ? 'opacity-30 cursor-not-allowed' : ''}`}
+            className={`flex flex-col items-center justify-center gap-2 p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.07]
+                active:scale-95 transition-all border border-white/5 touch-manipulation [-webkit-tap-highlight-color:transparent]
+                ${disabled ? 'opacity-30 cursor-not-allowed' : ''}`}
         >
-            <div className="flex items-center gap-3 pl-2">
-                <div className={`text-slate-500 group-hover:text-guild-gold transition-colors`}>
-                    <Icon size={18} />
-                </div>
-                <span className="text-sm font-display font-medium text-slate-300 group-hover:text-white">
-                    {label}
-                </span>
-            </div>
-            <div className="flex items-center gap-2">
-                {badge > 0 && (
-                    <span className="bg-red-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full">
-                        {badge}
+            <div className={`relative p-2.5 rounded-xl bg-black/40 ${color} shadow-inner`}>
+                <Icon size={22} />
+                {!!badge && badge > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-red-600 text-white text-[9px] font-bold flex items-center justify-center leading-none ring-2 ring-[#0a0c10]">
+                        {badge > 9 ? '9+' : badge}
                     </span>
                 )}
-                {/* <Icons.ChevronRight size={14} className="text-slate-700 group-hover:text-guild-gold" /> */}
             </div>
+            <span className="text-[11px] font-medium text-slate-300 leading-tight">{label}</span>
         </button>
     );
 
-    const Section = ({ id, label, children }: { id: string, label: string, children: React.ReactNode }) => {
-        const isExpanded = expandedSection === id;
-        return (
-            <div className="border-b border-white/5">
-                <button 
-                    onClick={() => toggleSection(id)}
-                    className={`w-full px-5 py-4 flex items-center justify-between bg-[#0e1217] transition-colors ${isExpanded ? 'text-guild-gold' : 'text-slate-400'}`}
-                >
-                    <span className="text-xs font-display font-bold tracking-[0.2em] uppercase flex items-center gap-2">
-                        <span className={`w-1.5 h-1.5 rounded-full ${isExpanded ? 'bg-guild-gold shadow-[0_0_8px_rgba(234,179,8,0.6)]' : 'bg-slate-600'}`}></span>
-                        {label}
-                    </span>
-                    <Icons.ChevronRight size={16} className={`transition-transform duration-300 ${isExpanded ? 'rotate-90 text-guild-gold' : 'text-slate-600'}`} />
-                </button>
-                <div className={`overflow-hidden transition-all duration-300 ease-in-out ${isExpanded ? 'max-h-[50dvh] opacity-100' : 'max-h-0 opacity-0'}`}>
-                    <div className="pb-2">
-                         {children}
-                    </div>
-                </div>
+    /* ---------- List Item ---------- */
+    const ListItem = ({ icon: Icon, label, subLabel, onClick, badge }: {
+        icon: React.FC<{ size?: number; className?: string }>;
+        label: string;
+        subLabel?: string;
+        onClick: () => void;
+        badge?: number;
+    }) => (
+        <button
+            onClick={() => fireAndClose(onClick)}
+            className="flex items-center w-full px-4 py-3.5 gap-4 hover:bg-white/5 active:bg-black/20 transition-colors
+                border-b border-white/[0.04] last:border-0 touch-manipulation [-webkit-tap-highlight-color:transparent]"
+        >
+            <div className="p-2 rounded-lg bg-white/5 text-slate-400 shrink-0">
+                <Icon size={18} />
             </div>
-        );
-    };
+            <div className="flex-1 text-left min-w-0">
+                <div className="text-sm font-medium text-slate-200 truncate">{label}</div>
+                {subLabel && <div className="text-[10px] text-slate-500 truncate">{subLabel}</div>}
+            </div>
+            {!!badge && badge > 0 && (
+                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center leading-none ring-2 ring-[#0e1217]">
+                    {badge > 9 ? '9+' : badge}
+                </span>
+            )}
+            <ChevronRight size={14} className="text-slate-700 shrink-0" />
+        </button>
+    );
 
     return (
         <div className="fixed inset-0 z-[100] flex flex-col justify-end animate-in fade-in duration-200">
             {/* Backdrop */}
-            <div className="absolute inset-0 bg-black/80 backdrop-blur-sm transition-opacity" onClick={onClose} />
+            <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
 
-            {/* Menu Sheet */}
+            {/* Control Center Sheet */}
             <div
                 ref={menuRef}
-                onClick={(e) => e.stopPropagation()} // Prevent click-through
+                onClick={e => e.stopPropagation()}
                 onTouchStart={handleTouchStart}
                 onTouchMove={handleTouchMove}
                 onTouchEnd={handleTouchEnd}
@@ -159,56 +145,56 @@ export const MobileMenuOverlay: React.FC<MobileMenuOverlayProps> = ({ isOpen, on
                     transition: isDragging ? 'none' : 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
                     touchAction: 'pan-y',
                 }}
-                className="relative bg-[#0a0c10] w-full h-[80vh] md:h-auto md:max-h-[85vh] md:rounded-t-3xl border-t border-white/10 shadow-2xl overflow-hidden flex flex-col animate-in slide-in-from-bottom-24 duration-300 ease-out"
+                className="relative bg-[#0a0c10] w-full max-h-[78vh] rounded-t-[28px] border-t border-white/10 shadow-2xl overflow-hidden flex flex-col animate-in slide-in-from-bottom-24 duration-300 ease-out"
             >
-                {/* Drag Handle Indicator */}
-                <div className="w-full flex justify-center pt-3 pb-1 pointer-events-none">
+                {/* Drag Handle */}
+                <div className="w-full flex justify-center pt-3 pb-1 pointer-events-none shrink-0">
                     <div className="w-10 h-1 rounded-full bg-white/20" />
                 </div>
 
-                {/* Header */}
-                <div className="flex justify-between items-center px-6 py-4 border-b border-white/5 bg-[#0e1217] shrink-0">
-                    <div className="flex items-center gap-3">
-                        <div className="w-1 h-5 bg-guild-gold rounded-full shadow-[0_0_10px_rgba(234,179,8,0.5)]" />
-                        <span className="text-base font-display font-bold tracking-widest text-slate-100">系统菜单</span>
+                {/* Scrollable Content */}
+                <div className="flex-1 overflow-y-auto custom-scrollbar px-5 pt-2 pb-20">
+
+                    {/* ===== Status Chips ===== */}
+                    <div className="mb-4 bg-[#0e1217] rounded-2xl border border-white/5 px-3 py-2.5">
+                        <div className="grid grid-cols-3 gap-2 text-[11px]">
+                            <div className="rounded-lg bg-white/[0.03] px-2 py-1.5 text-slate-300 flex items-center justify-between">
+                                <span className="text-slate-500">任务</span>
+                                <span className="font-bold text-emerald-300">{summary?.activeTasks || 0}</span>
+                            </div>
+                            <div className="rounded-lg bg-white/[0.03] px-2 py-1.5 text-slate-300 flex items-center justify-between">
+                                <span className="text-slate-500">消息</span>
+                                <span className="font-bold text-cyan-300">{summary?.unreadMessages || 0}</span>
+                            </div>
+                            <div className="rounded-lg bg-white/[0.03] px-2 py-1.5 text-slate-300 flex items-center justify-between">
+                                <span className="text-slate-500">战利品</span>
+                                <span className="font-bold text-amber-300">{summary?.lootCount || 0}</span>
+                            </div>
+                        </div>
                     </div>
-                    <button onClick={onClose} className="p-2 -mr-2 text-slate-500 hover:text-white bg-white/5 rounded-full transition-colors">
-                        <Icons.Close size={18} />
-                    </button>
-                </div>
 
-                {/* Content List - Accordion Style */}
-                <div className="flex-1 overflow-y-auto custom-scrollbar bg-[#0a0c10]">
+                    {/* ===== Quick Actions Grid ===== */}
+                    <div className="mb-5">
+                        <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em] mb-3 px-1">常用功能</h3>
+                        <div className="grid grid-cols-3 gap-2.5">
+                            <GridItem icon={Icons.User}      label="角色面板" color="text-blue-400"    onClick={() => actions.onOpenCharacterPanel('STATUS')} />
+                            <GridItem icon={Icons.Quest}     label="任务"   color="text-emerald-400" onClick={actions.onOpenTasks} badge={summary?.activeTasks} />
+                            <GridItem icon={Icons.SysPhone}  label="终端"   color="text-pink-400"    onClick={() => actions.onOpenPhone('COMM')} disabled={!hasPhone} badge={summary?.unreadMessages} />
+                            <GridItem icon={Icons.Book}      label="档案"   color="text-yellow-400"  onClick={() => actions.onOpenArchivePanel('WORLD')} />
+                            <GridItem icon={Icons.SysSave}   label="存档"   color="text-cyan-400"    onClick={actions.onOpenSaveManager} />
+                            <GridItem icon={Icons.Settings}  label="设置"   color="text-slate-400"   onClick={actions.onOpenSettings} />
+                        </div>
+                    </div>
 
-                    <Section id="ADVENTURE" label="冒险管理">
-                        <MenuRow label="地图" icon={Icons.Map} onClick={actions.onOpenMap || (() => {})} />
-                        <MenuRow label="背包" icon={Icons.Backpack} onClick={actions.onOpenInventory || (() => {})} />
-                        <MenuRow label="装备" icon={Icons.Shield} onClick={actions.onOpenEquipment} />
-                        <MenuRow label="技能 & 魔法" icon={Icons.Skill} onClick={actions.onOpenSkills} />
-                        <MenuRow label="战利品仓库" icon={Icons.Treasure} onClick={actions.onOpenLootVault} />
-                    </Section>
+                    {/* ===== Secondary List ===== */}
+                    <div className="mb-4">
+                        <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em] mb-2 px-1">附加功能</h3>
+                        <div className="bg-[#0e1217] rounded-2xl overflow-hidden border border-white/5">
+                            <ListItem icon={Icons.Map}       label="地图中心"   subLabel="查看地图与地理信息"         onClick={actions.onOpenMap} badge={summary?.unreadNews} />
+                            <ListItem icon={Icons.SysNote}   label="笔记"       subLabel="自由记录冒险心得"         onClick={actions.onOpenNotes} />
+                        </div>
+                    </div>
 
-                    <Section id="SOCIAL" label="社交与任务">
-                        <MenuRow label="委托任务" icon={Icons.Quest} onClick={actions.onOpenTasks} />
-                        <MenuRow label="剧情档案" icon={ScrollText} onClick={actions.onOpenStory} />
-                        <MenuRow label="队伍" icon={Icons.Users} onClick={actions.onOpenParty} />
-                        <MenuRow label="眷族" icon={Icons.Familia} onClick={actions.onOpenFamilia} />
-                        <MenuRow label="智能终端" icon={Icons.SysPhone} onClick={() => actions.onOpenPhone('COMM')} disabled={!hasPhone} />
-                    </Section>
-
-                    <Section id="DATA" label="资料档案">
-                        <MenuRow label="记忆日志" icon={Icons.Book} onClick={actions.onOpenMemory} />
-                        <MenuRow label="笔记" icon={Icons.SysNote} onClick={actions.onOpenNotes} />
-                        <MenuRow label="世界百科" icon={Icons.Map} onClick={actions.onOpenWorld} />
-                        <MenuRow label="AI 配置" icon={Icons.Settings} onClick={actions.onOpenLibrary} />
-                    </Section>
-
-                    <Section id="SYSTEM" label="系统">
-                        <MenuRow label="日常仪表盘" icon={Calendar} onClick={actions.onOpenDashboard || (() => {})} />
-                        <MenuRow label="存档 & 读取" icon={Icons.SysSave} onClick={actions.onOpenSaveManager} />
-                        <MenuRow label="系统设置" icon={Icons.Settings} onClick={actions.onOpenSettings} />
-                    </Section>
-                    
                 </div>
             </div>
         </div>

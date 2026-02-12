@@ -1,13 +1,13 @@
 
 import React from 'react';
-import { MessageSquare, ClipboardList } from 'lucide-react';
 import { Icons } from '../../utils/iconMapper';
 
+export type MobileTab = 'CHAT' | 'MAP' | 'BACKPACK' | 'CHAR' | 'MORE';
+
 interface MobileBottomNavProps {
-    onTabSelect: (tab: 'CHAT' | 'CHAR' | 'PHONE' | 'TASK' | 'MENU' | 'MAP' | 'INVENTORY') => void;
-    activeTab: 'CHAT' | 'CHAR' | 'PHONE' | 'TASK' | 'MENU' | 'MAP' | 'INVENTORY';
+    onTabSelect: (tab: MobileTab) => void;
+    activeTab: MobileTab;
     isHellMode?: boolean;
-    hasPhone?: boolean;
     unreadMessages?: number;
     activeTasks?: number;
 }
@@ -16,67 +16,95 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     onTabSelect,
     activeTab,
     isHellMode,
-    hasPhone = true,
     unreadMessages = 0,
     activeTasks = 0,
 }) => {
-
-    const activeColor = isHellMode ? 'text-red-300' : 'text-guild-gold';
-    const activeGlow = isHellMode ? 'glow-red' : 'glow-gold-subtle';
+    const accentColor = isHellMode ? 'text-red-300' : 'text-guild-gold';
+    const accentBg = isHellMode ? 'bg-red-500/15' : 'bg-guild-gold/15';
+    const fabGradient = isHellMode
+        ? 'from-red-600 to-red-800'
+        : 'from-amber-500 to-amber-700';
+    const fabShadow = isHellMode
+        ? 'shadow-[0_4px_14px_rgba(239,68,68,0.4)]'
+        : 'shadow-[0_4px_14px_rgba(245,158,11,0.4)]';
+    const fabRing = isHellMode ? 'ring-red-500/50' : 'ring-amber-500/50';
 
     const NavItem = ({
         id,
-        icon,
+        icon: Icon,
         label,
         badge,
-        disabled,
     }: {
-        id: 'CHAT' | 'CHAR' | 'PHONE' | 'TASK' | 'MENU' | 'MAP' | 'INVENTORY';
-        icon: React.ReactNode;
+        id: MobileTab;
+        icon: React.FC<{ size?: number; strokeWidth?: number }>;
         label: string;
         badge?: number;
-        disabled?: boolean;
     }) => {
         const isActive = activeTab === id;
         return (
             <button
-                onClick={() => {
-                    if (!disabled) onTabSelect(id);
-                }}
-                disabled={disabled}
-                className={`flex-1 flex flex-col items-center justify-center py-1 transition-all duration-200 relative overflow-hidden btn-press cursor-pointer select-none
-                    ${isActive ? activeColor : 'text-dungeon-400 hover:text-hestia-blue-100'}
-                    ${disabled ? 'opacity-35 cursor-not-allowed grayscale' : ''}
-                    active:scale-95 active:bg-black/20
-                    touch-manipulation
-                    [-webkit-tap-highlight-color:transparent]
-                `}
+                onClick={() => onTabSelect(id)}
+                className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-1 transition-all duration-200 relative
+                    active:scale-95 touch-manipulation [-webkit-tap-highlight-color:transparent] select-none cursor-pointer`}
                 title={label}
             >
-                {isActive && (
-                    <div className="absolute top-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent via-guild-gold to-transparent opacity-80" />
-                )}
-                <div className="h-8 w-8 flex items-center justify-center rounded-lg transition-all duration-200 group-active:bg-white/10 active:bg-white/10">
-                    <div className={`transition-transform duration-200 ${isActive ? 'scale-105 -translate-y-0.5' : ''} group-active:scale-90 active:scale-90`}>
-                        {React.isValidElement(icon) ? React.cloneElement(icon as any, { size: 20 }) : icon}
+                {/* Pill Indicator */}
+                <div className={`absolute top-1.5 w-14 h-8 rounded-full transition-all duration-300 ease-out
+                    ${isActive ? `${accentBg} scale-100 opacity-100` : 'bg-transparent scale-50 opacity-0'}`}
+                />
+
+                {/* Icon Container */}
+                <div className="relative z-10 flex items-center justify-center w-8 h-8">
+                    <div className={`transition-all duration-200 ${isActive ? `${accentColor} -translate-y-0.5` : 'text-slate-500'}`}>
+                        <Icon size={22} strokeWidth={isActive ? 2.5 : 2} />
                     </div>
-                    {!!badge && badge > 0 && !disabled && (
-                        <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-red-600 text-white text-[9px] font-bold flex items-center justify-center leading-none ring-2 ring-black/80">
+                    {!!badge && badge > 0 && (
+                        <span className="absolute -top-1 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-red-600 text-white text-[9px] font-bold flex items-center justify-center leading-none ring-2 ring-[#0a0c10]">
                             {badge > 9 ? '9+' : badge}
                         </span>
                     )}
                 </div>
+
+                {/* Label */}
+                <span className={`text-[10px] font-bold tracking-wide transition-all duration-200 relative z-10
+                    ${isActive ? `${accentColor} opacity-100` : 'text-slate-600 opacity-80'}`}
+                >
+                    {label}
+                </span>
             </button>
         );
     };
 
+    /* --- Central FAB for Backpack --- */
+    const isBackpackActive = activeTab === 'BACKPACK';
+
     return (
-        <div className="h-[calc(3rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] panel-metal bg-hexagon shadow-[0_-2px_8px_rgba(0,0,0,0.3)] flex items-stretch shrink-0 z-50 px-safe-0">
-            <NavItem id="CHAR" icon={<Icons.User />} label="状态" />
-            <NavItem id="PHONE" icon={<Icons.SysPhone />} label="手机" badge={unreadMessages} disabled={!hasPhone} />
-            <NavItem id="CHAT" icon={<MessageSquare />} label="对话" />
-            <NavItem id="TASK" icon={<ClipboardList />} label="任务" badge={activeTasks} />
-            <NavItem id="MENU" icon={<Icons.Menu />} label="菜单" />
+        <div className="h-[calc(3.5rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-[#0a0c10]/95 backdrop-blur-xl border-t border-white/5 flex items-stretch shrink-0 z-50 px-safe-0 shadow-[0_-4px_16px_rgba(0,0,0,0.5)]">
+            <NavItem id="CHAT" icon={Icons.Chat} label="对话" badge={unreadMessages} />
+            <NavItem id="MAP" icon={Icons.LocUnknown} label="地图" />
+
+            {/* Backpack FAB */}
+            <div className="flex-1 flex items-center justify-center relative">
+                <button
+                    onClick={() => onTabSelect('BACKPACK')}
+                    className={`absolute -top-5 w-14 h-14 rounded-full bg-gradient-to-br ${fabGradient} ${fabShadow}
+                        flex items-center justify-center border-4 border-[#0a0c10] text-white
+                        active:scale-95 transition-transform touch-manipulation [-webkit-tap-highlight-color:transparent]
+                        ${isBackpackActive ? `ring-2 ${fabRing}` : ''}`}
+                    title="背包"
+                >
+                    <Icons.Backpack size={24} />
+                </button>
+                {/* Ghost label below */}
+                <span className={`absolute bottom-1.5 text-[10px] font-bold tracking-wide transition-colors duration-200
+                    ${isBackpackActive ? accentColor : 'text-slate-600 opacity-80'}`}
+                >
+                    背包
+                </span>
+            </div>
+
+            <NavItem id="CHAR" icon={Icons.User} label="角色" />
+            <NavItem id="MORE" icon={Icons.Grid} label="更多" badge={activeTasks} />
         </div>
     );
 };

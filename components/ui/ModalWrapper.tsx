@@ -30,6 +30,7 @@ interface ModalWrapperProps {
     noBodyPadding?: boolean; // New prop to control internal padding
     hideHeader?: boolean;
     headerActions?: ReactNode;
+    bodyClassName?: string;
 }
 
 export const ModalWrapper: React.FC<ModalWrapperProps> = ({
@@ -44,7 +45,8 @@ export const ModalWrapper: React.FC<ModalWrapperProps> = ({
     footer,
     noBodyPadding = false,
     hideHeader = false,
-    headerActions
+    headerActions,
+    bodyClassName
 }) => {
     // ...refs and useEffect...
     const modalRef = useRef<HTMLDivElement>(null);
@@ -188,7 +190,8 @@ export const ModalWrapper: React.FC<ModalWrapperProps> = ({
                 {/* Body */}
                 <div className={clsx(
                     "relative z-10 flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar",
-                    !noBodyPadding && "p-6"
+                    !noBodyPadding && "p-6",
+                    bodyClassName
                 )}>
                     {children}
                 </div>

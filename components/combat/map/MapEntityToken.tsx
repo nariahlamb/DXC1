@@ -1,7 +1,7 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { BattleMapRow } from '../../../types/combat';
-import { Shield, Skull, Zap, Eye, Ghost } from 'lucide-react';
+import { Skull, Ghost } from 'lucide-react';
 
 interface MapEntityTokenProps {
   entity: BattleMapRow;
@@ -9,6 +9,7 @@ interface MapEntityTokenProps {
   onSelect?: (id: string) => void;
   gridUnit: number; // Size of one grid square in pixels
   isPlayer?: boolean;
+  coordinateBase?: 0 | 1;
 }
 
 export const MapEntityToken: React.FC<MapEntityTokenProps> = ({
@@ -16,15 +17,17 @@ export const MapEntityToken: React.FC<MapEntityTokenProps> = ({
   isSelected,
   onSelect,
   gridUnit,
-  isPlayer
+  isPlayer,
+  coordinateBase = 1
 }) => {
   const { UNIT_ID, 名称, 位置, 状态, 图标, 类型, 生命值 } = entity;
-  
-  // Calculate position in pixels
-  // Assuming x/y are 0-indexed grid coordinates
-  // Center the token in the cell
-  const x = 位置.x * gridUnit;
-  const y = 位置.y * gridUnit;
+  const [iconLoadFailed, setIconLoadFailed] = useState(false);
+
+  const normalizeCoord = (value: number): number => Math.max(0, coordinateBase === 1 ? value - 1 : value);
+
+  // Calculate position in pixels and center the token in the grid cell.
+  const x = normalizeCoord(位置.x) * gridUnit;
+  const y = normalizeCoord(位置.y) * gridUnit;
   const size = gridUnit * 0.8; // Token is 80% of cell size
   const offset = (gridUnit - size) / 2;
 
@@ -43,6 +46,20 @@ export const MapEntityToken: React.FC<MapEntityTokenProps> = ({
     if (!生命值 || !生命值.最大) return 100;
     return Math.max(0, Math.min(100, (生命值.当前 / 生命值.最大) * 100));
   }, [生命值]);
+
+  const resolvedIcon = useMemo(() => {
+    if (!图标 || typeof 图标 !== 'string') return undefined;
+    const icon = 图标.trim();
+    if (!icon) return undefined;
+    if (/^(https?:\/\/|data:)/i.test(icon)) return icon;
+    const diceBearMatch = icon.match(/^([a-z0-9_-]+)\s*:\s*(.+)$/i);
+    if (diceBearMatch) {
+      const style = diceBearMatch[1];
+      const seed = encodeURIComponent(diceBearMatch[2].trim());
+      return `https://api.dicebear.com/9.x/${style}/svg?seed=${seed}`;
+    }
+    return icon;
+  }, [图标]);
 
   return (
     <motion.div
@@ -87,12 +104,13 @@ export const MapEntityToken: React.FC<MapEntityTokenProps> = ({
         `}
       >
         {/* Avatar Image */}
-        {图标 ? (
+        {resolvedIcon && !iconLoadFailed ? (
           <img 
-            src={图标} 
+            src={resolvedIcon}
             alt={名称} 
             className="w-full h-full object-cover"
             draggable={false}
+            onError={() => setIconLoadFailed(true)}
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center bg-zinc-800 text-xs font-bold text-zinc-400 select-none">

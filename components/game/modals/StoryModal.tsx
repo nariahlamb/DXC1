@@ -8,9 +8,10 @@ interface StoryModalProps {
   isOpen: boolean;
   onClose: () => void;
   story: StoryState;
+  embedded?: boolean;
 }
 
-export const StoryModal: React.FC<StoryModalProps> = ({ isOpen, onClose, story }) => {
+export const StoryModal: React.FC<StoryModalProps> = ({ isOpen, onClose, story, embedded = false }) => {
   // Safe check for story object
   const safeStory = story || {
       主线: {
@@ -38,16 +39,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({ isOpen, onClose, story }
       里程碑: []
   };
 
-  return (
-    <ModalWrapper
-        isOpen={isOpen}
-        onClose={onClose}
-        title="Chronicle"
-        icon={<BookOpen size={20} />}
-        size="l"
-        theme="default"
-        className="flex flex-col"
-    >
+  const innerContent = (
         <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
             
             {/* Left Sidebar: Current Status */}
@@ -170,6 +162,21 @@ export const StoryModal: React.FC<StoryModalProps> = ({ isOpen, onClose, story }
                 </div>
             </div>
         </div>
+  );
+
+  if (embedded) return innerContent;
+
+  return (
+    <ModalWrapper
+        isOpen={isOpen}
+        onClose={onClose}
+        title="Chronicle"
+        icon={<BookOpen size={20} />}
+        size="l"
+        theme="default"
+        className="flex flex-col"
+    >
+        {innerContent}
     </ModalWrapper>
   );
 };

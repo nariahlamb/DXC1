@@ -18,6 +18,7 @@ import { useSettingsManager } from './gameLogic/settings';
 import { useMemorySummaryManager } from './gameLogic/memorySummary';
 import { getManagedJson, getSaveStorageKey, loadMemoryState, saveMemoryState, saveSlotToStorage, loadGlobalSystemSettings } from '../utils/storage/storageAdapter';
 import { parseMapStructure } from '../utils/mapStructure';
+import { reconcileEquipmentNameByInventory } from '../utils/equipmentLinking';
 import { applyTurnTransaction } from '../utils/taverndb/turnTransaction';
 import { replaceUserPlaceholders, replaceUserPlaceholdersDeep, resolvePlayerName } from '../utils/userPlaceholder';
 import {
@@ -66,7 +67,21 @@ const DEFAULT_CONTEXT_MODULES: ContextModuleConfig[] = [
     { id: 'm_social', type: 'SOCIAL_CONTEXT', name: '周边NPC', enabled: true, order: 4, params: { includeAttributes: ['appearance', 'status'], presentMemoryLimit: 30, absentMemoryLimit: 6, specialPresentMemoryLimit: 30, specialAbsentMemoryLimit: 12 } },
     { id: 'm_familia', type: 'FAMILIA_CONTEXT', name: '眷族信息', enabled: true, order: 5, params: {} },
     { id: 'm_inv', type: 'INVENTORY_CONTEXT', name: '背包/战利品', enabled: true, order: 6, params: { detailLevel: 'medium' } },
-    { id: 'm_phone', type: 'PHONE_CONTEXT', name: '手机/消息', enabled: true, order: 7, params: { perThreadLimit: 10, includeMoments: true, momentLimit: 6, includePublicPosts: true, forumLimit: 6 } },
+    {
+        id: 'm_phone',
+        type: 'PHONE_CONTEXT',
+        name: '手机/消息',
+        enabled: true,
+        order: 7,
+        params: {
+            perThreadLimit: 10,
+            includeMoments: true,
+            momentLimit: 6,
+            includePublicPosts: true,
+            forumLimit: 6,
+            excludeThreadTitles: ['公会导航服务', '健康统计助手', '健康服务助手']
+        }
+    },
     { id: 'm_combat', type: 'COMBAT_CONTEXT', name: '战斗数据', enabled: true, order: 8, params: {} }, 
     { id: 'm_task', type: 'TASK_CONTEXT', name: '任务列表', enabled: true, order: 9, params: {} },
     { id: 'm_story', type: 'STORY_CONTEXT', name: '剧情进度', enabled: true, order: 10, params: {} },
@@ -168,6 +183,167 @@ const normalizeLocationName = (value: unknown): string => {
         .replace(/[\s·•_\-()（）[\]【】,，.。:：]/g, '');
 };
 
+const TASK_RANKS: Task['评级'][] = ['E', 'D', 'C', 'B', 'A', 'S', 'SS', 'SSS'];
+
+const normalizeTaskStatus = (value: unknown): Task['状态'] => {
+    const text = String(value || '').trim().toLowerCase();
+    if (text === 'completed' || text === '已完成') return 'completed';
+    if (text === 'failed' || text === '失败' || text === '已失败') return 'failed';
+    return 'active';
+};
+
+const normalizeTaskRank = (value: unknown, fallback: Task['评级'] = 'E'): Task['评级'] => {
+    const text = String(value || '').trim().toUpperCase();
+    return (TASK_RANKS as string[]).includes(text) ? (text as Task['评级']) : fallback;
+};
+
+const normalizeTaskText = (value: unknown): string => {
+    let text = String(value || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[\s·•_\-()（）\[\]【】{}<>《》,，.。:：;；!?！？'"“”‘’、/\\]/g, '');
+    if (!text) return '';
+
+    const prefixes = ['已完成', '完成', '去完成', '前往', '进行', '开始', '继续', '执行', '请', '去'];
+    let changed = true;
+    while (changed && text.length > 1) {
+        changed = false;
+        for (const prefix of prefixes) {
+            if (text.startsWith(prefix) && text.length > prefix.length + 1) {
+                text = text.slice(prefix.length);
+                changed = true;
+            }
+        }
+    }
+
+    if (text.endsWith('任务') && text.length > 2) {
+        text = text.slice(0, -2);
+    }
+    return text;
+};
+
+const isTaskLikelyDuplicate = (left: Partial<Task> | null | undefined, right: Partial<Task> | null | undefined): boolean => {
+    if (!left || !right) return false;
+    const leftId = String(left.id || '').trim();
+    const rightId = String(right.id || '').trim();
+    if (leftId && rightId && leftId === rightId) return true;
+
+    const leftTitle = normalizeTaskText(left.标题);
+    const rightTitle = normalizeTaskText(right.标题);
+    if (leftTitle && rightTitle) {
+        if (leftTitle === rightTitle) return true;
+        if (Math.min(leftTitle.length, rightTitle.length) >= 4 && (leftTitle.includes(rightTitle) || rightTitle.includes(leftTitle))) {
+            return true;
+        }
+    }
+
+    const leftDesc = normalizeTaskText(left.描述);
+    const rightDesc = normalizeTaskText(right.描述);
+    if (leftDesc && rightDesc) {
+        if (leftDesc === rightDesc) return true;
+        if (Math.min(leftDesc.length, rightDesc.length) >= 8 && (leftDesc.includes(rightDesc) || rightDesc.includes(leftDesc))) {
+            return true;
+        }
+    }
+
+    if (leftTitle && rightDesc && Math.min(leftTitle.length, rightDesc.length) >= 4 && (leftTitle.includes(rightDesc) || rightDesc.includes(leftTitle))) {
+        return true;
+    }
+    if (rightTitle && leftDesc && Math.min(rightTitle.length, leftDesc.length) >= 4 && (rightTitle.includes(leftDesc) || leftDesc.includes(rightTitle))) {
+        return true;
+    }
+
+    return false;
+};
+
+const mergeTaskLogs = (baseLogs?: any[], incomingLogs?: any[]) => {
+    const merged: any[] = [];
+    const seen = new Set<string>();
+    const source = [
+        ...(Array.isArray(baseLogs) ? baseLogs : []),
+        ...(Array.isArray(incomingLogs) ? incomingLogs : [])
+    ];
+
+    source.forEach((entry) => {
+        if (!entry || typeof entry !== 'object') return;
+        const content = String((entry as any).内容 ?? '').trim();
+        const timestamp = String((entry as any).时间戳 ?? '').trim() || '未知';
+        if (!content) return;
+        const key = `${timestamp}::${content}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        merged.push({ ...(entry as any), 内容: content, 时间戳: timestamp });
+    });
+
+    return merged;
+};
+
+const getTaskStatusPriority = (status: Task['状态']) => {
+    if (status === 'completed') return 3;
+    if (status === 'failed') return 2;
+    return 1;
+};
+
+const normalizeTaskRecord = (task: Partial<Task>, nowTime: string): Task => {
+    const title = String(task.标题 || '').trim();
+    const desc = String(task.描述 || '').trim();
+    const safeTitle = title || (desc.length > 28 ? `${desc.slice(0, 28)}...` : desc) || '未命名任务';
+    const safeDesc = desc || safeTitle;
+    const safeStatus = normalizeTaskStatus(task.状态);
+    return {
+        id: String(task.id || '').trim() || generateLegacyId(),
+        标题: safeTitle,
+        描述: safeDesc,
+        状态: safeStatus,
+        奖励: String(task.奖励 || '').trim() || '待定',
+        评级: normalizeTaskRank(task.评级, 'E'),
+        接取时间: String(task.接取时间 || '').trim() || nowTime || '未知',
+        结束时间: task.结束时间 ? String(task.结束时间) : undefined,
+        截止时间: task.截止时间 ? String(task.截止时间) : undefined,
+        日志: mergeTaskLogs(undefined, task.日志)
+    };
+};
+
+const mergeTaskRecord = (baseTask: Task, incomingTask: Partial<Task>, nowTime: string): Task => {
+    const normalizedIncoming = normalizeTaskRecord(incomingTask, nowTime);
+    const baseStatus = normalizeTaskStatus(baseTask.状态);
+    const nextStatus = normalizeTaskStatus(normalizedIncoming.状态);
+    const status = getTaskStatusPriority(nextStatus) > getTaskStatusPriority(baseStatus) ? nextStatus : baseStatus;
+
+    return {
+        ...baseTask,
+        ...normalizedIncoming,
+        id: String(baseTask.id || normalizedIncoming.id || '').trim() || generateLegacyId(),
+        标题: String(baseTask.标题 || normalizedIncoming.标题 || '').trim() || '未命名任务',
+        描述: String(normalizedIncoming.描述 || baseTask.描述 || '').trim() || String(baseTask.标题 || normalizedIncoming.标题 || '任务').trim(),
+        状态: status,
+        奖励: String(normalizedIncoming.奖励 || baseTask.奖励 || '').trim() || '待定',
+        评级: normalizeTaskRank(normalizedIncoming.评级, normalizeTaskRank(baseTask.评级, 'E')),
+        接取时间: String(baseTask.接取时间 || normalizedIncoming.接取时间 || nowTime || '未知').trim() || '未知',
+        结束时间: normalizedIncoming.结束时间 || baseTask.结束时间,
+        截止时间: normalizedIncoming.截止时间 || baseTask.截止时间,
+        日志: mergeTaskLogs(baseTask.日志, normalizedIncoming.日志)
+    };
+};
+
+const dedupeTasks = (tasks: Task[] | undefined, nowTime: string): Task[] => {
+    if (!Array.isArray(tasks) || tasks.length === 0) return [];
+
+    const merged: Task[] = [];
+    tasks.forEach((rawTask) => {
+        if (!rawTask || typeof rawTask !== 'object') return;
+        const normalizedTask = normalizeTaskRecord(rawTask, nowTime);
+        const duplicateIndex = merged.findIndex((existingTask) => isTaskLikelyDuplicate(existingTask, normalizedTask));
+        if (duplicateIndex >= 0) {
+            merged[duplicateIndex] = mergeTaskRecord(merged[duplicateIndex], normalizedTask, nowTime);
+            return;
+        }
+        merged.push(normalizedTask);
+    });
+
+    return merged;
+};
+
 const isSameLocation = (a?: unknown, b?: unknown): boolean => {
     const na = normalizeLocationName(a);
     const nb = normalizeLocationName(b);
@@ -211,6 +387,34 @@ const classifyDurabilityAction = (input: string): DurabilityAction | null => {
     if (text.includes('防御姿态') || text.includes('防御') || text.includes('格挡')) return 'guard';
     if (text.includes('攻击') || text.includes('发起攻击') || text.includes('挥砍')) return 'attack';
     return null;
+};
+
+const reconcileEquipmentWithInventory = (state: GameState): GameState => {
+    const equipment = state?.角色?.装备;
+    const inventory = Array.isArray(state?.背包) ? state.背包 : [];
+    if (!equipment || inventory.length === 0) return state;
+
+    const normalizedSlots: Record<string, string> = {};
+    Object.entries(equipment).forEach(([slot, raw]) => {
+        if (typeof raw !== 'string') return;
+        const name = raw.trim();
+        if (!name) return;
+        normalizedSlots[slot] = name;
+    });
+
+    const reconciled = reconcileEquipmentNameByInventory(normalizedSlots, inventory);
+    if (!reconciled.changed) return state;
+
+    return {
+        ...state,
+        角色: {
+            ...state.角色,
+            装备: {
+                ...equipment,
+                ...reconciled.equipment
+            }
+        }
+    };
 };
 
 const applyDurabilityWear = (state: GameState, action: DurabilityAction): GameState => {
@@ -1446,6 +1650,8 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             // Preserve last known map/visuals for revisit context; clear only action cache
             nextState.战斗.上一次行动 = undefined;
         }
+        nextState = reconcileEquipmentWithInventory(nextState);
+        nextState.任务 = dedupeTasks(nextState.任务 as Task[] | undefined, nextState.游戏时间 || state.游戏时间 || '未知');
         nextState = ensureDerivedStats(nextState);
         return { newState: nextState, logs: systemLogs, hasError };
     };
@@ -1491,6 +1697,12 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         const mode = settings.aiConfig?.mode;
         return mode === 'separate';
     };
+    const shouldStripStoryPhoneWrites = () => isMicroserviceMode() && isPhoneApiConfigured(settings);
+    const stripPhoneCommands = (commands: TavernCommand[] = []) => (
+        Array.isArray(commands)
+            ? commands.filter(cmd => !(typeof cmd?.key === 'string' && cmd.key.startsWith('gameState.手机')))
+            : []
+    );
 
     const isServiceConfigured = (serviceKey: string) => {
         try {
@@ -2039,12 +2251,20 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             }
         }
 
+        const taskTimeRef = patched.游戏时间 || prevState.游戏时间 || '未知';
+        const normalizedPatchedTasks = dedupeTasks(Array.isArray(patched.任务) ? patched.任务 as Task[] : [], taskTimeRef);
+        if (JSON.stringify(normalizedPatchedTasks) !== JSON.stringify(patched.任务 || [])) {
+            patched = { ...patched, 任务: normalizedPatchedTasks };
+            appliedFallbacks.push('task-dedupe');
+        }
+
         // Fallback B: guide updated but no active task remains
         const hasActiveTask = Array.isArray(patched.任务) && patched.任务.some(t => t?.状态 === 'active');
         const guideTarget = patched.剧情?.引导?.当前目标?.trim();
         if (!hasActiveTask && guideTarget) {
             const tasks = Array.isArray(patched.任务) ? [...patched.任务] : [];
-            const hasSameActive = tasks.some(t => t?.状态 === 'active' && (t?.标题 === guideTarget || t?.描述 === guideTarget));
+            const guideTemplate: Partial<Task> = { 标题: guideTarget, 描述: guideTarget, 状态: 'active' };
+            const hasSameActive = tasks.some(t => t?.状态 === 'active' && isTaskLikelyDuplicate(t, guideTemplate));
             if (!hasSameActive) {
                 const id = generateNextId('Tsk', tasks as any[]);
                 tasks.push({
@@ -2060,7 +2280,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                         内容: `根据剧情引导自动生成任务：${guideTarget}`
                     }]
                 } as Task);
-                patched = { ...patched, 任务: tasks };
+                patched = { ...patched, 任务: dedupeTasks(tasks, taskTimeRef) };
                 appliedFallbacks.push('task-guide');
             }
         }
@@ -2580,7 +2800,11 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         const nextState = { ...state, 记忆: { ...state.记忆 } };
         const list = nextState.记忆.shortTerm || [];
         const nowTime = nextState.游戏时间 || '未知';
+        const noisyPhoneMarkers = ['公会导航服务', '健康统计助手', '健康服务助手'];
         entries.forEach(text => {
+            const line = String(text || '');
+            if (!line.trim()) return;
+            if (noisyPhoneMarkers.some(marker => line.includes(marker))) return;
             list.push({ content: text, timestamp: nowTime, turnIndex: nextState.回合数 || 0 });
         });
         nextState.记忆.shortTerm = list;
@@ -2881,8 +3105,9 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             const storyCommandsForService = filterStoryCommands(rawCommandsForService, useNarrativeOnlyPipeline);
 
             const phoneSyncEnabled = !!aiResponse.phone_sync_plan && isPhoneApiConfigured(settings);
-            let filteredCommandsForService = phoneSyncEnabled
-                ? storyCommandsForService.filter(cmd => !(typeof cmd?.key === 'string' && cmd.key.startsWith('gameState.手机')))
+            const shouldStripPhoneWrites = phoneSyncEnabled || shouldStripStoryPhoneWrites();
+            let filteredCommandsForService = shouldStripPhoneWrites
+                ? stripPhoneCommands(storyCommandsForService)
                 : storyCommandsForService;
 
             // A-011 FIX: In Microservice Mode, strip most World/Social writes to avoid clobbering.
@@ -2951,6 +3176,8 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     ipEnrichmentProfileId = enrichmentResult.profileId || '';
                 }
             }
+
+            newState = reconcileEquipmentWithInventory(newState);
 
             const newLogs: LogEntry[] = [];
             const aiLogGameTime = newState.游戏时间;
@@ -3867,8 +4094,9 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 setGameState(prev => {
                     const rawCommands = Array.isArray(aiResponse.tavern_commands) ? aiResponse.tavern_commands : [];
                     const phoneSyncEnabled = !!aiResponse.phone_sync_plan && isPhoneApiConfigured(settings);
-                    let commands = phoneSyncEnabled
-                        ? rawCommands.filter(cmd => !(typeof cmd?.key === 'string' && cmd.key.startsWith('gameState.手机')))
+                    const shouldStripPhoneWrites = phoneSyncEnabled || shouldStripStoryPhoneWrites();
+                    let commands = shouldStripPhoneWrites
+                        ? stripPhoneCommands(rawCommands)
                         : rawCommands;
 
                     if (isMapRequest) {
@@ -4222,13 +4450,15 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             Array.isArray(response?.tavern_commands) ? response.tavern_commands : []
         );
         const phoneSyncEnabled = !!(response as any)?.phone_sync_plan && isPhoneApiConfigured(settings);
-        const commands = phoneSyncEnabled
-            ? rawCommands.filter(cmd => !(typeof cmd?.key === 'string' && cmd.key.startsWith('gameState.手机')))
+        const shouldStripPhoneWrites = phoneSyncEnabled || shouldStripStoryPhoneWrites();
+        const commands = shouldStripPhoneWrites
+            ? stripPhoneCommands(rawCommands)
             : rawCommands;
         let { newState } = applyCommandsWithTurnTransaction(state, commands);
         if ((state.回合数 || 1) <= 1) {
             newState = applyFamousIpFirstTurnEnrichment(newState).state;
         }
+        newState = reconcileEquipmentWithInventory(newState);
         const aiLogGameTime = newState.游戏时间;
 
         if (!newState.记忆.shortTerm) newState.记忆.shortTerm = [];

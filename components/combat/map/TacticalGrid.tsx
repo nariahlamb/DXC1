@@ -1,8 +1,8 @@
 import React, { useRef, useState, useEffect, useMemo } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { AnimatePresence } from 'framer-motion';
 import { BattleMapRow, MapVisuals } from '../../../types/combat';
 import { MapEntityToken } from './MapEntityToken';
-import { ZoomIn, ZoomOut, Maximize, Move } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize } from 'lucide-react';
 
 interface TacticalGridProps {
   mapVisuals?: MapVisuals;
@@ -20,10 +20,67 @@ export const TacticalGrid: React.FC<TacticalGridProps> = ({
   className = ''
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  
-  // Default map size: 20x20 if not specified
-  const mapWidth = mapVisuals?.地图尺寸.宽度 || 20;
-  const mapHeight = mapVisuals?.地图尺寸.高度 || 20;
+
+  const sanitizedBattleMap = useMemo(() => {
+    return battleMap.map((row) => {
+      if (!row || !row.位置) return row;
+      // Robust parsing: handle "(1,2)" or "1" or 1
+      const parseCoord = (val: any) => {
+        if (typeof val === 'number') return val;
+        if (typeof val === 'string') {
+          // Remove parens and whitespace if present
+          const clean = val.replace(/[()]/g, '').trim();
+          return Number(clean);
+        }
+        return NaN;
+      };
+
+      const x = parseCoord(row.位置.x);
+      const y = parseCoord(row.位置.y);
+      return {
+        ...row,
+        位置: {
+          ...row.位置,
+          x: Number.isFinite(x) ? x : 0,
+          y: Number.isFinite(y) ? y : 0
+        }
+      };
+    });
+  }, [battleMap]);
+
+  const coordinateBase = useMemo<0 | 1>(() => {
+    const points = sanitizedBattleMap
+      .map((row) => row?.位置)
+      .filter((pos): pos is { x: number; y: number } => !!pos && Number.isFinite(pos.x) && Number.isFinite(pos.y));
+    if (points.length === 0) return 1;
+    const minX = Math.min(...points.map((pos) => pos.x));
+    const minY = Math.min(...points.map((pos) => pos.y));
+    return minX >= 1 && minY >= 1 ? 1 : 0;
+  }, [sanitizedBattleMap]);
+
+  const toGridCoord = (value: number): number => Math.max(0, coordinateBase === 1 ? value - 1 : value);
+
+  const inferredMapSize = useMemo(() => {
+    const points = sanitizedBattleMap
+      .map((row) => row?.位置)
+      .filter((pos): pos is { x: number; y: number } => !!pos && Number.isFinite(pos.x) && Number.isFinite(pos.y));
+    if (points.length === 0) {
+      return { width: 20, height: 20 };
+    }
+
+    const maxX = Math.max(...points.map((pos) => toGridCoord(pos.x)));
+    const maxY = Math.max(...points.map((pos) => toGridCoord(pos.y)));
+    return {
+      width: Math.max(20, maxX + 2),
+      height: Math.max(20, maxY + 2)
+    };
+  }, [sanitizedBattleMap, coordinateBase]);
+
+  // Default map size fallback from battle rows when visuals are missing/incomplete
+  const visualWidth = Number(mapVisuals?.地图尺寸?.宽度);
+  const visualHeight = Number(mapVisuals?.地图尺寸?.高度);
+  const mapWidth = Number.isFinite(visualWidth) && visualWidth > 0 ? Math.round(visualWidth) : inferredMapSize.width;
+  const mapHeight = Number.isFinite(visualHeight) && visualHeight > 0 ? Math.round(visualHeight) : inferredMapSize.height;
   const GRID_SIZE = 60; // Base pixel size of one grid cell
   
   const [scale, setScale] = useState(1);
@@ -32,19 +89,18 @@ export const TacticalGrid: React.FC<TacticalGridProps> = ({
   const lastPos = useRef({ x: 0, y: 0 });
 
   const staticEntities = useMemo(() => {
-    return battleMap.filter((entity) => {
+    return sanitizedBattleMap.filter((entity) => {
       if (entity.类型 === '障碍物' || entity.类型 === '地形') return true;
-      const sized = (entity as any).尺寸;
-      const hasHp = !!entity.生命值;
-      return !!sized && !hasHp && entity.类型 !== '玩家' && entity.类型 !== '敌人' && entity.类型 !== '友方';
+      const text = `${entity.名称 || ''} ${entity.描述 || ''} ${(entity.状态效果 || []).join(' ')}`.toLowerCase();
+      return /wall|墙|掩体|障碍|terrain|地形|zone|区域|法术|陷阱/.test(text);
     });
-  }, [battleMap]);
+  }, [sanitizedBattleMap]);
 
   const staticIds = useMemo(() => new Set(staticEntities.map(entity => entity.UNIT_ID)), [staticEntities]);
 
   const tokenEntities = useMemo(
-    () => battleMap.filter(entity => !staticIds.has(entity.UNIT_ID)),
-    [battleMap, staticIds]
+    () => sanitizedBattleMap.filter(entity => !staticIds.has(entity.UNIT_ID)),
+    [sanitizedBattleMap, staticIds]
   );
 
   // Reset view when map changes significantly
@@ -148,12 +204,10 @@ export const TacticalGrid: React.FC<TacticalGridProps> = ({
         style={{ backgroundImage: 'url("data:image/svg+xml,%3Csvg viewBox=\'0 0 200 200\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cfilter id=\'noiseFilter\'%3E%3CfeTurbulence type=\'fractalNoise\' baseFrequency=\'0.65\' numOctaves=\'3\' stitchTiles=\'stitch\'/%3E%3C/filter%3E%3Crect width=\'100%25\' height=\'100%25\' filter=\'url(%23noiseFilter)\'/%3E%3C/svg%3E")' }} 
       />
 
-      <div 
-        className="width-hull height-full transform-gpu transition-transform duration-75 cursor-move origin-center"
+      <div
+        className="absolute inset-0 transform-gpu transition-transform duration-75 cursor-move origin-center"
         style={{ 
           transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
-          width: '100%',
-          height: '100%',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center'
@@ -188,8 +242,8 @@ export const TacticalGrid: React.FC<TacticalGridProps> = ({
               {mapVisuals?.特殊区域?.map((zone, i) => (
                   <circle 
                     key={i}
-                    cx={zone.位置.x * GRID_SIZE + GRID_SIZE/2}
-                    cy={zone.位置.y * GRID_SIZE + GRID_SIZE/2}
+                    cx={toGridCoord(zone.位置.x) * GRID_SIZE + GRID_SIZE/2}
+                    cy={toGridCoord(zone.位置.y) * GRID_SIZE + GRID_SIZE/2}
                     r={(zone.范围 || 1) * GRID_SIZE}
                     fill="rgba(234, 179, 8, 0.1)" // Yellowish for danger/special
                     stroke="rgba(234, 179, 8, 0.3)"
@@ -203,8 +257,8 @@ export const TacticalGrid: React.FC<TacticalGridProps> = ({
                 const style = getTerrainStyle(entity);
                 const widthPx = size.width * GRID_SIZE;
                 const heightPx = size.height * GRID_SIZE;
-                const x = entity.位置.x * GRID_SIZE + 2;
-                const y = entity.位置.y * GRID_SIZE + 2;
+                const x = toGridCoord(entity.位置.x) * GRID_SIZE + 2;
+                const y = toGridCoord(entity.位置.y) * GRID_SIZE + 2;
                 return (
                   <g key={`static-${entity.UNIT_ID}`}>
                     <rect
@@ -240,6 +294,7 @@ export const TacticalGrid: React.FC<TacticalGridProps> = ({
                   key={entity.UNIT_ID}
                   entity={entity}
                   gridUnit={GRID_SIZE}
+                  coordinateBase={coordinateBase}
                   isSelected={selectedId === entity.UNIT_ID}
                   onSelect={onSelect}
                   isPlayer={entity.类型 === '玩家'} 

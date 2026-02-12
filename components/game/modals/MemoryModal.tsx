@@ -9,9 +9,10 @@ interface MemoryModalProps {
   memory: MemorySystem;
   logs?: LogEntry[]; 
   onUpdateMemory: (newMemory: MemorySystem) => void;
+  embedded?: boolean;
 }
 
-export const MemoryModal: React.FC<MemoryModalProps> = ({ isOpen, onClose, memory, logs = [], onUpdateMemory }) => {
+export const MemoryModal: React.FC<MemoryModalProps> = ({ isOpen, onClose, memory, logs = [], onUpdateMemory, embedded = false }) => {
   const [localMemory, setLocalMemory] = useState<MemorySystem>(memory);
 
   useEffect(() => {
@@ -142,6 +143,59 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({ isOpen, onClose, memor
       );
   };
 
+  const memoryContent = (
+    <div className="flex-1 p-4 md:p-6 overflow-y-auto custom-scrollbar bg-[#0f0f12]">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 h-full">
+            <InstantMemoryView />
+
+            <MemoryListEditor 
+                title="2. Short Term (Context)"
+                list={localMemory.shortTerm}
+                onChange={(l) => handleUpdateList('shortTerm', l)}
+                placeholder="Recent conversation summaries..."
+                isObject
+            />
+
+            <MemoryListEditor 
+                title="3. Medium Term (Episode)"
+                list={localMemory.mediumTerm}
+                onChange={(l) => handleUpdateList('mediumTerm', l)}
+                placeholder="Summarized events of the current period..."
+            />
+
+            <MemoryListEditor 
+                title="4. Long Term (Facts)"
+                list={localMemory.longTerm}
+                onChange={(l) => handleUpdateList('longTerm', l)}
+                placeholder="Critical facts, relationships, world lore..."
+            />
+        </div>
+    </div>
+  );
+
+  const footerContent = (
+    <div className="flex justify-between items-center w-full">
+        <div className="text-[10px] text-zinc-600 font-mono">
+            WARNING: MEMORY MODIFICATION MAY CAUSE INSTABILITY.
+        </div>
+        <button 
+            onClick={handleSave}
+            className="flex items-center gap-2 bg-purple-900/20 text-purple-300 border border-purple-900/50 px-4 py-1.5 hover:bg-purple-900/40 transition-colors uppercase font-bold text-xs rounded-sm"
+        >
+            <Save size={14} /> Save Changes
+        </button>
+    </div>
+  );
+
+  if (embedded) return (
+    <div className="flex flex-col h-full">
+        {memoryContent}
+        <div className="shrink-0 px-4 py-3 border-t border-white/5 bg-black/20">
+            {footerContent}
+        </div>
+    </div>
+  );
+
   return (
     <ModalWrapper
         isOpen={isOpen}
@@ -150,48 +204,10 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({ isOpen, onClose, memor
         icon={<Brain size={20} />}
         size="l"
         theme="default"
-        footer={
-            <div className="flex justify-between items-center w-full">
-                <div className="text-[10px] text-zinc-600 font-mono">
-                    WARNING: MEMORY MODIFICATION MAY CAUSE INSTABILITY.
-                </div>
-                <button 
-                    onClick={handleSave}
-                    className="flex items-center gap-2 bg-purple-900/20 text-purple-300 border border-purple-900/50 px-4 py-1.5 hover:bg-purple-900/40 transition-colors uppercase font-bold text-xs rounded-sm"
-                >
-                    <Save size={14} /> Save Changes
-                </button>
-            </div>
-        }
+        footer={footerContent}
         className="flex flex-col"
     >
-        <div className="flex-1 p-4 md:p-6 overflow-y-auto custom-scrollbar bg-[#0f0f12]">
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 h-full">
-                <InstantMemoryView />
-
-                <MemoryListEditor 
-                    title="2. Short Term (Context)"
-                    list={localMemory.shortTerm}
-                    onChange={(l) => handleUpdateList('shortTerm', l)}
-                    placeholder="Recent conversation summaries..."
-                    isObject
-                />
-
-                <MemoryListEditor 
-                    title="3. Medium Term (Episode)"
-                    list={localMemory.mediumTerm}
-                    onChange={(l) => handleUpdateList('mediumTerm', l)}
-                    placeholder="Summarized events of the current period..."
-                />
-
-                <MemoryListEditor 
-                    title="4. Long Term (Facts)"
-                    list={localMemory.longTerm}
-                    onChange={(l) => handleUpdateList('longTerm', l)}
-                    placeholder="Critical facts, relationships, world lore..."
-                />
-            </div>
-        </div>
+        {memoryContent}
     </ModalWrapper>
   );
 };

@@ -532,7 +532,7 @@ export const CombatPanel: React.FC<CombatPanelProps> = ({
       <div className="flex-1 min-h-0 p-2 md:p-4">
         <div className="h-full min-h-0 rounded-2xl border border-amber-400/40 bg-[linear-gradient(150deg,rgba(48,18,12,.95),rgba(10,8,14,.92))] shadow-[0_20px_60px_rgba(0,0,0,.45)] flex flex-col overflow-hidden relative">
           <header className="shrink-0 border-b border-amber-400/25 px-3 md:px-5 py-3 bg-[linear-gradient(90deg,rgba(96,30,22,.85),rgba(40,18,26,.78),rgba(16,16,20,.78))]">
-            <div className="flex items-start justify-between gap-3">
+            <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex items-center gap-3">
                   <div className="w-12 h-12 rounded-full border-2 border-amber-300/70 bg-black/50 flex items-center justify-center text-amber-200 font-bold text-lg">D20</div>
@@ -549,9 +549,9 @@ export const CombatPanel: React.FC<CombatPanelProps> = ({
                 </div>
               </div>
 
-              <div className="shrink-0 flex items-center gap-2 md:gap-3 text-[11px]">
+              <div className="flex flex-wrap items-center gap-2 md:gap-3 text-[11px]">
                 <div className="px-2.5 py-1 rounded-full border border-amber-500/40 bg-black/35 text-amber-100">Round {currentRound}</div>
-                <div className="px-2.5 py-1 rounded-full border border-cyan-500/40 bg-cyan-950/30 text-cyan-100 truncate max-w-[170px]">当前行动: {currentActor}</div>
+                <div className="px-2.5 py-1 rounded-full border border-cyan-500/40 bg-cyan-950/30 text-cyan-100 truncate max-w-full lg:max-w-[220px]">当前行动: {currentActor}</div>
                 <button
                   type="button"
                   onClick={() => setShowNpcDrawer(true)}
@@ -564,13 +564,13 @@ export const CombatPanel: React.FC<CombatPanelProps> = ({
             </div>
           </header>
 
-          <div className="flex-1 min-h-0 p-3 md:p-4 grid grid-cols-1 xl:grid-cols-[1.05fr_1.25fr] gap-3">
+          <div className="flex-1 min-h-0 p-3 md:p-4 grid grid-cols-1 2xl:grid-cols-[1.05fr_1.25fr] gap-3 overflow-y-auto custom-scrollbar">
             <section className="min-h-0 flex flex-col gap-3">
-              <div className={`${panelShell} p-2 flex-1 min-h-[280px] md:min-h-[360px]`}>
+              <div className={`${panelShell} p-2 flex-1 min-h-[320px] md:min-h-[400px] overflow-hidden`}>
                 {hasMapData ? (
                   <TacticalGrid
                     mapVisuals={combatState.视觉}
-                    battleMap={effectiveBattleMap}
+                    battleMap={effectiveBattleMap as any}
                     selectedId={selectedEnemyId}
                     onSelect={setSelectedEnemyId}
                     className="rounded-lg"
@@ -803,6 +803,10 @@ export const CombatPanel: React.FC<CombatPanelProps> = ({
           )}
         </div>
       </div>
+
+
+
+
 
       <details className="shrink-0 border-t border-amber-900/40 bg-black/35">
         <summary className="list-none cursor-pointer px-4 py-2 text-xs uppercase tracking-[0.18em] text-amber-200/80 hover:text-amber-100 select-none">

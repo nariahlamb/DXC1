@@ -328,6 +328,19 @@ export const constructPhoneContext = (phoneState: PhoneState | undefined, params
     const targetFilter = Array.isArray(params?.targets) && params.targets.length > 0 ? new Set(params.targets) : null;
     const targetLimits = params?.targetLimits || {};
     const playerName = params?.playerName || 'Player';
+    const normalizeText = (value: unknown) => String(value || '')
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, '');
+    const excludedThreadTitles = Array.isArray(params?.excludeThreadTitles)
+        ? params.excludeThreadTitles.map((v: any) => String(v || '').trim()).filter(Boolean)
+        : [];
+    const excludedTitleTokens = excludedThreadTitles.map(normalizeText).filter(Boolean);
+    const shouldExcludeThreadLike = (value: unknown) => {
+        const normalized = normalizeText(value);
+        if (!normalized) return false;
+        return excludedTitleTokens.some(token => normalized.includes(token) || token.includes(normalized));
+    };
 
     const getSortValue = (m: PhoneMessage) => {
         if (typeof m.timestampValue === 'number') return m.timestampValue;
@@ -355,6 +368,7 @@ export const constructPhoneContext = (phoneState: PhoneState | undefined, params
             if (applyFilter && targetFilter && !targetFilter.has(t.标题)) return;
             const limitOverride = typeof targetLimits?.[t.标题] === 'number' ? targetLimits[t.标题] : perThreadLimit;
             const messages = Array.isArray(t.消息) ? t.消息.slice().sort((a, b) => getSortValue(a) - getSortValue(b)) : [];
+            if (shouldExcludeThreadLike(t.标题) || messages.some(m => shouldExcludeThreadLike(m.发送者))) return;
             const trimmed = limitOverride > 0 ? messages.slice(-limitOverride) : messages;
             if (trimmed.length === 0) return;
             output += `- ${t.标题} (${t.类型})\n`;

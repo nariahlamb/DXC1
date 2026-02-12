@@ -1,10 +1,11 @@
 import React, { useState, useMemo } from 'react';
-import { Search, SlidersHorizontal, Package, Sparkles, X, Filter } from 'lucide-react';
+import { Search, Package, X, Filter } from 'lucide-react';
 import { InventoryItem } from '../../../types';
 import { InventoryItemCard, getRarityConfig, getItemIcon } from '../InventoryItemCard';
 import { getItemCategory, getQualityLabel, getTypeLabel, isWeaponItem, isArmorItem, getDefaultEquipSlot, getQualityRank } from '../../../utils/itemUtils';
 import clsx from 'clsx';
 import { BaseButton } from '../../ui/base/BaseButton';
+import { UnifiedItemDetailSections } from '../UnifiedItemDetailSections';
 
 interface InventoryViewProps {
   items: InventoryItem[];
@@ -231,32 +232,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                                  </div>
                              </div>
 
-                             {/* Stats Block */}
-                             {(selectedItem.攻击力 || selectedItem.防御力 || selectedItem.恢复量) && (
-                                 <div className="grid grid-cols-2 gap-3">
-                                    {selectedItem.攻击力 && <StatBox label="攻击" value={`+${selectedItem.攻击力}`} type="atk" />}
-                                    {selectedItem.防御力 && <StatBox label="防御" value={`+${selectedItem.防御力}`} type="def" />}
-                                    {selectedItem.恢复量 && <StatBox label="恢复" value={`${selectedItem.恢复量}`} type="heal" />}
-                                 </div>
-                             )}
-
-                             {/* Description */}
-                             <div className="relative pl-4 border-l-2 border-white/10 py-1">
-                                 <p className="text-sm text-content-secondary leading-relaxed font-serif italic opacity-90">
-                                     {selectedItem.描述 || 'No data available.'}
-                                 </p>
-                             </div>
-
-                             {/* Special Effects */}
-                             {selectedItem.魔剑 && (
-                                 <div className="p-4 rounded-lg bg-purple-900/10 border border-purple-500/20 space-y-2">
-                                     <div className="flex items-center gap-2 text-xs font-bold text-purple-400 uppercase tracking-wider">
-                                         <Sparkles size={12} /> 附魔
-                                     </div>
-                                     <div className="font-bold text-sm text-purple-200">{selectedItem.魔剑.魔法名称}</div>
-                                     <div className="text-xs text-purple-300/70 leading-relaxed">{selectedItem.魔剑.备注}</div>
-                                 </div>
-                             )}
+                             <UnifiedItemDetailSections item={selectedItem} />
 
                              {/* Action Footer */}
                              <div className="pt-6 mt-auto">
@@ -302,16 +278,3 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   );
 };
 
-const StatBox = ({ label, value, type }: { label: string, value: string, type: 'atk' | 'def' | 'heal' }) => {
-    const colors = {
-        atk: 'text-red-400 border-red-500/20 bg-red-500/5',
-        def: 'text-blue-400 border-blue-500/20 bg-blue-500/5',
-        heal: 'text-emerald-400 border-emerald-500/20 bg-emerald-500/5'
-    };
-    return (
-        <div className={clsx("flex flex-col items-center p-3 rounded border", colors[type])}>
-            <span className="text-[10px] font-bold uppercase tracking-widest opacity-70 mb-1">{label}</span>
-            <span className="font-mono text-lg font-bold">{value}</span>
-        </div>
-    );
-};

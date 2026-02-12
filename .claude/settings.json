@@ -1,0 +1,12 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "commands": [
+          "cca-roles-hook"
+        ],
+        "matcher": ".*"
+      }
+    ]
+  }
+}

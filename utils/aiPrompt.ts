@@ -211,7 +211,16 @@ export const generateSingleModuleContext = (mod: ContextModuleConfig, gameState:
                 mod.params
             );
         case 'PHONE_CONTEXT':
-            return constructPhoneContext(gameState.手机, { ...mod.params, playerName: gameState.角色?.姓名 || 'Player' });
+            return constructPhoneContext(gameState.手机, {
+                ...mod.params,
+                playerName: gameState.角色?.姓名 || 'Player',
+                excludeThreadTitles: Array.from(new Set([
+                    '公会导航服务',
+                    '健康统计助手',
+                    '健康服务助手',
+                    ...(Array.isArray(mod.params?.excludeThreadTitles) ? mod.params.excludeThreadTitles : [])
+                ]))
+            });
         case 'TASK_CONTEXT':
             return constructTaskContext(gameState.任务, mod.params);
         case 'FAMILIA_CONTEXT':

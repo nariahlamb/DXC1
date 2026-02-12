@@ -157,6 +157,16 @@ const parseObjectLike = (value: unknown): Record<string, any> | null => {
 };
 
 const parseLegacyPoint = (value: unknown): { x: number; y: number } | null => {
+    if (typeof value === 'string') {
+        const tupleMatch = value.trim().match(/^\(?\s*(-?\d+)\s*[,，]\s*(-?\d+)\s*\)?$/);
+        if (tupleMatch) {
+            const x = Number(tupleMatch[1]);
+            const y = Number(tupleMatch[2]);
+            if (Number.isFinite(x) && Number.isFinite(y)) {
+                return { x: Math.round(x), y: Math.round(y) };
+            }
+        }
+    }
     const obj = parseObjectLike(value);
     if (!obj) return null;
     const x = toFiniteInt(obj.x ?? obj.X ?? obj.col ?? obj.Col ?? obj.column ?? obj.列);
@@ -166,6 +176,16 @@ const parseLegacyPoint = (value: unknown): { x: number; y: number } | null => {
 };
 
 const parseLegacySize = (value: unknown): { w: number; h: number } | null => {
+    if (typeof value === 'string') {
+        const sizeMatch = value.trim().match(/^(\d+)\s*[xX×]\s*(\d+)$/);
+        if (sizeMatch) {
+            const w = Number(sizeMatch[1]);
+            const h = Number(sizeMatch[2]);
+            if (Number.isFinite(w) && Number.isFinite(h)) {
+                return { w: Math.max(1, Math.round(w)), h: Math.max(1, Math.round(h)) };
+            }
+        }
+    }
     const obj = parseObjectLike(value);
     if (!obj) return null;
     const w = toFiniteInt(obj.w ?? obj.W ?? obj.width ?? obj.宽度);
@@ -175,6 +195,16 @@ const parseLegacySize = (value: unknown): { w: number; h: number } | null => {
 };
 
 const parseLegacyMapSize = (value: unknown): { 宽度: number; 高度: number } | null => {
+    if (typeof value === 'string') {
+        const sizeMatch = value.trim().match(/^(\d+)\s*[xX×]\s*(\d+)$/);
+        if (sizeMatch) {
+            const width = Number(sizeMatch[1]);
+            const height = Number(sizeMatch[2]);
+            if (Number.isFinite(width) && Number.isFinite(height)) {
+                return { 宽度: Math.max(1, Math.round(width)), 高度: Math.max(1, Math.round(height)) };
+            }
+        }
+    }
     const obj = parseObjectLike(value);
     if (!obj) return null;
     const width = toFiniteInt(obj.w ?? obj.W ?? obj.width ?? obj.宽度 ?? obj.x);
@@ -409,7 +439,11 @@ export function handleUpsertBattleMapRows(
         }
         seen.add(row.UNIT_ID);
         if (typeof width === 'number' && typeof height === 'number') {
-            if (row.位置?.x < 0 || row.位置?.y < 0 || row.位置?.x >= width || row.位置?.y >= height) {
+            const x = row.位置?.x;
+            const y = row.位置?.y;
+            const inZeroBased = x >= 0 && y >= 0 && x < width && y < height;
+            const inOneBased = x >= 1 && y >= 1 && x <= width && y <= height;
+            if (!inZeroBased && !inOneBased) {
                 const msg = pushMsg(pushSystemMessage, `坐标超出地图范围 (${row.UNIT_ID} @ ${row.位置?.x},${row.位置?.y})`);
                 return { success: false, error: msg };
             }
