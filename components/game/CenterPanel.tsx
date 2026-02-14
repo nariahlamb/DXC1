@@ -10,6 +10,7 @@ import { GameInput } from './center/GameInput';
 import { EditLogModal } from './center/EditLogModal';
 import { collectTaskRelatedLogs } from '../../utils/ui/logTaskLinking';
 import { usePerformanceMode } from '../../hooks/usePerformanceMode';
+import { getProcessingStageLabel, resolveProcessingStage } from '../../utils/ui/processingStage';
 
 interface CenterPanelProps {
   logs: LogEntry[];
@@ -26,6 +27,7 @@ interface CenterPanelProps {
   onPlayerAction: (action: 'attack' | 'skill' | 'guard' | 'escape' | 'talk' | 'item', payload?: any) => void;
   isProcessing?: boolean;
   isStreaming?: boolean;
+  isPhoneProcessing?: boolean;
   commandQueue?: { id: string, text: string, undoAction?: () => void }[];
   onRemoveCommand?: (id: string) => void;
   
@@ -71,6 +73,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
     onPlayerAction,
     isProcessing,
     isStreaming,
+    isPhoneProcessing,
     lastRawResponse,
     lastThinking,
     commandQueue = [],
@@ -199,6 +202,12 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
   const hasMetaPanels = !!(dicePool?.length || encounters?.length || logSummaries?.length || logOutlines?.length || structuredOptions.length || hasResolutionEvents || hasActionEconomy || hasBattleMapPreview);
   // UX preference: hide the floating "battle intel" block above input.
   const showBattleIntelPanel = false;
+  const processingStage = resolveProcessingStage({
+      isProcessing: !!isProcessing,
+      isStreaming: !!isStreaming,
+      isPhoneProcessing: !!isPhoneProcessing
+  });
+  const processingStageLabel = getProcessingStageLabel(processingStage);
   const hasDndProfile = !!(playerStats.DND档案 || playerStats.dndProfile);
   const latestResolutionEvent = hasResolutionEvents && combatState.判定事件
       ? combatState.判定事件[combatState.判定事件.length - 1]
@@ -626,7 +635,9 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                           <Eye size={18} className={reduceMotion ? '' : 'animate-pulse'} />
                       </div>
                   </div>
-                  <span className={`font-display text-xl uppercase tracking-widest ${reduceMotion ? '' : 'animate-pulse'}`}>处理中...</span>
+                  <span className={`font-display text-xl uppercase tracking-widest ${reduceMotion ? '' : 'animate-pulse'}`}>
+                      {processingStageLabel || '处理中...'}
+                  </span>
               </div>
           </div>
       )}
@@ -873,7 +884,9 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
         ) : isStreaming && isProcessing ? (
             <div className={`flex gap-3 items-center justify-center p-8 opacity-60 animate-pulse ${textColor}`}>
                 <Loader2 size={20} className="animate-spin text-hestia-blue-400" />
-                <span className="text-xs font-mono tracking-widest text-hestia-blue-200">初始化数据流...</span>
+                <span className="text-xs font-mono tracking-widest text-hestia-blue-200">
+                    {processingStage === 'generating' ? processingStageLabel : '初始化数据流...'}
+                </span>
             </div>
         ) : null}
 
@@ -1072,6 +1085,8 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
           onReroll={onReroll}
           onStopInteraction={onStopInteraction}
           isProcessing={!!isProcessing}
+          isStreaming={!!isStreaming}
+          isPhoneProcessing={!!isPhoneProcessing}
           combatState={combatState}
           commandQueue={commandQueue}
           onRemoveCommand={onRemoveCommand}

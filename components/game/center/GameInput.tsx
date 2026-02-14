@@ -1,12 +1,15 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Command, X, RotateCcw, Loader2, Square, ArrowUp } from 'lucide-react';
 import { CombatState } from '../../../types';
+import { getProcessingStageLabel, resolveProcessingStage } from '../../../utils/ui/processingStage';
 
 interface GameInputProps {
   onSendMessage: (msg: string) => void;
   onReroll?: () => void;
   onStopInteraction?: () => void;
   isProcessing: boolean;
+  isStreaming?: boolean;
+  isPhoneProcessing?: boolean;
   combatState: CombatState;
   commandQueue: { id: string, text: string, undoAction?: () => void }[];
   onRemoveCommand?: (id: string) => void;
@@ -22,6 +25,8 @@ export const GameInput: React.FC<GameInputProps> = ({
     onReroll,
     onStopInteraction,
     isProcessing,
+    isStreaming = false,
+    isPhoneProcessing = false,
     combatState,
     commandQueue,
     onRemoveCommand,
@@ -127,8 +132,14 @@ export const GameInput: React.FC<GameInputProps> = ({
         if (onStopInteraction) onStopInteraction();
     };
 
+    const processingStageLabel = getProcessingStageLabel(resolveProcessingStage({
+        isProcessing,
+        isStreaming,
+        isPhoneProcessing
+    }));
+
     const inputPlaceholder = isProcessing
-        ? "处理中..."
+        ? (processingStageLabel || '处理中...')
         : combatState.是否战斗中
             ? (enableCombatUI ? "战斗中 | 输入文字进行自由行动..." : "战斗模式 | 请输入指令...")
             : "你打算做什么？";
@@ -200,7 +211,7 @@ export const GameInput: React.FC<GameInputProps> = ({
                     <div className="flex justify-end mb-1 opacity-0 group-hover:opacity-100 transition-opacity absolute -top-6 right-0">
                         {isProcessing && (
                             <span className="text-[10px] text-zinc-400 animate-pulse font-mono tracking-widest">
-                                AI GENERATING...
+                                {processingStageLabel ? `${processingStageLabel}...` : 'AI GENERATING...'}
                             </span>
                         )}
                     </div>
