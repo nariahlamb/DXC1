@@ -158,7 +158,8 @@ export const LogEntryItem = React.memo<LogEntryProps>(({
 
     const rawSenderName = String(log.sender ?? '').trim();
     const inferredSender = rawSenderName ? '' : inferSpeakerFromText(content);
-    const senderName = rawSenderName || inferredSender || '旁白';
+    // 兼容：sender 为空时按“未知 NPC”渲染（否则会被当作旁白分支）。
+    const senderName = rawSenderName || inferredSender || '未知';
     const senderKey = senderName.toLowerCase();
     const npcNameExactSet = new Set((confidants || []).map((c: any) => String(c?.姓名 || '').trim()).filter(Boolean));
     const npcNameLowerSet = new Set((confidants || []).map((c: any) => String(c?.姓名 || '').trim().toLowerCase()).filter(Boolean));
@@ -213,10 +214,18 @@ export const LogEntryItem = React.memo<LogEntryProps>(({
                     const trimmed = paragraph.trim();
                     if (!trimmed) return <div key={idx} className={isNarrator ? "h-1 md:h-0.5" : "h-4 md:h-3"} />;
                     const isJudge = trimmed.startsWith('【判定】');
+                    const isKeyLine = trimmed.includes('关键') || trimmed.includes('好感度');
                     if (isJudge) {
                         return (
                             <div key={idx} className="px-2 py-1 border border-blue-600/50 bg-blue-950/40 text-blue-200 font-mono tracking-widest text-[11px] uppercase">
                                 {trimmed}
+                            </div>
+                        );
+                    }
+                    if (isKeyLine) {
+                        return (
+                            <div key={idx} className="px-2 py-1 border border-amber-500/40 bg-amber-950/20 rounded">
+                                {formatLine(paragraph)}
                             </div>
                         );
                     }

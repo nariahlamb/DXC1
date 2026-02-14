@@ -136,6 +136,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
   const [jumpHint, setJumpHint] = useState('');
   const [isToolsOpen, setIsToolsOpen] = useState(false);
   const [filterQuery, setFilterQuery] = useState('');
+  const [showCurrentTurnOnly, setShowCurrentTurnOnly] = useState(false);
   const jumpHideTimer = useRef<number | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
@@ -145,6 +146,10 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
   const endRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const logRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const safeScrollIntoView = (el: Element | null | undefined, options?: ScrollIntoViewOptions) => {
+      if (!el || typeof (el as any).scrollIntoView !== 'function') return;
+      (el as any).scrollIntoView(options);
+  };
   
   const prevProcessing = useRef(isProcessing);
   const prevLogsLength = useRef(logs.length);
@@ -224,6 +229,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
   const turnIndices = logs
       .map(l => (typeof l.turnIndex === 'number' ? l.turnIndex : null))
       .filter((t): t is number => t !== null);
+  const currentTurn = turnIndices.length > 0 ? Math.max(...turnIndices) : 0;
   const uniqueTurns = Array.from(new Set(turnIndices)).sort((a: number, b: number) => a - b);
   const playableTurns = uniqueTurns.filter((t: number) => t > 0);
   const orderedTurns = playableTurns.length > 0 ? playableTurns : uniqueTurns;
@@ -255,6 +261,21 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
       const textMatch = (log.text || '').toLowerCase().includes(normalizedQuery);
       return senderMatch || textMatch;
   });
+  const isKeyLog = (log: LogEntry) => {
+      const tags = Array.isArray((log as any)?.tags) ? (log as any).tags : [];
+      const tagHit = tags.some((t: any) => String(t || '').includes('key') || String(t || '').includes('关键'));
+      if (tagHit) return true;
+      const text = String(log?.text || '');
+      return text.includes('【判定】') || text.includes('好感度') || text.includes('关键');
+  };
+  const renderedLogs = showCurrentTurnOnly
+      ? filteredLogs.filter(l => {
+            const t = typeof l.turnIndex === 'number' ? l.turnIndex : null;
+            if (t === null) return false;
+            if (t === 0) return true;
+            return t === currentTurn;
+        })
+      : filteredLogs;
   const aiActionSeen = new Set<string>();
   const logIndexMap = new Map<string, number>();
   logs.forEach((log, idx) => logIndexMap.set(log.id, idx));
@@ -286,7 +307,25 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
 
   const scrollToLatest = () => {
       setViewStartIdx(null);
-      setTimeout(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
+      setTimeout(() => safeScrollIntoView(endRef.current, { behavior: 'smooth' }), 100);
+  };
+  const jumpToLatestKeyLog = () => {
+      const pool = showCurrentTurnOnly
+          ? logs.filter(l => (typeof l.turnIndex === 'number' ? l.turnIndex : 0) === currentTurn || l.turnIndex === 0)
+          : logs;
+      const candidates = pool.filter(isKeyLog);
+      const last = candidates.length > 0 ? candidates[candidates.length - 1] : null;
+      if (!last) {
+          setJumpHint('未找到关键日志');
+          return;
+      }
+      const el = logRefs.current.get(last.id);
+      if (el) {
+          safeScrollIntoView(el, { behavior: 'smooth', block: 'start' });
+          setJumpHint('已定位关键日志');
+          return;
+      }
+      setJumpHint('关键日志尚未渲染');
   };
 
   // Scroll to suitable position when view changes
@@ -300,7 +339,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
   // Scroll Logic
   useLayoutEffect(() => {
       if (prevLogsLength.current === 0 && logs.length > 0) {
-          endRef.current?.scrollIntoView({ behavior: 'auto' });
+          safeScrollIntoView(endRef.current, { behavior: 'auto' });
       }
   }, []);
 
@@ -317,9 +356,9 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
               const lastLog = logs[logs.length - 1];
               const lastLogElement = logRefs.current.get(lastLog.id);
               if (lastLogElement) {
-                  lastLogElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  safeScrollIntoView(lastLogElement, { behavior: 'smooth', block: 'start' });
               } else {
-                  endRef.current?.scrollIntoView({ behavior: 'smooth' });
+                  safeScrollIntoView(endRef.current, { behavior: 'smooth' });
               }
           }
       }
@@ -328,7 +367,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                ? performance.now()
                : Date.now();
            if (now - lastStreamScrollAtRef.current >= 180 && isNearBottom()) {
-               endRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
+               safeScrollIntoView(endRef.current, { behavior: 'auto', block: 'end' });
                lastStreamScrollAtRef.current = now;
            }
       }
@@ -361,7 +400,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
   useEffect(() => {
       if (!showCombatUI && logs.length > 0) {
           setTimeout(() => {
-              endRef.current?.scrollIntoView({ behavior: 'smooth' });
+              safeScrollIntoView(endRef.current, { behavior: 'smooth' });
           }, 50);
       }
   }, [showCombatUI]);
@@ -380,7 +419,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
       const handleResize = () => {
           // Scroll to bottom when viewport changes (keyboard toggle)
           setTimeout(() => {
-              endRef.current?.scrollIntoView({ behavior: 'smooth' });
+              safeScrollIntoView(endRef.current, { behavior: 'smooth' });
           }, 100);
       };
 
@@ -630,6 +669,34 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                     </div>
                     <span className="font-display tracking-wide">回到最新消息</span>
                 </button>
+
+                {/* Readability Controls */}
+                {totalTurns > 0 && (
+                    <div className="border-t border-white/5">
+                        <button
+                            type="button"
+                            onClick={() => setShowCurrentTurnOnly((v) => !v)}
+                            className="p-3 flex items-center gap-3 text-xs text-slate-300 hover:text-white hover:bg-hestia-blue-900/20 transition-colors text-left w-full"
+                        >
+                            <div className="w-6 h-6 rounded-full bg-white/5 flex items-center justify-center shrink-0 text-hestia-blue-400">
+                                <Layers size={14} />
+                            </div>
+                            <span className="font-display tracking-wide">仅看当前回合</span>
+                        </button>
+                        {showCurrentTurnOnly && (
+                            <button
+                                type="button"
+                                onClick={jumpToLatestKeyLog}
+                                className="p-3 flex items-center gap-3 text-xs text-slate-300 hover:text-white hover:bg-hestia-blue-900/20 transition-colors text-left w-full"
+                            >
+                                <div className="w-6 h-6 rounded-full bg-white/5 flex items-center justify-center shrink-0 text-amber-400">
+                                    <Info size={14} />
+                                </div>
+                                <span className="font-display tracking-wide">跳到最新关键日志</span>
+                            </button>
+                        )}
+                    </div>
+                )}
           </div>
       </div>
 
@@ -648,11 +715,11 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
       >
         {filterQuery && (
             <div className="mb-6 text-center text-[10px] text-hestia-blue-400/70 font-display tracking-widest border-b border-hestia-blue-900/30 pb-2 mx-auto max-w-xs">
-                — 搜索结果: {filteredLogs.length} 条 —
+                — 搜索结果: {renderedLogs.length} 条 —
             </div>
         )}
 
-        {filteredLogs.map((log, idx) => {
+        {renderedLogs.map((log, idx) => {
             const globalIndex = logIndexMap.get(log.id) ?? 0;
             const prevLog = logs[globalIndex - 1];
             const isNewTurn = log.turnIndex !== undefined && log.turnIndex > 0 && (!prevLog || log.turnIndex !== prevLog.turnIndex);
@@ -685,7 +752,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
             );
         })}
 
-        {filteredLogs.length === 0 && (
+        {renderedLogs.length === 0 && (
             <div className="py-20 text-center text-slate-500 text-xs font-display italic tracking-wider opacity-60">
                 没有匹配的记录
             </div>
