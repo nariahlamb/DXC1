@@ -46,6 +46,7 @@ interface CenterPanelProps {
   chatLogLimit?: number | null;
   className?: string;
   enableCombatUI?: boolean;
+  enableActionLoop?: boolean;
   isHellMode?: boolean;
   onUpdatePlayerAvatar?: (url: string) => void;
   onUpdateNpcAvatar?: (name: string, url: string) => void;
@@ -89,6 +90,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
     chatLogLimit = 10,
     className = '',
     enableCombatUI = true,
+    enableActionLoop = true,
     isHellMode,
     onUpdatePlayerAvatar,
     onUpdateNpcAvatar
@@ -137,6 +139,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
   const [isToolsOpen, setIsToolsOpen] = useState(false);
   const [filterQuery, setFilterQuery] = useState('');
   const [showCurrentTurnOnly, setShowCurrentTurnOnly] = useState(false);
+  const [selectedPrimaryAction, setSelectedPrimaryAction] = useState('');
   const jumpHideTimer = useRef<number | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
@@ -176,6 +179,8 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
   const quickActionStrings = actionOptions
       .map(opt => (typeof opt === 'string' ? opt : opt.名称))
       .filter((opt): opt is string => typeof opt === 'string' && opt.trim().length > 0);
+  const primaryQuickActions = quickActionStrings.slice(0, 5);
+  const secondaryQuickActions = quickActionStrings.slice(5);
   const showQuickActions = !isProcessing && !combatState.是否战斗中 && quickActionStrings.length > 0;
   const hasCommandQueue = commandQueue.length > 0;
   const hasMetaPanels = !!(dicePool?.length || encounters?.length || logSummaries?.length || logOutlines?.length || structuredOptions.length || hasResolutionEvents || hasActionEconomy || hasBattleMapPreview);
@@ -221,6 +226,19 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
       if (onActionOptionSelect) {
           onActionOptionSelect(normalized);
       }
+  };
+  const handlePrimaryActionSelect = (text: string) => {
+      const normalized = String(text || '').trim();
+      if (!normalized) return;
+      setSelectedPrimaryAction(normalized);
+      handleActionOptionSelect(normalized);
+  };
+  const handleSendPrimaryAction = () => {
+      const normalized = String(selectedPrimaryAction || '').trim();
+      if (!normalized || isProcessing) return;
+      onSendMessage(normalized);
+      setSelectedPrimaryAction('');
+      if (setDraftInput) setDraftInput('');
   };
   const logPaddingClass = (showQuickActions || showCombatShortcut || showBattleIntelPanel)
       ? (hasCommandQueue ? 'pb-24 md:pb-52' : 'pb-16 md:pb-40')
@@ -912,18 +930,38 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                   {showQuickActions && (
                       <>
                           <div className="px-4 pb-1 text-[10px] md:text-xs uppercase tracking-widest text-hestia-blue-300/80 font-semibold">
-                              日常行动
+                              {enableActionLoop ? '行动闭环' : '日常行动'}
                           </div>
+                          {enableActionLoop && selectedPrimaryAction && (
+                              <div className="px-4 pb-2">
+                                  <button
+                                      type="button"
+                                      onClick={handleSendPrimaryAction}
+                                      className="w-full md:w-auto px-4 py-2 text-xs font-semibold tracking-widest uppercase bg-cyan-600/20 border border-cyan-400/40 text-cyan-100 hover:bg-cyan-500/30 transition-colors rounded"
+                                  >
+                                      一键发送主行动
+                                  </button>
+                              </div>
+                          )}
                           <div
                               ref={actionScrollRef}
                               className="flex gap-3 overflow-x-auto px-4 pb-3 custom-scrollbar snap-x touch-pan-x items-end w-full max-w-full"
                           >
-                              {quickActionStrings.map((opt, idx) => {
+                              {(enableActionLoop
+                                  ? [...primaryQuickActions, ...secondaryQuickActions]
+                                  : quickActionStrings).map((opt, idx) => {
                                   const shouldMarquee = opt.length > 12;
+                                  const isPrimary = enableActionLoop && idx < primaryQuickActions.length;
+                                  const labelText = isPrimary ? `主行动: ${opt}` : (enableActionLoop ? `次行动: ${opt}` : opt);
                                   return (
                                   <button
                                       key={idx}
                                       onClick={() => {
+                                          if (isPrimary) {
+                                              handlePrimaryActionSelect(opt);
+                                              return;
+                                          }
+                                          setSelectedPrimaryAction('');
                                           handleActionOptionSelect(opt);
                                       }}
                                       className={`flex-shrink-0 snap-start text-left min-w-[140px] max-w-[220px] group transition-all transform active:scale-95 bg-black/40 border border-slate-700/50 hover:border-hestia-blue-400 backdrop-blur-md rounded-lg p-3 relative overflow-hidden shadow-lg`}
@@ -934,11 +972,11 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                                           <div className="relative overflow-hidden w-full">
                                               <div className={`flex w-max items-center gap-6 ${shouldMarquee ? 'action-option-marquee' : ''}`}>
                                                   <span className={`font-bold text-xs md:text-sm whitespace-nowrap leading-tight text-slate-200 group-hover:text-white font-ui`}>
-                                                      {opt}
+                                                      {labelText}
                                                   </span>
                                                   {shouldMarquee && (
                                                       <span className={`font-bold text-xs md:text-sm whitespace-nowrap leading-tight text-slate-200/50 group-hover:text-white/70 font-ui`}>
-                                                          {opt}
+                                                          {labelText}
                                                       </span>
                                                   )}
                                               </div>
@@ -966,6 +1004,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
           onRemoveCommand={onRemoveCommand}
           draftInput={draftInput}
           setDraftInput={setDraftInput}
+          primaryActionHint={selectedPrimaryAction}
           enableCombatUI={enableCombatUI}
           isHellMode={isHellMode}
       />

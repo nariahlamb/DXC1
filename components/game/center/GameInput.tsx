@@ -12,6 +12,7 @@ interface GameInputProps {
   onRemoveCommand?: (id: string) => void;
   draftInput?: string;
   setDraftInput?: (val: string) => void;
+  primaryActionHint?: string;
   enableCombatUI?: boolean;
   isHellMode?: boolean;
 }
@@ -26,6 +27,7 @@ export const GameInput: React.FC<GameInputProps> = ({
     onRemoveCommand,
     draftInput,
     setDraftInput,
+    primaryActionHint,
     enableCombatUI,
     isHellMode
 }) => {
@@ -139,6 +141,15 @@ export const GameInput: React.FC<GameInputProps> = ({
             }}
         >
             <div className="pb-4"></div> {/* Spacer for bottom safe area */}
+
+            {primaryActionHint && (
+                <div className="mb-2 max-w-4xl mx-auto">
+                    <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-cyan-500/30 bg-cyan-950/30 text-cyan-100 text-[10px] uppercase tracking-widest">
+                        <span className="font-semibold">主行动预填</span>
+                        <span className="font-mono normal-case tracking-normal">{primaryActionHint}</span>
+                    </div>
+                </div>
+            )}
 
             {commandQueue.length > 0 && (
                 <div className="mb-3 animate-in slide-in-from-bottom-2 max-w-4xl mx-auto">
