@@ -32,36 +32,35 @@ const mergePromptModules = (
     return [...mergedDefaults, ...extraModules];
 };
 
-const mergeAiConfig = (parsed: any, defaultSettings: AppSettings) => {
-    let merged = {
-        ...defaultSettings.aiConfig,
-        ...(parsed.aiConfig || {}),
-        services: {
-            ...defaultSettings.aiConfig.services,
-            ...(parsed.aiConfig?.services || {})
+const normalizeTriadAiConfig = (rawAiConfig: any, defaults: AppSettings['aiConfig']) => {
+    const rawServices = rawAiConfig?.services || {};
+    const storyService = rawServices.story || defaults.services.story;
+    const mapService = rawServices.map || defaults.services.map;
+    const stateService = rawServices.state || defaults.services.state;
+    const memoryService = rawServices.memory || rawServices.state || defaults.services.memory || defaults.services.state;
+
+    return {
+        ...defaults,
+        requestTimeoutMs: Number.isFinite(rawAiConfig?.requestTimeoutMs)
+            ? Number(rawAiConfig.requestTimeoutMs)
+            : defaults.requestTimeoutMs,
+        serviceRequestTimeoutMs: {
+            ...defaults.serviceRequestTimeoutMs,
+            ...(rawAiConfig?.serviceRequestTimeoutMs || {})
         },
-        serviceOverridesEnabled: {
-            ...defaultSettings.aiConfig.serviceOverridesEnabled,
-            ...(parsed.aiConfig?.serviceOverridesEnabled || {})
+        nativeThinkingChain: rawAiConfig?.nativeThinkingChain ?? defaults.nativeThinkingChain,
+        multiStageThinking: rawAiConfig?.multiStageThinking ?? defaults.multiStageThinking,
+        services: {
+            story: storyService,
+            memory: memoryService,
+            state: stateService,
+            map: mapService
         }
     };
+};
 
-    if (merged.useServiceOverrides === undefined && parsed?.aiConfig?.mode === 'separate') {
-        merged = {
-            ...merged,
-            useServiceOverrides: true,
-            serviceOverridesEnabled: {
-                social: true,
-                world: true,
-                npcSync: true,
-                npcBrain: true,
-                phone: true,
-                state: true
-            }
-        };
-    }
-
-    return merged;
+const mergeAiConfig = (parsed: any, defaultSettings: AppSettings) => {
+    return normalizeTriadAiConfig(parsed?.aiConfig, defaultSettings.aiConfig);
 };
 
 export interface UseSettingsManagerOptions {
@@ -139,8 +138,12 @@ export const useSettingsManager = ({ defaultSettings, defaultPromptModules = DEF
     }, [gameState.游戏难度]);
 
     const saveSettings = (newSettings: AppSettings) => {
-        setSettings(newSettings);
-        saveSettingsToStorage(newSettings).catch((error) => {
+        const normalizedSettings: AppSettings = {
+            ...newSettings,
+            aiConfig: normalizeTriadAiConfig(newSettings.aiConfig, defaultSettings.aiConfig)
+        };
+        setSettings(normalizedSettings);
+        saveSettingsToStorage(normalizedSettings).catch((error) => {
             console.warn('saveSettings failed', error);
         });
     };

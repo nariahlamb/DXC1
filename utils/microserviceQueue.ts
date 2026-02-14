@@ -2,20 +2,36 @@ export type MicroserviceTask<T = unknown> = () => Promise<T> | T;
 
 export type MicroserviceTaskOptions = {
   priority?: number;
+  lane?: string;
+};
+
+export type MicroserviceQueueOptions = {
+  maxConcurrent?: number;
+  laneConcurrency?: Record<string, number>;
 };
 
 type QueueItem = {
   task: MicroserviceTask;
   priority: number;
+  lane: string;
   seq: number;
 };
 
-export const createMicroserviceQueue = () => {
+const normalizeConcurrency = (value: unknown, fallback: number): number => {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
+  return Math.max(1, Math.floor(parsed));
+};
+
+export const createMicroserviceQueue = (options: MicroserviceQueueOptions = {}) => {
   const tasks: QueueItem[] = [];
-  let running = false;
-  let currentRun: Promise<void> | null = null;
+  const laneRunning = new Map<string, number>();
+  let runningWorkers = 0;
   let scheduled = false;
   let seq = 0;
+  const drainWaiters: Array<() => void> = [];
+  const maxConcurrent = normalizeConcurrency(options.maxConcurrent, 1);
+  const laneConcurrency = options.laneConcurrency || {};
 
   const shouldDebug = () => {
     if (typeof window === 'undefined') return false;
@@ -28,7 +44,7 @@ export const createMicroserviceQueue = () => {
 
   const snapshot = () => ({
     queued: tasks.length,
-    running,
+    runningWorkers,
     scheduled,
     seq
   });
@@ -46,16 +62,29 @@ export const createMicroserviceQueue = () => {
 
   const pickNextIndex = () => {
     if (tasks.length === 0) return -1;
-    let bestIndex = 0;
-    let best = tasks[0];
-    for (let i = 1; i < tasks.length; i += 1) {
+    const resolveLaneLimit = (lane: string) => {
+      const exact = laneConcurrency[lane];
+      if (typeof exact === 'number') return normalizeConcurrency(exact, maxConcurrent);
+      const fallback = laneConcurrency.default;
+      if (typeof fallback === 'number') return normalizeConcurrency(fallback, maxConcurrent);
+      return maxConcurrent;
+    };
+    const canRunLane = (lane: string) => {
+      const active = laneRunning.get(lane) || 0;
+      return active < resolveLaneLimit(lane);
+    };
+
+    let bestIndex = -1;
+    let best: QueueItem | null = null;
+    for (let i = 0; i < tasks.length; i += 1) {
       const current = tasks[i];
-      if (current.priority < best.priority) {
+      if (!canRunLane(current.lane)) continue;
+      if (!best || current.priority < best.priority) {
         best = current;
         bestIndex = i;
         continue;
       }
-      if (current.priority === best.priority && current.seq < best.seq) {
+      if (best && current.priority === best.priority && current.seq < best.seq) {
         best = current;
         bestIndex = i;
       }
@@ -63,48 +92,73 @@ export const createMicroserviceQueue = () => {
     return bestIndex;
   };
 
-  const runNext = () => {
-    if (currentRun) return currentRun;
-    currentRun = (async () => {
-      if (running) return;
-      running = true;
-      emitDebug('run-start', snapshot());
-      while (tasks.length > 0) {
-        const index = pickNextIndex();
-        if (index < 0) break;
-        const next = tasks.splice(index, 1)[0];
-        try {
-          emitDebug('task-start', { priority: next.priority, seq: next.seq, queued: tasks.length });
-          await next.task();
-          emitDebug('task-end', { priority: next.priority, seq: next.seq, queued: tasks.length });
-        } catch (e) {
-          console.error('Microservice task failed', e);
-          emitDebug('task-error', e instanceof Error ? e.message : 'unknown error');
-        }
-      }
-      running = false;
-      currentRun = null;
-      emitDebug('run-end', snapshot());
-    })();
-    return currentRun;
+  const flushDrainWaiters = () => {
+    if (tasks.length > 0 || runningWorkers > 0 || scheduled) return;
+    while (drainWaiters.length > 0) {
+      const resolve = drainWaiters.shift();
+      resolve?.();
+    }
   };
 
-  const enqueue = <T>(task: MicroserviceTask<T>, options: MicroserviceTaskOptions = {}) => {
-    const priority = Number.isFinite(options.priority) ? (options.priority as number) : 5;
-    tasks.push({ task: task as MicroserviceTask, priority, seq });
-    seq += 1;
-    emitDebug('enqueue', { priority, seq: seq - 1, queued: tasks.length });
+  const runTask = (item: QueueItem) => {
+    runningWorkers += 1;
+    laneRunning.set(item.lane, (laneRunning.get(item.lane) || 0) + 1);
+    emitDebug('task-start', { priority: item.priority, seq: item.seq, lane: item.lane, queued: tasks.length, runningWorkers });
+    Promise.resolve()
+      .then(() => item.task())
+      .then(() => {
+        emitDebug('task-end', { priority: item.priority, seq: item.seq, lane: item.lane, queued: tasks.length, runningWorkers });
+      })
+      .catch((e) => {
+        console.error('Microservice task failed', e);
+        emitDebug('task-error', e instanceof Error ? e.message : 'unknown error');
+      })
+      .finally(() => {
+        runningWorkers = Math.max(0, runningWorkers - 1);
+        const active = Math.max(0, (laneRunning.get(item.lane) || 0) - 1);
+        if (active > 0) laneRunning.set(item.lane, active);
+        else laneRunning.delete(item.lane);
+        scheduleRun();
+        flushDrainWaiters();
+      });
+  };
+
+  const runAvailable = () => {
+    while (runningWorkers < maxConcurrent) {
+      const index = pickNextIndex();
+      if (index < 0) break;
+      const next = tasks.splice(index, 1)[0];
+      runTask(next);
+    }
+    flushDrainWaiters();
+  };
+
+  const scheduleRun = () => {
     if (!scheduled) {
       scheduled = true;
       Promise.resolve().then(() => {
         scheduled = false;
-        void runNext();
+        emitDebug('run', snapshot());
+        runAvailable();
       });
     }
   };
 
+  const enqueue = <T>(task: MicroserviceTask<T>, taskOptions: MicroserviceTaskOptions = {}) => {
+    const priority = Number.isFinite(taskOptions.priority) ? (taskOptions.priority as number) : 5;
+    const lane = (typeof taskOptions.lane === 'string' && taskOptions.lane.trim()) ? taskOptions.lane.trim() : 'default';
+    tasks.push({ task: task as MicroserviceTask, priority, lane, seq });
+    seq += 1;
+    emitDebug('enqueue', { priority, lane, seq: seq - 1, queued: tasks.length });
+    scheduleRun();
+  };
+
   const drain = async () => {
-    await runNext();
+    if (tasks.length === 0 && runningWorkers === 0 && !scheduled) return;
+    await new Promise<void>((resolve) => {
+      drainWaiters.push(resolve);
+      scheduleRun();
+    });
   };
 
   return { enqueue, drain };

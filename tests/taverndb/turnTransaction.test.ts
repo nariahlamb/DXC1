@@ -25,8 +25,10 @@ describe('turn transaction', () => {
     }));
 
     expect(result.rolledBack).toBe(true);
-    expect(result.newState).toEqual(initialState);
+    expect((result.newState as any).hp).toBe(initialState.hp);
+    expect((result.newState as any).mode).toBe(initialState.mode);
     expect(result.logs.some((log) => String(log.text).includes('回合事务回滚'))).toBe(true);
+    expect(Array.isArray((result.newState as any)?.__tableMeta?.txJournal)).toBe(true);
   });
 
   it('keeps non-transactional command result even when command has errors', () => {
@@ -67,6 +69,81 @@ describe('turn transaction', () => {
     }));
 
     expect(result.rolledBack).toBe(true);
-    expect(result.newState).toEqual(initialState);
+    expect((result.newState as any).turn).toBe(initialState.turn);
+    expect((result.newState as any).stamina).toBe(initialState.stamina);
+    expect(Array.isArray((result.newState as any)?.__tableMeta?.txJournal)).toBe(true);
+  });
+
+  it('rolls back when optimistic sheet version check fails', () => {
+    const initialState: any = {
+      hp: 10,
+      __tableMeta: {
+        sheetVersions: {
+          LOG_Summary: 5
+        }
+      }
+    };
+    const commands: TavernCommand[] = [
+      { action: 'set_action_economy', value: { 回合: 3, 资源: [] } },
+      { action: 'resolve_attack_check', value: { 行动者: 'A' } }
+    ];
+
+    const result = applyTurnTransaction(initialState, commands, () => ({
+      newState: { hp: 9 },
+      hasError: false,
+      logs: [],
+      sheetPatches: [
+        {
+          sheetId: 'LOG_Summary',
+          operation: 'upsert',
+          rowId: 'AM0009',
+          row: { 编码索引: 'AM0009', 摘要: 'conflict' },
+          expectedSheetVersion: 4,
+          source: 'ms:memory'
+        }
+      ]
+    }));
+
+    expect(result.rolledBack).toBe(true);
+    expect(result.hasError).toBe(true);
+    expect(result.logs.some((log) => String(log.text).includes('并发冲突'))).toBe(true);
+    expect((result.newState as any)?.__tableMeta?.conflictStats?.total).toBeGreaterThanOrEqual(1);
+  });
+
+  it('updates runtime table meta on successful patch commit', () => {
+    const initialState: any = {
+      hp: 10,
+      __tableMeta: {
+        sheetVersions: {
+          LOG_Summary: 1
+        }
+      }
+    };
+    const commands: TavernCommand[] = [
+      { action: 'set_action_economy', value: { 回合: 3, 资源: [] } },
+      { action: 'resolve_attack_check', value: { 行动者: 'A' } }
+    ];
+
+    const result = applyTurnTransaction(initialState, commands, () => ({
+      newState: { hp: 9 },
+      hasError: false,
+      logs: [],
+      sheetPatches: [
+        {
+          sheetId: 'LOG_Summary',
+          operation: 'upsert',
+          rowId: 'AM0010',
+          row: { 编码索引: 'AM0010', 摘要: 'ok' },
+          expectedSheetVersion: 1,
+          source: 'ms:memory'
+        }
+      ]
+    }));
+
+    expect(result.rolledBack).toBe(false);
+    expect((result.newState as any)?.__tableMeta?.sheetVersions?.LOG_Summary).toBe(2);
+    const txJournal = (result.newState as any)?.__tableMeta?.txJournal || [];
+    expect(txJournal.length).toBeGreaterThan(0);
+    expect(txJournal[txJournal.length - 1]?.status).toBe('committed');
   });
 });

@@ -1,9 +1,8 @@
-import * as reactPlugin from 'vite-plugin-react'
-import type { UserConfig } from 'vite'
+import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
 
-const config: UserConfig = {
-  jsx: 'react',
-  plugins: [reactPlugin]
-}
+const config = defineConfig({
+  plugins: [react()]
+})
 
 export default config

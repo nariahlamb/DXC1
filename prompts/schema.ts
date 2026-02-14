@@ -1,6 +1,8 @@
 ﻿export const P_DATA_STRUCT = `<数据结构定义>
 # 【数据结构定义】DanMachi SaveData (V3.1 Chinese Native)
 
+> 命令协议说明：当前版本采用 table-first，业务写入仅允许表格动作与扩展动作，并需匹配各动作的标准载荷。
+
 > 本文档定义了游戏状态树的**完整**结构。AI 在生成 \`tavern_commands\` 时必须**严格遵守**此路径和字段定义。
 > 所有的 Key 必须使用**中文**。禁止删除、精简或臆造字段。
 
@@ -224,7 +226,7 @@
 - \`gameState.世界.头条新闻\`: Array<{ "id", "标题", "内容?", "时间戳", "来源", "重要度", "关联传闻?" }>
 - \`gameState.世界.街头传闻\`: Array<{ "id", "主题", "内容", "传播度", "可信度", "来源?", "话题标签?", "发现时间?", "评论数?", "已升级为新闻?" }>
 - \`gameState.世界.诸神神会\`: { "下次神会开启时间": String, "神会主题": String, "讨论内容": Array<{ "角色": String, "对话": String }>, "最终结果": String }
-- \`gameState.世界.NPC后台跟踪\`: Array<{ "NPC": String, "当前行动": String, "位置?": String, "进度?": String, "预计完成?": String }>
+- \`gameState.世界.NPC后台跟踪\`: Array<{ "NPC": String, "当前行动": String, "位置?": String, "进度?": String, "预计完成?": String }>（运行时由 \`WORLD_NpcTracking\` 表投影，请输出 \`upsert_sheet_rows\` 到该表）
 - \`gameState.世界.派阀格局\`: { "S级": String[], "A级": String[], "B级至I级": String[], "备注": String }
 - \`gameState.世界.战争游戏\`: { "状态": String, "参战眷族": String[], "形式": String, "赌注": String, "举办时间": String, "结束时间": String, "结果": String, "备注": String }
 - \`gameState.世界.下次更新回合\`: Number（每回合需确认是否已经抵达下次更新回合，若抵达则设置新的回合数）
@@ -392,8 +394,6 @@
 - \`可选行动列表\` 需要在系统设置中启用 \`enableActionOptions\`
 - \`日志摘要\` 和 \`日志大纲\` 用于回合后总结和章节记录
 </数据结构定义>`;
-
-
 
 
 

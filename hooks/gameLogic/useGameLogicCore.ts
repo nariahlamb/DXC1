@@ -34,8 +34,8 @@ import {
     normalizeMemoryText as normalizeMemoryTextByPolicy
 } from '../../utils/memory/memoryTextPolicy';
 import { validateStateInvariants } from '../../utils/state/invariants';
-import { replaceUserPlaceholders, replaceUserPlaceholdersDeep, resolvePlayerName } from '../../utils/userPlaceholder';
-import { sanitizeLogText } from '../../utils/logTextFormat';
+import { isPlayerReference, replaceUserPlaceholders, replaceUserPlaceholdersDeep, resolvePlayerName } from '../../utils/userPlaceholder';
+import { normalizeStoryResponseLogs } from '../../utils/logSegmentation';
 import {
     handleSetEncounterRows,
     handleUpsertBattleMapRows,
@@ -78,6 +78,8 @@ const DEFAULT_SERVICE_CONFIG = {
     phone: { provider: 'gemini' as const, baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
     state: { provider: 'gemini' as const, baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false }
 };
+
+const GLOBAL_STATE_ROW_ID = 'GLOBAL_STATE';
 
 const DEFAULT_CONTEXT_MODULES: ContextModuleConfig[] = [
     { id: 'm_sys', type: 'SYSTEM_PROMPTS', name: '系统核心设定', enabled: true, order: 0, params: {} },
@@ -146,12 +148,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
         nativeThinkingChain: true,
         services: {
             story: { ...DEFAULT_SERVICE_CONFIG.story },
+            memory: { ...DEFAULT_SERVICE_CONFIG.memory },
             map: { ...DEFAULT_SERVICE_CONFIG.map },
             state: { ...DEFAULT_SERVICE_CONFIG.state },
         },
         requestTimeoutMs: 45000,
         serviceRequestTimeoutMs: {
             story: 45000,
+            memory: 20000,
             map: 45000,
             state: 30000
         },
@@ -487,6 +491,34 @@ const reconcileEquipmentWithInventory = (state: GameState): GameState => {
             }
         }
     };
+};
+
+const buildInventorySyncRows = (state: GameState): Array<Record<string, unknown>> => {
+    const ownerFallback = String(state?.角色?.姓名 ?? '').trim();
+    const inventory = Array.isArray(state?.背包) ? state.背包 : [];
+    return inventory
+        .map((item, index) => {
+            if (!item || typeof item !== 'object') return null;
+            const name = String((item as any).名称 ?? (item as any).物品名称 ?? '').trim();
+            if (!name) return null;
+            const quantityNum = Number((item as any).数量);
+            const itemId = String((item as any).id ?? (item as any).物品ID ?? name).trim() || `ITEM_${index + 1}`;
+            return {
+                物品ID: itemId,
+                物品名称: name,
+                类别: String((item as any).类型 ?? (item as any).类别 ?? '').trim() || undefined,
+                数量: Number.isFinite(quantityNum) ? Math.max(0, Math.floor(quantityNum)) : 1,
+                已装备: (item as any).已装备 ? '是' : '否',
+                所属人: String((item as any).所属人 ?? ownerFallback).trim() || undefined,
+                伤害: String((item as any).伤害 ?? (item as any).武器?.伤害类型 ?? '').trim() || undefined,
+                特性: String((item as any).特性 ?? (item as any).效果 ?? (item as any).武器?.特性 ?? '').trim() || undefined,
+                稀有度: String((item as any).稀有度 ?? (item as any).品质 ?? '').trim() || undefined,
+                描述: String((item as any).描述 ?? '').trim(),
+                重量: Number.isFinite(Number((item as any).重量)) ? Number((item as any).重量) : undefined,
+                价值: Number.isFinite(Number((item as any).价值)) ? Number((item as any).价值) : undefined
+            } as Record<string, unknown>;
+        })
+        .filter((row): row is Record<string, unknown> => !!row);
 };
 
 const applyDurabilityWear = (state: GameState, action: DurabilityAction): GameState => {
@@ -1907,6 +1939,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                         const snapshotX = toNumberOrNull((nextState as any)?.世界坐标?.x);
                         const snapshotY = toNumberOrNull((nextState as any)?.世界坐标?.y);
                         const row: Record<string, unknown> = {
+                            _global_id: GLOBAL_STATE_ROW_ID,
                             当前回合: currentTurn,
                             当前场景: String(nextState?.当前地点 ?? '').trim() || undefined,
                             场景描述: String((nextState as any)?.场景描述 ?? '').trim() || undefined,
@@ -1946,7 +1979,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                         }
                         return {
                             sheetId: 'SYS_GlobalState',
-                            keyField: '当前回合',
+                            keyField: '_global_id',
                             rows: [row]
                         };
                     }
@@ -2281,6 +2314,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                 const snapshotX = toNumberOrNull((stateSnapshot as any)?.世界坐标?.x);
                 const snapshotY = toNumberOrNull((stateSnapshot as any)?.世界坐标?.y);
                 const baseRow: Record<string, unknown> = {
+                    _global_id: GLOBAL_STATE_ROW_ID,
                     当前回合: currentTurn,
                     当前场景: String(stateSnapshot?.当前地点 ?? '').trim() || undefined,
                     场景描述: String((stateSnapshot as any)?.场景描述 ?? '').trim() || undefined,
@@ -2303,7 +2337,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     action: 'upsert_sheet_rows',
                     value: {
                         sheetId: 'SYS_GlobalState',
-                        keyField: '当前回合',
+                        keyField: '_global_id',
                         rows: [mergedRow]
                     }
                 } as TavernCommand;
@@ -3802,6 +3836,19 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     };
 
     const applyCommandsWithTurnTransaction = createApplyCommandsWithTurnTransaction(processTavernCommands);
+    const syncInventorySheetWithState = (state: GameState): GameState => {
+        const rows = buildInventorySyncRows(state);
+        if (rows.length === 0) return state;
+        const syncResult = applyCommandsWithTurnTransaction(state, [{
+            action: 'upsert_sheet_rows',
+            value: {
+                sheetId: 'ITEM_Inventory',
+                keyField: '物品ID',
+                rows
+            }
+        }]);
+        return syncResult.newState;
+    };
 
     const isAbortError = (error: any) => {
         if (!error) return false;
@@ -6639,6 +6686,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         }
         if (updates.联系人) {
             const projection = getPhoneProjection(state);
+            const playerName = state.角色?.姓名;
             const existing = new Set<string>([
                 ...(projection.联系人?.好友 || []),
                 ...(projection.联系人?.黑名单 || []),
@@ -6665,6 +6713,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             friends.forEach((name: unknown) => {
                 const text = String(name || '').trim();
                 if (!text) return;
+                if (isPlayerReference(text, playerName)) return;
                 contactRows.push({
                     contact_id: text,
                     name: text,
@@ -6676,6 +6725,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             blacklisted.forEach((name: unknown) => {
                 const text = String(name || '').trim();
                 if (!text) return;
+                if (isPlayerReference(text, playerName)) return;
                 contactRows.push({
                     contact_id: text,
                     name: text,
@@ -7399,9 +7449,15 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
 
             const responseLogsForService = Array.isArray(aiResponse.logs) ? aiResponse.logs : [];
             const narrativeForService = aiResponse.narrative || '';
-            const logsForService = responseLogsForService.length > 0
-                ? responseLogsForService
-                : (narrativeForService ? [{ sender: '旁白', text: narrativeForService }] : []);
+            const knownSpeakersForService = [
+                resolvePlayerName(stateWithUserLog.角色?.姓名 || '玩家'),
+                ...(stateWithUserLog.社交 || []).map((npc: any) => String(npc?.姓名 || '').trim()).filter(Boolean)
+            ];
+            const logsForService = normalizeStoryResponseLogs({
+                rawLogs: responseLogsForService,
+                narrative: narrativeForService,
+                knownSpeakers: knownSpeakersForService
+            });
             if (aiResponse.rawResponse) setLastAIResponse(aiResponse.rawResponse);
             const resolvedActionOptions = extractStructuredActionOptions(aiResponse);
             if (resolvedActionOptions.length > 0) setCurrentOptions(resolvedActionOptions);
@@ -7409,13 +7465,12 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             const responseId = generateLegacyId();
             const responseSnapshot = createStorageSnapshotString(stateWithUserLog);
             const commands = filteredCommandsForService;
-            let logs = responseLogsForService;
-            const narrative = narrativeForService;
+            let logs = logsForService;
             const interactionNpcIndices = contextType === 'ACTION'
                 ? extractInteractionNpcIndices(stateWithUserLog, input, logsForService, commands)
                 : [];
 
-            if (logs.length === 0 && !narrative && aiResponse.rawResponse) {
+            if (logs.length === 0 && aiResponse.rawResponse) {
                 logs = [{ sender: "system", text: `(数据解析异常，原始响应):\n${aiResponse.rawResponse}` }];
             }
 
@@ -7502,6 +7557,9 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     ipEnrichmentProfileId = enrichmentResult.profileId || '';
                 }
             }
+            if ((stateWithUserLog.回合数 || 1) <= 1) {
+                newState = syncInventorySheetWithState(newState);
+            }
 
             newState = reconcileEquipmentWithInventory(newState);
 
@@ -7540,20 +7598,6 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                         responseId,
                         snapshot: responseSnapshot
                     });
-                });
-            } else if (narrative) {
-                newLogs.push({
-                    id: generateLegacyId(),
-                    text: narrative,
-                    sender: '旁白',
-                    timestamp: Date.now(),
-                    turnIndex,
-                    gameTime: aiLogGameTime,
-                    rawResponse: aiResponse.rawResponse,
-                    thinking: aiResponse.thinking,
-                    repairNote: aiResponse.repairNote,
-                    responseId,
-                    snapshot: responseSnapshot
                 });
             }
             if (blockedStoryLogWrites > 0) {
@@ -7770,7 +7814,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             const otherParty = targetThread.类型 === 'private'
                 ? (targetThread.成员 || []).find(m => m && m !== playerName)
                 : null;
-            if (otherParty) {
+            if (otherParty && !isPlayerReference(otherParty, playerName)) {
                 commands.push({
                     action: 'upsert_sheet_rows',
                     value: {
@@ -8870,7 +8914,9 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         }
         let { newState } = applyCommandsWithTurnTransaction(state, commands);
         if ((state.回合数 || 1) <= 1) {
-            newState = applyFamousIpFirstTurnEnrichment(newState).state;
+            const enriched = applyFamousIpFirstTurnEnrichment(newState);
+            newState = enriched.state;
+            newState = syncInventorySheetWithState(newState);
         }
         newState = reconcileEquipmentWithInventory(newState);
         const aiLogGameTime = newState.游戏时间;
@@ -8934,9 +8980,16 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             const normalizedLogs = Array.isArray(parsedResult.response.logs) ? parsedResult.response.logs : [];
             const narrative = parsedResult.response.narrative || "";
             const fallbackLogs = prev.日志.slice(start, end + 1);
-            const sourceLogs = normalizedLogs.length > 0
-                ? normalizedLogs
-                : (narrative ? [{ sender: '旁白', text: narrative }] : fallbackLogs.map(l => ({ sender: l.sender, text: l.text })));
+            const knownSpeakers = [
+                resolvePlayerName(baseState.角色?.姓名 || '玩家'),
+                ...(baseState.社交 || []).map((npc: any) => String(npc?.姓名 || '').trim()).filter(Boolean)
+            ];
+            const sourceLogs = normalizeStoryResponseLogs({
+                rawLogs: normalizedLogs,
+                narrative,
+                fallbackLogs: fallbackLogs.map((l) => ({ sender: l.sender, text: l.text })),
+                knownSpeakers
+            });
 
             const turnIndex = typeof targetLog.turnIndex === 'number' ? targetLog.turnIndex : (baseState.回合数 || 0);
             const aiLogGameTime = baseState.游戏时间;
@@ -8960,7 +9013,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             sourceLogs.forEach((l) => {
                 const sender = canonicalizeLogSender((l as any)?.sender);
                 const rawTextValue = (l as any).text ?? (l as any).content ?? '';
-                const normalizedText = sanitizeLogText(String(rawTextValue));
+                const normalizedText = String(rawTextValue || '').trim();
                 if (!normalizedText.trim()) return;
                 const isFirstLog = createdCount === 0;
                 newLogsForResponse.push({

@@ -10,6 +10,7 @@ import { normalizeForumBoards, normalizeForumPosts } from '../../../utils/normal
 import { CommsHubView } from './social/CommsHubView';
 import { ContactsView } from './social/ContactsView';
 import { replaceUserPlaceholders, resolvePlayerName } from '../../../utils/userPlaceholder';
+import { filterOutPlayerContacts, isContactNearby, isPlayerContact } from '../../../utils/social/contactPresence';
 
 interface SocialPhoneModalProps {
   isOpen: boolean;
@@ -84,6 +85,10 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
 }) => {
   const phone = phoneState || DEFAULT_PHONE;
   const resolvedPlayerName = resolvePlayerName(playerName);
+  const sanitizedContacts = useMemo(
+    () => filterOutPlayerContacts(contacts, resolvedPlayerName),
+    [contacts, resolvedPlayerName]
+  );
   const [activeTab, setActiveTab] = useState<PhoneTab>(initialTab);
   const [showSettings, setShowSettings] = useState(false);
   const [chatType, setChatType] = useState<ChatType>('private');
@@ -154,8 +159,8 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
   }, [activeThreadId, chatType, phoneState]);
 
   const focusContacts = useMemo(() => {
-    return contacts.filter(c => c.特别关注 || c.是否队友).slice(0, 6);
-  }, [contacts]);
+    return sanitizedContacts.filter(c => c.特别关注 || c.是否队友).slice(0, 6);
+  }, [sanitizedContacts]);
 
   const commThreads = useMemo(() => {
     const all: Array<{ thread: PhoneThread; type: ChatType }> = [];
@@ -177,6 +182,7 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
 
   const showPhoneProcessing = !!isPhoneProcessing;
   const isForumProcessing = showPhoneProcessing && phoneProcessingScope === 'forum';
+  const isForumRefreshBlocked = showPhoneProcessing;
   const isActiveThreadProcessing = showPhoneProcessing
     && phoneProcessingScope === 'chat'
     && !!activeThread
@@ -240,14 +246,20 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
   const batteryColor = batteryValue === null ? 'text-zinc-500' : batteryValue <= 10 ? 'text-red-500' : batteryValue <= 30 ? 'text-yellow-500' : 'text-emerald-500';
   const signalColor = signalValue === null ? 'text-zinc-500' : signalValue <= 1 ? 'text-red-500' : signalValue <= 2 ? 'text-yellow-500' : 'text-emerald-500';
 
-  const isContactNearby = (c: Confidant) => c.是否在场 || (c as any).当前状态 === '在场';
-  const validContacts = contacts.filter(c => c.已交换联系方式 || c.特别关注 || isContactNearby(c));
+  const validContacts = sanitizedContacts.filter(c => c.已交换联系方式 || c.特别关注 || isContactNearby(c));
   // "关注的人": 用户手动标记为特别关注的NPC
-  const specialContacts = useMemo(() => contacts.filter(c => c.特别关注), [contacts]);
+  const specialContacts = useMemo(() => sanitizedContacts.filter(c => c.特别关注), [sanitizedContacts]);
   // "周围的人": 当前在场的NPC (且不在特别关注列表中)
-  const nearbyContacts = useMemo(() => contacts.filter(c => isContactNearby(c) && !c.特别关注), [contacts]);
+  const nearbyContacts = useMemo(() => sanitizedContacts.filter(c => isContactNearby(c) && !c.特别关注), [sanitizedContacts]);
   const friends = Array.isArray(phone.联系人?.好友) ? phone.联系人.好友 : [];
   const friendSet = new Set(friends);
+
+  useEffect(() => {
+    if (!viewingContact) return;
+    if (isPlayerContact(viewingContact, resolvedPlayerName)) {
+      setViewingContact(null);
+    }
+  }, [viewingContact, resolvedPlayerName]);
 
   useEffect(() => {
     if (!pendingThreadTitle) return;
@@ -926,7 +938,8 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
               </div>
             ) : (
               <ContactsView 
-                contacts={contacts} 
+                contacts={sanitizedContacts}
+                playerName={resolvedPlayerName}
                 friendNames={friends} 
                 onSelect={setViewingContact}
                 onToggleAttention={handleToggleAttention} 
@@ -1002,10 +1015,10 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
                         <button
                           type="button"
                           onClick={() => onRefreshForum?.()}
-                          disabled={isForumProcessing}
-                          title="手动刷新论坛内容"
+                          disabled={isForumRefreshBlocked}
+                          title={isForumRefreshBlocked ? '手机任务处理中，请稍后再刷新' : '手动刷新论坛内容'}
                           className={`px-3 py-1.5 text-xs font-bold rounded-full flex items-center gap-1 transition-colors ${
-                            isForumProcessing
+                            isForumRefreshBlocked
                               ? 'bg-zinc-700 text-zinc-400 cursor-not-allowed'
                               : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-100'
                           }`}
@@ -1217,7 +1230,7 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
                     <Swords size={12} className="text-red-400" /> 当前队伍
                   </div>
                   {(() => {
-                    const partyMembers = contacts.filter(c => c.是否队友);
+                    const partyMembers = sanitizedContacts.filter(c => c.是否队友);
                     return partyMembers.length > 0 ? (
                       <div className="space-y-3">
                         {partyMembers.map(member => (

@@ -9,13 +9,14 @@ DXC 是一款完全由 AI 驱动的文本冒险游戏系统，以《地错》世
 ## 🆕 本次更新（2026-02-06）
 
 - **Issue 闭环执行完成**：完成 `DSC-20260206-134100` 发现问题的 8 条 issue（从计划、绑定到执行完成）。
-- **记忆摘要并发稳定性修复**：`hooks/gameLogic/memorySummary.ts` 改为 snapshot 应用策略，补充 in-flight 去重，降低异步覆盖风险。
+- **记忆系统表格化**：移除旧短中长期记忆链路，统一改为 `LOG_Summary/LOG_Outline` 表格写入与检索。
 - **核心流程容错增强**：`hooks/useGameLogic.ts` 增加 world update Promise reject 的保护处理，并补充自动存档依赖字段（`gameState.角色.等级`）。
 - **类型安全改进**：`components/CharacterCreation.tsx` 移除 `@ts-ignore` 与 `as any`，减少隐式类型绕过。
-- **测试补齐**：新增/增强 `tests/useMemorySummaryManager.test.tsx`、`tests/useGameLogic.legacy-save.test.tsx`、`components/game/modals/SettingsModal.test.tsx`。
-- **验证结果**：`npm test -- tests/useMemorySummaryManager.test.tsx`、`npm test -- tests/useGameLogic.legacy-save.test.tsx`、`npm test -- components/game/modals/SettingsModal.test.tsx`、`npm run build` 均通过（构建存在 chunk size 提示，不影响产物生成）。
+- **测试补齐**：新增/增强 `tests/useGameLogic.legacy-save.test.tsx`、`components/game/modals/SettingsModal.test.tsx`。
+- **验证结果**：`npm test -- tests/useGameLogic.legacy-save.test.tsx`、`npm test -- components/game/modals/SettingsModal.test.tsx`、`npm run build` 均通过（构建存在 chunk size 提示，不影响产物生成）。
 
 ### 🔧 增量修复（本会话）
+- **3AI 硬合并完成**：运行时只保留 `story/state/map` 三入口。删除 unified/override 与 legacy path 执行通道，不再提供隐藏或关闭旧模式的入口。
 - **弹窗遮挡修复**：统一提升通用弹窗层级，避免右侧模块打开后被顶部栏遮罩遮挡（`components/ui/ModalWrapper.tsx`）。
 - **在场状态兼容**：补齐 `是否在场` 与 `当前状态` 的双向兼容与归一化，修复“对话 NPC 不显示在周围的人”问题（`hooks/gameLogic/state.ts`、`hooks/useGameLogic.ts`、`components/game/modals/social/ContactsView.tsx`）。
 - **社交指令放行策略**：微服务模式下保留必要社交白名单（新增 NPC、在场/位置字段），避免主叙事新增 NPC 被错误过滤（`hooks/useGameLogic.ts`）。
@@ -54,10 +55,15 @@ prompts/
 - **骰池系统**：支持 DND5E 风格骰子机制
 
 ### 💭 记忆系统
-- **短期记忆**：最近5轮对话
-- **中期记忆**：重要事件压缩
-- **长期记忆**：章节级别归档
-- 支持自动压缩与回写，确保剧情连续性
+- **表格写入**：记忆统一通过 `append_log_summary` / `append_log_outline` 写入 TavernDB 表。
+- **表格检索**：叙事与手机上下文优先从 `LOG_Summary/LOG_Outline` 召回。
+- **一致性约束**：记忆写入与 `tavern_commands` 同步，避免叙事与状态分叉。
+
+### 🤖 3AI 职责边界（triad-only）
+- **story（主叙事）**：仅输出 `logs` 与 `action_options`，必须返回空 `tavern_commands`。
+- **state（填表召回）**：负责叙事后批次并发填表，以及叙事前 AM 索引召回相关状态写入。
+- **map（地图生成）**：仅负责地图命令（`upsert_exploration_map` / `set_map_visuals` / `upsert_battle_map_rows`）。
+- 非 `story/map` 服务键在运行时统一路由到 `state`，不存在 unified 或 legacy-memory 回退。
 
 ### 📱 手机系统
 - **对话**：与 NPC 短信互动
@@ -213,7 +219,13 @@ DXC/
 {
   "logs": ["叙事内容..."],
   "tavern_commands": [
-    {"action": "set", "key": "gameState.角色.生命值", "value": 150}
+    {
+      "action": "upsert_sheet_rows",
+      "value": {
+        "sheetId": "SYS_GlobalState",
+        "rows": [{ "id": "global", "当前地点": "巴别塔入口" }]
+      }
+    }
   ]
 }
 ```

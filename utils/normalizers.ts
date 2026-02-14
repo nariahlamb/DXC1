@@ -1,14 +1,36 @@
 import type { NewsItem, RumorItem } from '../types';
 import type { ForumBoard, ForumPost, ForumReply, PhonePost } from '../types';
 
-const DEFAULT_FORUM_BOARDS = ['热门', '冒险者', '交易', '求助', '闲聊', '吐槽'];
+const FIXED_FORUM_BOARDS = ['欧拉丽快报', '地下城攻略', '眷族招募', '酒馆闲谈'];
+const FIXED_FORUM_BOARD_SET = new Set(FIXED_FORUM_BOARDS);
+const FIXED_FORUM_BOARD_IDS = ['board_news', 'board_dungeon', 'board_recruit', 'board_tavern'] as const;
+const DEFAULT_FORUM_BOARD_NAME = FIXED_FORUM_BOARDS[0];
+const FIXED_FORUM_BOARD_NAME_TO_ID = new Map<string, string>(
+  FIXED_FORUM_BOARDS.map((name, index) => [name, FIXED_FORUM_BOARD_IDS[index]])
+);
+const FIXED_FORUM_BOARD_ID_TO_NAME = new Map<string, string>(
+  FIXED_FORUM_BOARDS.map((name, index) => [FIXED_FORUM_BOARD_IDS[index], name])
+);
 
 const createId = (prefix: string) => `${prefix}_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
 
 const toBoardId = (name: string, index: number) => {
   const trimmed = name.trim();
-  if (!trimmed) return `board_${index}`;
-  return `board_${index}`;
+  if (!trimmed) return `board_${index + 1}`;
+  return FIXED_FORUM_BOARD_NAME_TO_ID.get(trimmed) || `board_${index + 1}`;
+};
+
+const normalizeForumBoardName = (value: unknown) => {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!text) return '';
+  return FIXED_FORUM_BOARD_SET.has(text) ? text : '';
+};
+
+const normalizeForumBoardId = (value: unknown): string => {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!text) return '';
+  if (FIXED_FORUM_BOARD_ID_TO_NAME.has(text)) return text;
+  return '';
 };
 
 const coerceText = (value: unknown, fallback: string) => {
@@ -83,33 +105,62 @@ export const normalizeRumorItems = (items: unknown, gameTime?: string): RumorIte
   });
 };
 
-export const normalizeForumBoards = (boards: unknown, fallback: string[] = DEFAULT_FORUM_BOARDS): ForumBoard[] => {
-  const source = Array.isArray(boards) && boards.length > 0 ? boards : fallback;
-  return source.map((board, index) => {
-    if (typeof board === 'string') {
-      return { id: toBoardId(board, index), 名称: board };
-    }
-    const input = board as Partial<ForumBoard> & { 名称?: unknown };
+export const normalizeForumBoards = (boards: unknown, _fallback: string[] = FIXED_FORUM_BOARDS): ForumBoard[] => {
+  const metaByName = new Map<string, Partial<ForumBoard>>();
+  if (Array.isArray(boards)) {
+    boards.forEach((board) => {
+      if (typeof board === 'string') {
+        const name = normalizeForumBoardName(board);
+        if (!name || metaByName.has(name)) return;
+        metaByName.set(name, {});
+        return;
+      }
+      const input = board as Partial<ForumBoard> & { 名称?: unknown };
+      const name = normalizeForumBoardName(input.名称);
+      if (!name || metaByName.has(name)) return;
+      metaByName.set(name, {
+        id: normalizeForumBoardId(input.id),
+        图标: typeof input.图标 === 'string' ? input.图标 : undefined,
+        颜色: typeof input.颜色 === 'string' ? input.颜色 : undefined,
+        描述: typeof input.描述 === 'string' ? input.描述 : undefined
+      });
+    });
+  }
+  return FIXED_FORUM_BOARDS.map((name, index) => {
+    const meta = metaByName.get(name);
     return {
-      id: coerceText(input.id, toBoardId(coerceText(input.名称, 'board'), index)),
-      名称: coerceText(input.名称, '未命名板块'),
-      图标: typeof input.图标 === 'string' ? input.图标 : undefined,
-      颜色: typeof input.颜色 === 'string' ? input.颜色 : undefined,
-      描述: typeof input.描述 === 'string' ? input.描述 : undefined
+      id: coerceText(meta?.id, toBoardId(name, index)),
+      名称: name,
+      图标: typeof meta?.图标 === 'string' ? meta.图标 : undefined,
+      颜色: typeof meta?.颜色 === 'string' ? meta.颜色 : undefined,
+      描述: typeof meta?.描述 === 'string' ? meta.描述 : undefined
     };
   });
 };
 
-const resolveForumBoard = (post: any, boards: ForumBoard[], fallback: string) => {
+const resolveForumBoard = (post: any, boards: ForumBoard[]) => {
+  const rawBoardId = typeof post?.board_id === 'string'
+    ? post.board_id.trim()
+    : (typeof post?.boardId === 'string' ? post.boardId.trim() : '');
+  const boardId = normalizeForumBoardId(rawBoardId);
+  if (boardId) {
+    const matchedBoard = boards.find((board) => normalizeForumBoardId(board?.id) === boardId);
+    const matchedName = normalizeForumBoardName(matchedBoard?.名称);
+    if (matchedName) return matchedName;
+    const mappedName = normalizeForumBoardName(FIXED_FORUM_BOARD_ID_TO_NAME.get(boardId));
+    if (mappedName) return mappedName;
+  }
   const candidates: string[] = [];
   if (typeof post?.板块 === 'string') candidates.push(post.板块);
+  if (typeof post?.board_name === 'string') candidates.push(post.board_name);
+  if (typeof post?.boardName === 'string') candidates.push(post.boardName);
   if (Array.isArray(post?.话题标签) && post.话题标签.length > 0) candidates.push(post.话题标签[0]);
   if (Array.isArray(post?.话题) && post.话题.length > 0) candidates.push(post.话题[0]);
   if (typeof post?.来源 === 'string') candidates.push(post.来源);
-  const known = new Set(boards.map((b) => b.名称));
-  const match = candidates.find((name) => typeof name === 'string' && name.trim());
-  if (match && known.size > 0) return known.has(match) ? match : match;
-  return fallback;
+  const match = candidates
+    .map((name) => normalizeForumBoardName(name))
+    .find((name) => !!name);
+  return match || DEFAULT_FORUM_BOARD_NAME;
 };
 
 const normalizeForumReplies = (replies: unknown, gameTime?: string): ForumReply[] => {
@@ -145,10 +196,9 @@ const normalizeLegacyComments = (comments: unknown, gameTime?: string): ForumRep
 
 export const normalizeForumPosts = (posts: unknown, boards: ForumBoard[] = [], gameTime?: string): ForumPost[] => {
   if (!Array.isArray(posts)) return [];
-  const fallbackBoard = boards.find((b) => b.名称 && b.名称.trim())?.名称 || '综合';
   return posts.map((post, index) => {
     const input = post as Partial<ForumPost> & Partial<PhonePost> & { 标题?: unknown };
-    const boardName = resolveForumBoard(input, boards, fallbackBoard);
+    const boardName = resolveForumBoard(input, boards) || DEFAULT_FORUM_BOARD_NAME;
     const content = coerceText(input.内容, '');
     const title = coerceText(input.标题, content.slice(0, 20) || '未命名帖子');
     const replyList = Array.isArray(input.回复)
@@ -171,7 +221,7 @@ export const normalizeForumPosts = (posts: unknown, boards: ForumBoard[] = [], g
       回复: replyList,
       图片描述: typeof input.图片描述 === 'string' ? input.图片描述 : undefined
     };
-  });
+  }).filter((post) => !!post) as ForumPost[];
 };
 
 export const normalizePhoneState = (phone: any) => {

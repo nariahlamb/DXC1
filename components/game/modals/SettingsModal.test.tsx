@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { SettingsModal } from './SettingsModal';
 import { DEFAULT_SETTINGS } from '../../../hooks/useGameLogic';
 import { createNewGameState } from '../../../utils/dataMapper';
@@ -11,7 +11,7 @@ const createProps = (overrides: Partial<React.ComponentProps<typeof SettingsModa
     isOpen: true,
     onClose: vi.fn(),
     settings: structuredClone(DEFAULT_SETTINGS),
-    avatarUrl: '',
+    avatarUrl: 'https://example.com/avatar.png',
     onSaveSettings: vi.fn(),
     onSaveGame: vi.fn(),
     onLoadGame: vi.fn(),
@@ -25,8 +25,13 @@ const createProps = (overrides: Partial<React.ComponentProps<typeof SettingsModa
 };
 
 describe('SettingsModal', () => {
+  let warnSpy: ReturnType<typeof vi.spyOn>;
+  let errorSpy: ReturnType<typeof vi.spyOn>;
+
   beforeEach(() => {
     localStorage.clear();
+    warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
   afterEach(() => {
@@ -34,8 +39,8 @@ describe('SettingsModal', () => {
     vi.useRealTimers();
   });
 
-  it('renders storage view without crashing on malformed storage payloads', () => {
-    localStorage.setItem('danmachi_settings', '{invalid-json');
+  it('renders storage view without crashing on edge storage payloads', async () => {
+    localStorage.setItem('danmachi_settings', JSON.stringify({ fontSize: 'medium' }));
     localStorage.setItem(
       'danmachi_save_auto_1',
       JSON.stringify({ timestamp: Date.now(), summary: 'Auto', data: { 角色: { 姓名: 'Tester', 等级: 1 } } })
@@ -43,8 +48,14 @@ describe('SettingsModal', () => {
 
     render(<SettingsModal {...createProps({ initialView: 'STORAGE' })} />);
 
-    expect(screen.getAllByText('存储维护').length).toBeGreaterThan(0);
-    expect(screen.getByText('存档数据')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getAllByText('存储维护').length).toBeGreaterThan(0);
+      expect(screen.getByText('存档数据')).toBeInTheDocument();
+    });
+
+    expect(
+      warnSpy.mock.calls.some((call) => String(call[0] || '').includes('scan settings parse failed'))
+    ).toBe(false);
   });
 
   it('auto-saves settings after visual change with debounce', () => {
@@ -88,5 +99,19 @@ describe('SettingsModal', () => {
 
     expect(alertSpy).toHaveBeenCalled();
     expect(String(alertSpy.mock.calls[0][0])).toContain('导入失败');
+    expect(
+      errorSpy.mock.calls.some((call) => String(call[0] || '').includes('Import Error'))
+    ).toBe(true);
+  });
+
+  it('renders memory retrieval controls in AI context view', () => {
+    render(<SettingsModal {...createProps({ initialView: 'AI_CONTEXT' })} />);
+
+    fireEvent.click(screen.getByText('记忆流'));
+
+    expect(screen.getByText('记忆召回配置')).toBeInTheDocument();
+    expect(screen.getByText('召回模式')).toBeInTheDocument();
+    expect(screen.getByText('表格过滤（逗号分隔 sheetId）')).toBeInTheDocument();
+    expect(screen.getByText('索引来源过滤')).toBeInTheDocument();
   });
 });

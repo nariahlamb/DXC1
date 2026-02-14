@@ -53,7 +53,7 @@ const runTransaction = async <T>(
   const db = await openDb();
   if (!db) return null;
 
-  return new Promise((resolve, reject) => {
+  return new Promise<T>((resolve, reject) => {
     try {
       const tx = db.transaction(storeName, mode);
       const store = tx.objectStore(storeName);

@@ -21,6 +21,7 @@ interface TopNavProps {
   onToggleCombatUI?: () => void;
   onManualMapUpdate?: () => void;
   isMapUpdating?: boolean;
+  onOpenDashboard?: () => void;
 }
 
 const getWeatherIcon = (weather: string) => {
@@ -35,7 +36,7 @@ const getWeatherIcon = (weather: string) => {
 
 export const TopNav: React.FC<TopNavProps> = ({
     time, location, locationHierarchy, floor, weather, coords,
-    enableCombatUI = true, onToggleCombatUI, onManualMapUpdate, isMapUpdating
+    enableCombatUI = true, onToggleCombatUI, onManualMapUpdate, isMapUpdating, onOpenDashboard
 }) => {
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -156,6 +157,17 @@ export const TopNav: React.FC<TopNavProps> = ({
                     </BaseButton>
 
                     <div className="w-px h-5 bg-white/10 mx-1"></div>
+
+                    <BaseButton
+                        variant="ghost"
+                        size="icon"
+                        onClick={onOpenDashboard}
+                        aria-label="仪表盘"
+                        title="仪表盘"
+                        className="w-9 h-9 rounded-full hover:bg-white/10 text-white/70 hover:text-white transition-all"
+                    >
+                        <Grid size={16} />
+                    </BaseButton>
 
                     <BaseButton
                         variant={enableCombatUI ? "danger" : "ghost"}

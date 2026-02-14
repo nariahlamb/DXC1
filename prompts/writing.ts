@@ -25,10 +25,9 @@ export const P_WRITING_REQ = `<文风指引>
    - **【判定】**: 仅用于判定展示，必须独立成行。
    - **禁止** 在 logs 中输出 system/系统 或任何系统提示语气。
 
-5. **即时记忆 (Instant Short Term)**:
-   - **强制要求**: 生成完本段剧情后，必须在 JSON 的 shortTerm 字段附带一段 100 字以内的剧情概况。
-   - 内容应包含：做了什么？谁在场？发生了什么重要变化？
-   - 该段文字将作为“短期记忆”写入系统供下一轮使用。
+5. **表格记忆 (Table Memory)**:
+   - 记忆写入统一通过 \`tavern_commands\` 完成，禁止输出旧版“短记忆”兼容字段。
+   - 当剧情产生可归档事件时，使用 \`append_log_summary\` / \`append_log_outline\` 成对入表。
 
 6. **数值沉浸**:
    - 禁止在 narrative 中出现 “HP-50”“获得100经验”等网游术语。这些内容只通过 tavern_commands 体现。

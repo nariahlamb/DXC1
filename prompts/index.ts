@@ -5,7 +5,6 @@ export * from './world';
 export * from './logic';
 export * from './logic_multi';
 export * from './story';
-export * from './memory';
 export * from './schema';
 export * from './writing';
 export * from './world_values';

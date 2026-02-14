@@ -2,11 +2,13 @@ import React, { useMemo, useState } from 'react';
 import { ChevronRight, Heart, Users, UserPlus, Check } from 'lucide-react';
 import type { Confidant } from '../../../../types';
 import { getAvatarColor } from '../../../../utils/uiUtils';
+import { filterOutPlayerContacts, isContactNearby } from '../../../../utils/social/contactPresence';
 
 type ContactTab = 'FOLLOWING' | 'NEARBY';
 
 interface ContactsViewProps {
   contacts: Confidant[];
+  playerName?: string;
   friendNames?: string[];
   initialTab?: ContactTab;
   onSelect: (contact: Confidant) => void;
@@ -18,9 +20,10 @@ export interface ContactSummaryStats {
   focusCount: number;
 }
 
-export const summarizeContactStats = (contacts: Confidant[] = []): ContactSummaryStats => {
-  const presentCount = contacts.filter(c => c.是否在场 || (c as any).当前状态 === '在场').length;
-  const focusCount = contacts.filter(c => c.特别关注).length;
+export const summarizeContactStats = (contacts: Confidant[] = [], playerName?: string): ContactSummaryStats => {
+  const sanitizedContacts = filterOutPlayerContacts(contacts, playerName);
+  const presentCount = sanitizedContacts.filter(c => isContactNearby(c)).length;
+  const focusCount = sanitizedContacts.filter(c => c.特别关注).length;
 
   return {
     presentCount,
@@ -30,17 +33,21 @@ export const summarizeContactStats = (contacts: Confidant[] = []): ContactSummar
 
 export const ContactsView: React.FC<ContactsViewProps> = ({
   contacts,
+  playerName,
   friendNames = [],
   initialTab = 'FOLLOWING',
   onSelect,
   onToggleAttention
 }) => {
   const [activeTab, setActiveTab] = useState<ContactTab>(initialTab || 'NEARBY');
+  const sanitizedContacts = useMemo(
+    () => filterOutPlayerContacts(contacts, playerName),
+    [contacts, playerName]
+  );
   // "关注的人": 用户手动标记为特别关注的NPC
-  const following = useMemo(() => contacts.filter(c => c.特别关注), [contacts]);
-  const isContactNearby = (c: Confidant) => c.是否在场 || (c as any).当前状态 === '在场';
+  const following = useMemo(() => sanitizedContacts.filter(c => c.特别关注), [sanitizedContacts]);
   // "周围的人": 当前在场的NPC (且不在特别关注列表中)
-  const nearby = useMemo(() => contacts.filter(c => isContactNearby(c) && !c.特别关注), [contacts]);
+  const nearby = useMemo(() => sanitizedContacts.filter(c => isContactNearby(c) && !c.特别关注), [sanitizedContacts]);
   const friendSet = useMemo(() => new Set(friendNames), [friendNames]);
   const list = activeTab === 'FOLLOWING' ? following : nearby;
   

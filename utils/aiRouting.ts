@@ -7,12 +7,12 @@ export type AiRoutingProfile = {
 };
 
 export const getAiRoutingProfile = (settings: AppSettings): AiRoutingProfile => {
-  const mode = settings.aiConfig?.mode;
-  const storyWorkloadMode = settings.aiConfig?.storyWorkloadMode ?? 'combined';
+  const stateApiKey = String(settings.aiConfig?.services?.state?.apiKey || '').trim();
+  const stateServiceEnabled = !!stateApiKey;
   return {
-    isMicroserviceMode: mode === 'separate',
-    storyOnlyNarrative: mode === 'separate' && storyWorkloadMode === 'narrativeOnly',
-    stateServiceEnabled: mode === 'separate'
+    isMicroserviceMode: true,
+    storyOnlyNarrative: true,
+    stateServiceEnabled
   };
 };
 
@@ -21,7 +21,8 @@ export const shouldUseNarrativeOnlyPipeline = (
   isStateServiceConfigured: boolean
 ) => {
   const profile = getAiRoutingProfile(settings);
-  return profile.storyOnlyNarrative && profile.stateServiceEnabled && isStateServiceConfigured;
+  if (profile.storyOnlyNarrative) return true;
+  return profile.stateServiceEnabled && isStateServiceConfigured;
 };
 
 export const filterStoryCommands = (
@@ -29,30 +30,14 @@ export const filterStoryCommands = (
   useNarrativeOnlyPipeline: boolean
 ): TavernCommand[] => {
   if (!useNarrativeOnlyPipeline) return commands;
-  return (Array.isArray(commands) ? commands : []).filter((cmd: any) => {
-    const action = String(cmd?.action ?? cmd?.type ?? cmd?.command ?? '').trim().toLowerCase();
-    const key = String(cmd?.key ?? cmd?.path ?? '').trim();
-
-    if (action === 'upsert_npc') return true;
-
-    const isSocialRootPush = action === 'push' && (key === 'gameState.社交' || key === 'gameState.社交[]');
-    if (isSocialRootPush) return true;
-
-    const isPresenceFieldSet = action === 'set'
-      && /^gameState\.社交(?:\[\d+\]|\.\d+)\.(是否在场|当前状态|位置详情|坐标|所在位置)$/.test(key);
-    if (isPresenceFieldSet) return true;
-
-    return false;
-  });
+  // Story model is narrative-only in triad pipeline.
+  // All business/state mutations must be produced by state/memory/map services.
+  return [];
 };
 
 export const validateAiSettings = (settings: AppSettings) => {
   const errors: string[] = [];
-  const aiConfig = settings.aiConfig;
-  if (!aiConfig) return errors;
-  if (aiConfig.mode === 'separate' && aiConfig.storyWorkloadMode === 'narrativeOnly') {
-    const stateConfig = (aiConfig.services as any)?.state;
-    if (!stateConfig?.apiKey) errors.push('state');
-  }
+  const profile = getAiRoutingProfile(settings);
+  if (profile.storyOnlyNarrative && !profile.stateServiceEnabled) errors.push('state');
   return errors;
 };

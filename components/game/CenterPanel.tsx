@@ -148,6 +148,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
   
   const prevProcessing = useRef(isProcessing);
   const prevLogsLength = useRef(logs.length);
+  const lastStreamScrollAtRef = useRef(0);
 
   // Theme constants
   const halftoneColor = 'bg-transparent';
@@ -173,6 +174,8 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
   const showQuickActions = !isProcessing && !combatState.是否战斗中 && quickActionStrings.length > 0;
   const hasCommandQueue = commandQueue.length > 0;
   const hasMetaPanels = !!(dicePool?.length || encounters?.length || logSummaries?.length || logOutlines?.length || structuredOptions.length || hasResolutionEvents || hasActionEconomy || hasBattleMapPreview);
+  // UX preference: hide the floating "battle intel" block above input.
+  const showBattleIntelPanel = false;
   const hasDndProfile = !!(playerStats.DND档案 || playerStats.dndProfile);
   const latestResolutionEvent = hasResolutionEvents && combatState.判定事件
       ? combatState.判定事件[combatState.判定事件.length - 1]
@@ -214,7 +217,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
           onActionOptionSelect(normalized);
       }
   };
-  const logPaddingClass = (showQuickActions || showCombatShortcut || hasMetaPanels)
+  const logPaddingClass = (showQuickActions || showCombatShortcut || showBattleIntelPanel)
       ? (hasCommandQueue ? 'pb-24 md:pb-52' : 'pb-16 md:pb-40')
       : (hasCommandQueue ? 'pb-20 md:pb-32' : 'pb-6 md:pb-16');
   const actionDockOffset = hasCommandQueue ? 'bottom-[8rem] md:bottom-[130px]' : 'bottom-[4.5rem] md:bottom-[80px]';
@@ -302,6 +305,13 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
   }, []);
 
   useEffect(() => {
+      const isNearBottom = () => {
+          const container = containerRef.current;
+          if (!container) return true;
+          const distance = container.scrollHeight - container.scrollTop - container.clientHeight;
+          return distance <= 140;
+      };
+
       if (prevProcessing.current === true && isProcessing === false) {
           if (logs.length > 0) {
               const lastLog = logs[logs.length - 1];
@@ -314,7 +324,13 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
           }
       }
       else if (isStreaming) {
-           endRef.current?.scrollIntoView({ behavior: 'smooth' });
+           const now = (typeof performance !== 'undefined' && typeof performance.now === 'function')
+               ? performance.now()
+               : Date.now();
+           if (now - lastStreamScrollAtRef.current >= 180 && isNearBottom()) {
+               endRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
+               lastStreamScrollAtRef.current = now;
+           }
       }
 
       prevProcessing.current = !!isProcessing;
@@ -706,7 +722,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
         <div ref={endRef} />
       </div>
 
-      {(showCombatShortcut || showQuickActions || hasMetaPanels) && (
+      {(showCombatShortcut || showQuickActions || showBattleIntelPanel) && (
           <div className={`absolute ${actionDockOffset} left-0 w-full z-50 pointer-events-none`}>
               <div className="w-full flex flex-col justify-end gap-3 pointer-events-auto">
                   {showCombatShortcut && (
@@ -725,7 +741,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                       </div>
                   )}
 
-                  {hasMetaPanels && (
+                  {showBattleIntelPanel && hasMetaPanels && (
                       <div className="px-4">
                           <div className="bg-black/60 border border-hestia-blue-500/20 rounded-lg p-3 shadow-xl">
                               <div className="text-[11px] uppercase tracking-wide text-hestia-blue-300 mb-2">战斗情报</div>

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef, Suspense, lazy } from 'react';
+import React, { useEffect, useState, useMemo, Suspense, lazy } from 'react';
 import { GameState, SaveSlot } from '../types';
 import { createNewGameState } from '../utils/dataMapper';
 import { useAppSettings } from '../hooks/useAppSettings';
@@ -20,6 +20,12 @@ interface HomeProps {
 
 export const Home: React.FC<HomeProps> = ({ onStart, onNewGame }) => {
   const [loaded, setLoaded] = useState(false);
+  const [previewGameState, setPreviewGameState] = useState<GameState>(() => createNewGameState('Preview', 'Male', 'Human'));
+  const previewAvatarUrl = useMemo(() => {
+    const rawAvatar = previewGameState?.角色?.头像;
+    const normalized = typeof rawAvatar === 'string' ? rawAvatar.trim() : '';
+    return normalized || 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+  }, [previewGameState]);
   
   // Decoupled Settings Logic
   const { settings, saveSettings } = useAppSettings();
@@ -107,14 +113,15 @@ export const Home: React.FC<HomeProps> = ({ onStart, onNewGame }) => {
               isOpen={isSettingsOpen}
               onClose={() => setIsSettingsOpen(false)}
               settings={settings}
-              avatarUrl=""
+              avatarUrl={previewAvatarUrl}
               onSaveSettings={saveSettings}
               onSaveGame={() => {}}
+              canSaveGame={false}
               onLoadGame={handleLoadGame}
               onUpdateAvatar={() => {}}
               onExitGame={() => setIsSettingsOpen(false)}
-              gameState={createNewGameState("Preview", "Male", "Human")}
-              onUpdateGameState={(newState) => onStart(newState)}
+              gameState={previewGameState}
+              onUpdateGameState={(newState) => setPreviewGameState(newState)}
           />
       </Suspense>
 

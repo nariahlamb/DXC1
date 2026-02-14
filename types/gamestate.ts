@@ -15,9 +15,11 @@ import {
   ActionOptions,
   LogSummary,
   LogOutline,
+  EconomicLedgerEntry,
   Faction,
   QuestEnhanced
 } from './extended';
+import type { TavernDBRuntimeMeta } from './taverndb';
 
 export interface RawGameData {
     [key: string]: any;
@@ -78,8 +80,11 @@ export interface GameState {
   可选行动列表?: ActionOptions; // Available action options
   日志摘要?: LogSummary[]; // Log summaries
   日志大纲?: LogOutline[]; // Log outlines
+  经济流水?: EconomicLedgerEntry[]; // Economic ledger
   势力?: Faction[]; // Factions (if not using 眷族)
   增强任务?: QuestEnhanced[]; // Enhanced quests (if needed beyond 任务)
+  __tableRows?: Record<string, Array<Record<string, unknown>>>;
+  __tableMeta?: TavernDBRuntimeMeta;
 
   // TavernDB Global State Extensions (SYS_GlobalState alignment)
   场景描述?: string; // Scene environment description

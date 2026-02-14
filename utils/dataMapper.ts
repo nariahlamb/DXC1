@@ -317,12 +317,10 @@ export const createNewGameState = (
     });
 
     initialForumBoards = [
-        { id: 'board_hot', 名称: '热门' },
-        { id: 'board_adventure', 名称: '冒险者' },
-        { id: 'board_trade', 名称: '交易' },
-        { id: 'board_help', 名称: '求助' },
-        { id: 'board_chat', 名称: '闲聊' },
-        { id: 'board_rant', 名称: '吐槽' }
+        { id: 'board_news', 名称: '欧拉丽快报' },
+        { id: 'board_dungeon', 名称: '地下城攻略' },
+        { id: 'board_recruit', 名称: '眷族招募' },
+        { id: 'board_tavern', 名称: '酒馆闲谈' }
     ];
 
     // 增加通用公共帖子 (Forum)
@@ -334,7 +332,7 @@ export const createNewGameState = (
         头像: '',
         时间戳: '第1日 06:00',
         timestampValue: Date.now(),
-        板块: '热门',
+        板块: '欧拉丽快报',
         话题标签: ['公告', '庆典'],
         点赞数: 1240,
         回复: [
@@ -349,7 +347,7 @@ export const createNewGameState = (
         头像: '',
         时间戳: '第1日 04:00',
         timestampValue: Date.now() - 10000,
-        板块: '冒险者',
+        板块: '地下城攻略',
         话题标签: ['训练', '远征'],
         点赞数: 860,
         回复: []
@@ -569,7 +567,7 @@ export const createNewGameState = (
         契约: [],
         眷族: { 名称: "无", 等级: "I", 主神: "None", 资金: 0, 声望: 50, 设施状态: {}, 仓库: [] },
         笔记: [],
-        记忆: { lastLogIndex: 0, instant: [], shortTerm: [], mediumTerm: [], longTerm: [] },
+        记忆: { lastLogIndex: 0 },
         战斗: { 是否战斗中: false, 敌方: null, 战斗记录: [] },
         回合数: 1
     };

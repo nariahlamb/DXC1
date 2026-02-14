@@ -26,9 +26,23 @@ describe('logTextFormat', () => {
     expect(chunks.join('')).toContain('计划在下一回合进行仓库复查');
   });
 
-  it('keeps dialogue intact when there is no explicit newline', () => {
+  it('keeps short dialogue intact when there is no explicit newline', () => {
     const raw = '她压低声音说道：“别怕。”你能听见海浪声。她停顿片刻，又补了一句：“跟紧我。”然后继续向前。'.repeat(2);
     expect(splitLogTextIntoParagraphs(raw, { mode: 'dialogue' })).toEqual([sanitizeLogText(raw)]);
+  });
+
+  it('soft-splits long dialogue by speaker cues for readability', () => {
+    const raw = ('莉亚：我们必须现在出发，不然会错过窗口。'
+      + '阿泽：我同意，但先检查补给。'
+      + '莉亚：你负责地图，我来盯后方。'
+      + '阿泽：收到，三分钟后集合。'
+      + '莉亚：别让任何人掉队。'
+      + '阿泽：明白。').repeat(3);
+    const chunks = splitLogTextIntoParagraphs(raw, { mode: 'dialogue' });
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.join('')).toBe(sanitizeLogText(raw));
+    expect(chunks.some((chunk) => chunk.includes('莉亚：'))).toBe(true);
+    expect(chunks.some((chunk) => chunk.includes('阿泽：'))).toBe(true);
   });
 
   it('hard-splits extremely long dialogue to keep an upper bound', () => {

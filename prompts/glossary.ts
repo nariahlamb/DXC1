@@ -16,11 +16,12 @@
 
 4. **时间与地点**
 - 时间格式："第X日 HH:MM"；日期为 "YYYY-MM-DD"。
-- 位置变化必须同步 \`gameState.当前地点\` 与 \`gameState.世界坐标\`。
+- LOG_Summary/LOG_Outline 入表时，\`时间\` 与 \`时间跨度\` 必须规范化为 "YYYY-MM-DD HH:MM" / "YYYY-MM-DD HH:MM—YYYY-MM-DD HH:MM"。
+- 位置/时间变化通过 \`upsert_sheet_rows(SYS_GlobalState)\` 写入；且 \`value.rows\` 仅允许 1 行（禁止多行）。
 
 5. **NPC后台跟踪**
-- 当 NPC 离场执行任务/约定未来行动时，必须记录到 \`gameState.世界.NPC后台跟踪\`。
-- 当 NPC 返回或行动结束，应清理对应条目。
+- 当 NPC 离场执行任务/约定未来行动时，必须写入 \`upsert_sheet_rows(WORLD_NpcTracking)\`。
+- 当 NPC 返回或行动结束，应使用 \`delete_sheet_rows(WORLD_NpcTracking)\` 清理对应条目。
 
 6. **手机联动**
 - 仅当剧情涉及手机聊天/论坛/通知时新增 \`phone_sync_plan\`。
@@ -29,5 +30,5 @@
 
 7. **情报笔记 (gameState.笔记)**
 - 默认由玩家手动维护。
-- 若玩家在 [用户指令] 中明确要求记录线索，允许使用 push 更新笔记。
+- 若玩家在 [用户指令] 中明确要求记录线索，允许使用 \`upsert_sheet_rows\` 追加或更新笔记记录。
 </术语与边界定义>`;

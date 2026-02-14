@@ -263,8 +263,142 @@ export const SettingsContext: React.FC<SettingsContextProps> = ({ settings, onUp
                                         </div>
                                     )}
 
+                                    {activeModule.type === 'MEMORY_CONTEXT' && (
+                                        <div className="space-y-3">
+                                            <div className="text-[10px] font-bold uppercase text-zinc-500 mb-2 flex items-center gap-1">
+                                                <Globe size={10} /> 记忆召回配置
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <ToggleRow
+                                                    label="启用表格召回"
+                                                    desc="关闭后仅保留索引召回"
+                                                    value={activeModule.params.enableTableRetrieval !== false}
+                                                    onToggle={() => handleUpdateParams(
+                                                        activeModule.id,
+                                                        'enableTableRetrieval',
+                                                        !(activeModule.params.enableTableRetrieval !== false)
+                                                    )}
+                                                />
+                                                <ToggleRow
+                                                    label="启用索引召回"
+                                                    desc="关闭后仅保留表格召回"
+                                                    value={activeModule.params.enableIndexRetrieval !== false}
+                                                    onToggle={() => handleUpdateParams(
+                                                        activeModule.id,
+                                                        'enableIndexRetrieval',
+                                                        !(activeModule.params.enableIndexRetrieval !== false)
+                                                    )}
+                                                />
+                                                <ToggleRow
+                                                    label="启用事实边界"
+                                                    desc="输出 KNOWN/UNKNOWN 边界"
+                                                    value={activeModule.params.enableFactBoundary !== false}
+                                                    onToggle={() => handleUpdateParams(
+                                                        activeModule.id,
+                                                        'enableFactBoundary',
+                                                        !(activeModule.params.enableFactBoundary !== false)
+                                                    )}
+                                                />
+                                                <ToggleRow
+                                                    label="启用记忆召回"
+                                                    desc="总开关（关闭则退化为近期日志）"
+                                                    value={activeModule.params.enableMemoryRetrieval !== false}
+                                                    onToggle={() => handleUpdateParams(
+                                                        activeModule.id,
+                                                        'enableMemoryRetrieval',
+                                                        !(activeModule.params.enableMemoryRetrieval !== false)
+                                                    )}
+                                                />
+                                            </div>
+
+                                            <div className="pt-2 space-y-2">
+                                                <label className="block text-[10px] uppercase font-bold mb-1 text-zinc-500">召回模式</label>
+                                                <select
+                                                    value={String(activeModule.params.retrievalMode || 'narrative')}
+                                                    onChange={(e) => handleUpdateParams(activeModule.id, 'retrievalMode', e.target.value)}
+                                                    className="w-full bg-zinc-900/60 border border-zinc-600/50 rounded p-2 text-xs text-zinc-300 outline-none focus:border-zinc-400"
+                                                >
+                                                    <option value="narrative">narrative（剧情）</option>
+                                                    <option value="action">action（行动）</option>
+                                                    <option value="phone">phone（手机）</option>
+                                                    <option value="custom">custom（自定义）</option>
+                                                </select>
+                                            </div>
+
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <MemoryInput
+                                                    label="表格召回 TopK"
+                                                    value={activeModule.params.retrievalTopK ?? 8}
+                                                    onChange={(v) => handleUpdateParams(activeModule.id, 'retrievalTopK', v)}
+                                                />
+                                                <MemoryInput
+                                                    label="索引召回 TopK"
+                                                    value={activeModule.params.indexRetrievalTopK ?? activeModule.params.retrievalTopK ?? 6}
+                                                    onChange={(v) => handleUpdateParams(activeModule.id, 'indexRetrievalTopK', v)}
+                                                />
+                                                <MemoryInput
+                                                    label="索引摘要窗口"
+                                                    value={activeModule.params.indexSummaryWindow ?? 16}
+                                                    onChange={(v) => handleUpdateParams(activeModule.id, 'indexSummaryWindow', v)}
+                                                />
+                                                <MemoryInput
+                                                    label="索引大纲窗口"
+                                                    value={activeModule.params.indexOutlineWindow ?? 12}
+                                                    onChange={(v) => handleUpdateParams(activeModule.id, 'indexOutlineWindow', v)}
+                                                />
+                                            </div>
+
+                                            <div className="pt-2">
+                                                <label className="block text-[10px] uppercase font-bold mb-1 text-zinc-500">表格过滤（逗号分隔 sheetId）</label>
+                                                <input
+                                                    type="text"
+                                                    value={Array.isArray(activeModule.params.retrievalSheetFilter) ? activeModule.params.retrievalSheetFilter.join(',') : ''}
+                                                    onChange={(e) => handleUpdateParams(
+                                                        activeModule.id,
+                                                        'retrievalSheetFilter',
+                                                        e.target.value.split(',').map(s => s.trim()).filter(Boolean)
+                                                    )}
+                                                    className="w-full bg-zinc-900/60 border border-zinc-600/50 rounded p-2 text-xs text-zinc-300 outline-none focus:border-zinc-400"
+                                                    placeholder="LOG_Summary,LOG_Outline,NPC_Registry"
+                                                />
+                                            </div>
+
+                                            <div className="pt-2">
+                                                <label className="block text-[10px] uppercase font-bold mb-1 text-zinc-500">索引来源过滤</label>
+                                                <div className="grid grid-cols-3 gap-2">
+                                                    {(['paired', 'summary', 'outline'] as const).map((source) => {
+                                                        const current = Array.isArray(activeModule.params.indexSourceFilter)
+                                                            ? activeModule.params.indexSourceFilter
+                                                            : [];
+                                                        const enabled = current.includes(source);
+                                                        return (
+                                                            <button
+                                                                key={source}
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    const next = enabled
+                                                                        ? current.filter((item: string) => item !== source)
+                                                                        : [...current, source];
+                                                                    handleUpdateParams(activeModule.id, 'indexSourceFilter', next);
+                                                                }}
+                                                                className={`px-2 py-1 rounded border text-[10px] uppercase transition-colors ${
+                                                                    enabled
+                                                                        ? 'border-emerald-500/60 text-emerald-300 bg-emerald-900/20'
+                                                                        : 'border-zinc-700 text-zinc-400 hover:border-zinc-500'
+                                                                }`}
+                                                            >
+                                                                {source}
+                                                            </button>
+                                                        );
+                                                    })}
+                                                </div>
+                                                <div className="text-[9px] text-zinc-600 mt-1">全不选 = 使用模式默认来源</div>
+                                            </div>
+                                        </div>
+                                    )}
+
                                     {/* Generic params */}
-                                    {!['SOCIAL_CONTEXT', 'PHONE_CONTEXT', 'MAP_CONTEXT'].includes(activeModule.type) && (
+                                    {!['SOCIAL_CONTEXT', 'PHONE_CONTEXT', 'MAP_CONTEXT', 'MEMORY_CONTEXT'].includes(activeModule.type) && (
                                         <div className="text-[10px] text-zinc-500 italic p-3 bg-zinc-900/30 rounded-lg">
                                             此模块无额外配置项
                                         </div>

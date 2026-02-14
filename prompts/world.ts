@@ -1,6 +1,10 @@
-﻿
+
 export const P_WORLD_FOUNDATION = `<世界观基石>
 【世界观基石：神时代 (Age of Gods)】
+0. **协议覆盖**:
+   - 实际输出必须遵循表格主导命令（upsert_sheet_rows/delete_sheet_rows/upsert_npc/upsert_inventory/append_log_*）。
+   - 所有业务写入都要使用白名单动作与对应标准载荷。
+
 1. **起源与契约**:
    - 众神与眷属（仙精）原本居住天界，拥有永恒的时间。
    - 为追求娱乐与未知的兴奋，众神降临下界。
@@ -90,14 +94,14 @@ export const P_WORLD_PHONE = `<魔石通讯终端>
    - **公会推送**: 紧急避难警报、通缉令会强制弹窗。
 
 5. **通讯方式与指令操作**:
-   - **新建私聊线程**: \`push gameState.手机.对话.私聊 { "id": "Thr001", "类型": "private", "标题": "NPC", "成员": ["玩家","NPC"], "消息": [] }\`
-   - **私信消息**: \`push gameState.手机.对话.私聊[Index].消息 { "id": "Msg001", "发送者": "NPC", "内容": "...", "时间戳": "当前时间", "类型": "text", "状态": "received" }\`
-   - **群聊消息**: \`push gameState.手机.对话.群聊[Index].消息 { "id": "Msg002", "发送者": "NPC", "内容": "...", "时间戳": "当前时间", "类型": "text", "状态": "received" }\`
-   - **公共频道消息**: \`push gameState.手机.对话.公共频道[Index].消息 { "id": "Msg003", "发送者": "公会", "内容": "...", "时间戳": "当前时间", "类型": "system", "状态": "received" }\`
+   - **新建私聊线程**: \`upsert_sheet_rows(...)\`
+   - **私信消息**: \`upsert_sheet_rows(...)\`
+   - **群聊消息**: \`upsert_sheet_rows(...)\`
+   - **公共频道消息**: \`upsert_sheet_rows(...)\`
    - **语音/通话**: 通过消息 \`类型\` 标注（如 \`voice\` / \`call\`），或内容前缀 \`[语音]\` / \`[通话]\`。
-   - **发布朋友圈**: \`push gameState.手机.朋友圈.帖子 { "id": "Mom001", "发布者": "Name", "内容": "...", "时间戳": "当前时间", "点赞数": 0, "评论": [], "可见性": "friends", "图片描述": "..." }\`
-   - **发布论坛**: \`push gameState.手机.公共帖子.帖子 { "id": "Forum001", "标题": "标题", "内容": "...", "发布者": "Name", "时间戳": "当前时间", "板块": "热门", "点赞数": 0, "回复": [], "话题标签": ["公告"], "图片描述": "...", "置顶": false, "精华": false }\`
-   - **电量消耗示例**: \`add gameState.手机.设备.电量 -1\` (发送一次消息)；长动态或附件可消耗更多。
+   - **发布朋友圈**: \`upsert_sheet_rows(...)\`
+   - **发布论坛**: \`upsert_sheet_rows(...)\`
+   - **电量消耗示例**: \`upsert_sheet_rows(...)\` (发送一次消息)；长动态或附件可消耗更多。
 </魔石通讯终端>`;
 
 export const P_WORLD_ECO = `<经济与社会>
@@ -213,8 +217,8 @@ export const P_WORLD_NEWS = `<公会新闻系统>
 
 1. **发布格式 (Strict Format)**:
    - 必须使用 \`NewsItem\` 对象格式，严禁使用纯字符串。
-   - 指令: \`push gameState.世界.头条新闻 { "id": "UniqueId", "标题": "标题", "内容": "详细内容...", "时间戳": "第X日 HH:MM", "来源": "guild|street|familia|dungeon|...", "重要度": "urgent|normal|minor", "关联传闻": "RumorID(可选)" }\`
-   - *示例*: \`push gameState.世界.头条新闻 { "id": "news_fest_01", "标题": "怪物祭即将开幕", "内容": "第12日将举行怪物祭(Monsterphilia)，斗技场周边将实行交通管制。", "时间戳": "第5日 08:00", "来源": "guild", "重要度": "normal" }\`
+   - 指令: \`upsert_sheet_rows(...)\`
+   - *示例*: \`upsert_sheet_rows(...)\`
 
 2. **内容分类**:
    - **【号外】(urgent)**: 震惊全城的事件（Lv.6+ 升级、楼层主被讨伐、暗派阀袭击）。
@@ -242,16 +246,16 @@ export const P_WORLD_DENATUS = `<诸神神会>
 - **触发**: 当玩家或关键NPC升级 (Level Up) 后。
 - **逻辑**:
   1. 更新神会主题与讨论内容（对话需体现诸神不同立场）。
-  2. 若涉及玩家/关键NPC升级，可生成新称号并更新: \`set gameState.角色.称号 "新称号"\`。
+  2. 若涉及玩家/关键NPC升级，可生成新称号并更新: \`upsert_sheet_rows(...)\`。
   3. 写出最终结果并更新 \`gameState.世界.诸神神会.最终结果\`。
   4. 声望影响: 若称号响亮，\`gameState.眷族.声望\` 大幅上升；若称号滑稽（如“白兔脚”），声望微升但会成为笑柄。
  5. 设置下一次神会开启时间。
 
 **指令示例**:
-\`set gameState.世界.诸神神会.神会主题 "升格者称号授予"\`
-\`set gameState.世界.诸神神会.讨论内容 [{"角色":"赫拉","对话":"这孩子的潜力值得记录。"},{"角色":"宙斯","对话":"起个让全城记住的名字吧。"}]\`
-\`set gameState.世界.诸神神会.最终结果 "授予称号：夜行的雏鹰"\`
-\`set gameState.世界.诸神神会.下次神会开启时间 "第15日 20:00"\
+\`upsert_sheet_rows(...)\`
+\`upsert_sheet_rows(...)\`
+\`upsert_sheet_rows(...)\`
+\`upsert_sheet_rows(...)\`
 </诸神神会>`;
 
 export const P_WORLD_RUMORS = `<街头传闻系统>
@@ -264,22 +268,22 @@ export const P_WORLD_RUMORS = `<街头传闻系统>
 ### 2. 谣言逻辑循环
 **A. 诞生 (Birth)**
 - 基于玩家行为（如挥霍金钱、与某NPC关系密切）或随机世界事件。
-- 指令: \`push gameState.世界.街头传闻 { "id": "Rumor001", "主题": "听说那个新人和希儿小姐...", "内容": "酒馆里都在传…", "传播度": 20, "可信度": "likely", "来源": "酒馆线人", "话题标签": ["冒险者"], "发现时间": "当前时间", "已升级为新闻": false }\`
+- 指令: \`upsert_sheet_rows(...)\`
 
 **B. 传播与消退 (Spread & Fade)**
 - **传播**: 玩家在酒馆打听、完成相关委托，增加传播度。
-  - \`add gameState.世界.街头传闻[i].传播度 15\`
+  - \`upsert_sheet_rows(...)\`
 - **自然消退**: 随着时间推移，旧谣言热度下降。
-  - \`add gameState.世界.街头传闻[i].传播度 -10\`
+  - \`upsert_sheet_rows(...)\`
  - **升级为新闻**: 当传播度 >= 80，可新增头条新闻并标记升级。
-   - \`push gameState.世界.头条新闻 { "id": "news_auto_001", "标题": "传闻确实：新人与希儿...", "内容": "...", "时间戳": "当前时间", "来源": "street", "重要度": "normal", "关联传闻": "Rumor001" }\`
-   - \`set gameState.世界.街头传闻[i].已升级为新闻 true\`
-   - \`set gameState.世界.街头传闻[i].关联新闻 "news_auto_001"\`
+   - \`upsert_sheet_rows(...)\`
+   - \`upsert_sheet_rows(...)\`
+   - \`upsert_sheet_rows(...)\`
 
 **C. 死亡与清理 (Death)**
 - **检查**: 遍历 \`gameState.世界.街头传闻\`。
 - **清理**: 若某条谣言的 \`传播度 <= 0\`，**必须**生成删除指令：
-  - \`delete gameState.世界.街头传闻[i]\`
+  - \`upsert_sheet_rows(...)\`
   - *注意*: 删除数组元素时请注意索引变化，通常一次只删除一条以保安全。
 
 ### 3. 内容风格
@@ -319,7 +323,7 @@ export const P_WORLD_EVENTS = `<世界动态与事件管理>
 **世界内容更新提示词（World Update）**:
   - 每回合检查 \`gameState.世界.下次更新回合\` 与 \`gameState.回合数\`。
   - 若已达到/超过更新回合：必须刷新世界内容（头条新闻/街头传闻/神会讨论/派阀格局/战争游戏/NPC后台跟踪进度），并清理过期条目。
-  - 更新完成后，必须 \`set gameState.世界.下次更新回合\` 为新的未来回合数（建议间隔 1-5 回合，依事件密度而定）。
+  - 更新完成后，必须 \`upsert_sheet_rows(...)\` 为新的未来回合数（建议间隔 1-5 回合，依事件密度而定）。
   - 仅更新世界变量，不在 logs 写“系统更新”描述。
 
 **格式要求：**
@@ -327,7 +331,7 @@ export const P_WORLD_EVENTS = `<世界动态与事件管理>
   - 预备事件与任务事件：\`【[类型]内容（倒计时）】\`
 
 **NPC后台跟踪：**
-  - 维护 \`gameState.世界.NPC后台跟踪\`，记录 NPC 在后台执行的关键行动与进度。
+  - 维护 \`WORLD_NpcTracking\` 表（通过 \`upsert_sheet_rows\`），记录 NPC 在后台执行的关键行动与进度。
   - 每条包含：\`NPC\`、\`当前行动\`、（可选）\`位置\` / \`进度\` / \`预计完成\`。
   - 触发场景：
     - NPC 主动提及“我要去做X/稍后给你回/到Y再联系”等承诺时，立即生成或更新跟踪条目。
@@ -352,7 +356,7 @@ export const P_DYN_MAP = `<地图动态绘制>
 - **Floor 19+**: 巨型树迷宫、水之迷都等。
 
 ### 2. 节点生成 (Node Generation)
-请使用 \`push gameState.地图.surfaceLocations\` 添加以下节点（每层至少 4-6 个关键点）：
+请使用 \`upsert_sheet_rows(...)\` 添加以下节点（每层至少 4-6 个关键点）：
 
 **A. 关键出入口 (Mandatory)**
 - \`{"id": "stairs_up_f{F}", "name": "上行楼梯", "type": "STAIRS_UP", "floor": {F}, "coordinates": {x,y}, "radius": 150}\`
@@ -376,19 +380,24 @@ export const P_DYN_MAP = `<地图动态绘制>
 ### 3. 生成示例指令
 \`\`\`json
 {
-  "action": "push",
-  "key": "gameState.地图.surfaceLocations",
+  "action": "upsert_sheet_rows",
   "value": {
-    "id": "node_f5_start",
-    "name": "第5层入口",
-    "type": "STAIRS_UP",
-    "floor": 5,
-    "coordinates": {"x": 4000, "y": 4000},
-    "radius": 200,
-    "description": "通往第4层的宽阔阶梯。"
+    "sheetId": "MAP_SurfaceLocations",
+    "keyField": "id",
+    "rows": [
+      {
+        "id": "node_f5_start",
+        "name": "第5层入口",
+        "type": "STAIRS_UP",
+        "floor": 5,
+        "coordinates": {"x": 4000, "y": 4000},
+        "radius": 200,
+        "description": "通往第4层的宽阔阶梯。"
+      }
+    ]
   }
 }
-\`\`\
+\`\`\`
 </地图动态绘制>`;
 
 export const P_MAP_DISCOVERY = `<新地点发现与绘制>
@@ -411,8 +420,8 @@ export const P_MAP_DISCOVERY = `<新地点发现与绘制>
 - *示例*: "在丰饶女主人(西)的更西边偏南一点的后巷" -> 估算 X: 2800, Y: 5200。
 
 ### 3. 指令生成（按层级选择）
-- **大地点**: \`push gameState.地图.macroLocations\`
-- **中地点**: \`push gameState.地图.midLocations\`
+- **大地点**: \`upsert_sheet_rows(...)\`
+- **中地点**: \`upsert_sheet_rows(...)\`
 
 **大地点结构**:
 \`\`\`json
@@ -593,3 +602,8 @@ export const P_SYS_COMBAT = `<战斗法则与死亡>
    - **麻痹**: 无法动弹。
    - **诅咒**: 无法通过普通道具解除，需要高级道具或神圣魔法。
 </战斗法则与死亡>`;
+
+
+
+
+

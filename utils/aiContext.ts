@@ -7,7 +7,6 @@ import {
     InventoryItem,
     LogEntry,
     MemoryConfig,
-    MemoryEntry,
     MemorySystem,
     PhoneMessage,
     PhoneState,
@@ -16,6 +15,12 @@ import {
     WorldMapData
 } from "../types";
 import { LogSummary, LogOutline } from "./contracts";
+import { buildFactBoundary, formatFactBoundaryBlock } from "./memory/factBoundary";
+import { buildTavernTableSearchRows, projectGameStateToTavernTables } from "./taverndb/tableProjection";
+import { formatTavernTableRetrievalBlock, retrieveTavernTableRows } from "./memory/tavernTableRetriever";
+import { buildMemoryIndexProjection, type MemoryIndexSource } from "./memory/memoryIndexProjection";
+import { formatMemoryRetrievalBlock, retrieveMemoryByQuery } from "./memory/memoryRetriever";
+import { buildPhoneStateFromTables } from "./taverndb/phoneTableAdapter";
 
 export const constructSocialContext = (confidants: Confidant[], params: any): string => {
     const presentMemoryDepth = typeof params.presentMemoryLimit === 'number'
@@ -30,7 +35,7 @@ export const constructSocialContext = (confidants: Confidant[], params: any): st
         : 12;
 
     let contextOutput = "[社交与NPC状态 (Social & NPCs)]\n";
-    contextOutput += "⚠️ 指令提示：修改NPC属性请用 `gameState.社交[Index].属性`。\n";
+    contextOutput += "⚠️ 指令提示：修改NPC属性请使用 `upsert_npc` 或 `upsert_sheet_rows(NPC_Registry)`。\n";
 
     const teammates: string[] = [];
     const focusChars: string[] = [];
@@ -270,6 +275,9 @@ export const constructWorldContext = (world: any, params: any): string => {
         可信度: item.可信度,
         来源: item.来源
     }));
+    const schedulerLine = params?.includeSchedulerMeta === true
+        ? `\n下次更新回合: ${typeof world.下次更新回合 === 'number' ? world.下次更新回合 : "待定"}`
+        : '';
     return `[世界动态 (World State)]\n` +
            `异常指数: ${world.异常指数}\n` +
            `头条新闻: ${JSON.stringify(news)}\n` +
@@ -277,8 +285,8 @@ export const constructWorldContext = (world: any, params: any): string => {
            `诸神神会: ${JSON.stringify(world.诸神神会 || {}, null, 0)}\n` +
            `NPC后台跟踪: ${JSON.stringify(world.NPC后台跟踪 || [])}\n` +
            `派阀格局: ${JSON.stringify(world.派阀格局 || {}, null, 0)}\n` +
-           `战争游戏: ${JSON.stringify(world.战争游戏 || {}, null, 0)}\n` +
-           `下次更新回合: ${typeof world.下次更新回合 === 'number' ? world.下次更新回合 : "待定"}`;
+           `战争游戏: ${JSON.stringify(world.战争游戏 || {}, null, 0)}` +
+           schedulerLine;
 };
 
 const parseGameTimeLabel = (timestamp?: string) => {
@@ -422,6 +430,11 @@ export const constructPhoneContext = (phoneState: PhoneState | undefined, params
     return output.trim();
 };
 
+export const constructPhoneContextFromGameState = (gameState: GameState, params: any): string => {
+    const phoneState = buildPhoneStateFromTables(gameState);
+    return constructPhoneContext(phoneState, params);
+};
+
 export const constructPhoneSocialBrief = (
     confidants: Confidant[] = [],
     options?: { redactLocation?: boolean }
@@ -487,8 +500,9 @@ export const constructPhoneWorldBrief = (gameState: GameState): string => {
 
 export const constructPhoneNarrativeBackdrop = (gameState: GameState): string => {
     const world = gameState.世界 || ({} as any);
-    const boards = normalizeForumBoards(gameState.手机?.公共帖子?.板块);
-    const posts = normalizeForumPosts(gameState.手机?.公共帖子?.帖子, boards, gameState.游戏时间);
+    const phoneState = buildPhoneStateFromTables(gameState);
+    const boards = normalizeForumBoards(phoneState.公共帖子?.板块);
+    const posts = normalizeForumPosts(phoneState.公共帖子?.帖子, boards, gameState.游戏时间);
     const news = normalizeNewsItems(world.头条新闻, gameState.游戏时间);
 
     const postScore = (post: any) => {
@@ -516,7 +530,7 @@ export const constructPhoneNarrativeBackdrop = (gameState: GameState): string =>
 
     const postLines = topPosts.map((post, idx) => {
         const replyCount = Array.isArray(post.回复) ? post.回复.length : 0;
-        return `${idx + 1}. [${post.板块 || '热门'}] ${post.标题} | ${post.发布者} | 赞${post.点赞数 || 0}/回${replyCount}`;
+        return `${idx + 1}. [${post.板块 || '欧拉丽快报'}] ${post.标题} | ${post.发布者} | 赞${post.点赞数 || 0}/回${replyCount}`;
     });
     const newsLines = topNews.map((item, idx) => {
         const importance = item.重要度 || 'normal';
@@ -542,18 +556,23 @@ export const constructPhoneWorldview = (settings: AppSettings): string => {
     return `[世界观设定]\n${modules.map(m => m.content).join('\n\n')}`;
 };
 
-export const constructPhoneMemoryBrief = (memory: MemorySystem | undefined): string => {
-    if (!memory) return '';
-    const short = Array.isArray(memory.shortTerm) ? memory.shortTerm.slice(-8) : [];
-    const medium = Array.isArray(memory.mediumTerm) ? memory.mediumTerm.slice(-4) : [];
-    const long = Array.isArray(memory.longTerm) ? memory.longTerm.slice(-2) : [];
-    if (short.length === 0 && medium.length === 0 && long.length === 0) return '';
-    const shortText = short.length > 0
-        ? short.map(s => `${s.timestamp || ''} ${s.content}`.trim()).join(' | ')
-        : '无';
-    const mediumText = medium.length > 0 ? medium.join(' | ') : '无';
-    const longText = long.length > 0 ? long.join(' | ') : '无';
-    return `[记忆摘要]\n短期: ${shortText}\n中期: ${mediumText}\n长期: ${longText}`;
+export const constructPhoneMemoryBrief = (memory: MemorySystem | undefined, gameState?: GameState): string => {
+    if (gameState) {
+        const summaries = Array.isArray(gameState.日志摘要) ? gameState.日志摘要.slice(-3) : [];
+        const outlines = Array.isArray(gameState.日志大纲) ? gameState.日志大纲.slice(-2) : [];
+        if (summaries.length > 0 || outlines.length > 0) {
+            const summaryText = summaries
+                .map((row) => `${row.编码索引 || '-'} ${row.纪要 || row.摘要 || ''}`.trim())
+                .filter(Boolean)
+                .join(' | ');
+            const outlineText = outlines
+                .map((row) => `${row.编码索引 || '-'} ${row.大纲 || row.标题 || ''}`.trim())
+                .filter(Boolean)
+                .join(' | ');
+            return `[记忆摘要]\n总结表: ${summaryText || '无'}\n大纲表: ${outlineText || '无'}`;
+        }
+    }
+    return '';
 };
 
 export const constructInventoryContext = (
@@ -594,25 +613,393 @@ export const constructCombatContext = (combat: any, params: any): string => {
     return `[战斗状态 (Combat State)]\n${enemyBlock}\n\n战况记录: ${battleLog}`;
 };
 
+type RetrievalMode = 'action' | 'phone' | 'narrative' | 'custom';
+
+interface RetrievalPreset {
+    topK: number;
+    sheetFilter: string[];
+    sheetWeights: Record<string, number>;
+}
+
+interface IndexRetrievalOptions {
+    topK: number;
+    sourceFilter?: MemoryIndexSource[];
+    summaryWindow?: number;
+    outlineWindow?: number;
+}
+
+const TABLE_RETRIEVAL_PRESETS: Record<Exclude<RetrievalMode, 'custom'>, RetrievalPreset> = {
+    action: {
+        topK: 8,
+        sheetFilter: [
+            'SYS_GlobalState',
+            'UI_ActionOptions',
+            'QUEST_Active',
+            'QUEST_Objectives',
+            'QUEST_ProgressLog',
+            'NPC_Registry',
+            'NPC_LocationTrace',
+            'NPC_InteractionLog',
+            'WORLD_News',
+            'WORLD_Rumors',
+            'MAP_MidLocations',
+            'LOG_Summary',
+            'LOG_Outline'
+        ],
+        sheetWeights: {
+            SYS_GlobalState: 1.6,
+            UI_ActionOptions: 1.8,
+            QUEST_Active: 1.6,
+            QUEST_Objectives: 1.7,
+            QUEST_ProgressLog: 1.4,
+            NPC_Registry: 1.2,
+            NPC_LocationTrace: 1.2,
+            LOG_Summary: 1.1,
+            LOG_Outline: 1.0
+        }
+    },
+    phone: {
+        topK: 10,
+        sheetFilter: [
+            'PHONE_Device',
+            'PHONE_Contacts',
+            'PHONE_Threads',
+            'PHONE_Messages',
+            'PHONE_Pending',
+            'FORUM_Boards',
+            'FORUM_Posts',
+            'FORUM_Replies',
+            'PHONE_Moments',
+            'WORLD_News',
+            'WORLD_Rumors',
+            'LOG_Summary'
+        ],
+        sheetWeights: {
+            PHONE_Threads: 1.8,
+            PHONE_Messages: 2.0,
+            PHONE_Pending: 1.5,
+            FORUM_Posts: 1.5,
+            FORUM_Replies: 1.4,
+            PHONE_Moments: 1.4
+        }
+    },
+    narrative: {
+        topK: 8,
+        sheetFilter: [
+            'LOG_Summary',
+            'LOG_Outline',
+            'WORLD_News',
+            'WORLD_Rumors',
+            'STORY_Mainline',
+            'STORY_Triggers',
+            'STORY_Milestones',
+            'NPC_Registry',
+            'NPC_InteractionLog',
+            'MAP_SurfaceLocations',
+            'MAP_MidLocations',
+            'QUEST_Active',
+            'QUEST_ProgressLog'
+        ],
+        sheetWeights: {
+            LOG_Summary: 1.8,
+            LOG_Outline: 1.7,
+            STORY_Mainline: 1.5,
+            STORY_Triggers: 1.4,
+            WORLD_News: 1.3,
+            WORLD_Rumors: 1.3,
+            NPC_InteractionLog: 1.2,
+            QUEST_ProgressLog: 1.2
+        }
+    }
+};
+
+const resolveTableRetrievalOptions = (params: any) => {
+    const modeRaw = String(params?.retrievalMode || params?.retrievalProfile || 'narrative').trim().toLowerCase();
+    const mode: RetrievalMode = modeRaw === 'action' || modeRaw === 'phone' || modeRaw === 'custom'
+        ? modeRaw
+        : 'narrative';
+    const preset = mode === 'custom' ? null : TABLE_RETRIEVAL_PRESETS[mode];
+    const topK = Number.isFinite(Number(params?.retrievalTopK))
+        ? Math.max(1, Number(params.retrievalTopK))
+        : (preset?.topK || 8);
+    const explicitFilter = Array.isArray(params?.retrievalSheetFilter) ? params.retrievalSheetFilter.map((item: any) => String(item)) : null;
+    const sheetFilter = explicitFilter && explicitFilter.length > 0
+        ? explicitFilter
+        : (preset?.sheetFilter || undefined);
+    const presetWeights = preset?.sheetWeights || {};
+    const explicitWeights = params?.retrievalSheetWeights && typeof params.retrievalSheetWeights === 'object'
+        ? params.retrievalSheetWeights as Record<string, number>
+        : {};
+    const sheetWeights = { ...presetWeights, ...explicitWeights };
+    return {
+        mode,
+        topK,
+        sheetFilter,
+        sheetWeights: Object.keys(sheetWeights).length > 0 ? sheetWeights : undefined
+    };
+};
+
+const INDEX_RETRIEVAL_SOURCE_PRESETS: Record<Exclude<RetrievalMode, 'custom'>, MemoryIndexSource[]> = {
+    action: ['paired', 'summary'],
+    phone: ['paired', 'summary', 'outline'],
+    narrative: ['paired', 'summary', 'outline']
+};
+
+const resolveIndexRetrievalOptions = (params: any, mode: RetrievalMode): IndexRetrievalOptions => {
+    const topK = Number.isFinite(Number(params?.indexRetrievalTopK))
+        ? Math.max(1, Number(params.indexRetrievalTopK))
+        : (Number.isFinite(Number(params?.retrievalTopK)) ? Math.max(1, Number(params.retrievalTopK)) : 6);
+    const rawFilter = Array.isArray(params?.indexSourceFilter)
+        ? params.indexSourceFilter
+        : (Array.isArray(params?.retrievalSourceFilter) ? params.retrievalSourceFilter : null);
+    const normalizedFilter = rawFilter
+        ? rawFilter
+            .map((item: unknown) => String(item || '').trim().toLowerCase())
+            .map((item) => (item === 'pair' ? 'paired' : item))
+            .filter((item): item is MemoryIndexSource => item === 'paired' || item === 'summary' || item === 'outline')
+        : [];
+    const sourceFilter = normalizedFilter.length > 0
+        ? (Array.from(new Set(normalizedFilter)) as MemoryIndexSource[])
+        : (mode === 'custom' ? undefined : INDEX_RETRIEVAL_SOURCE_PRESETS[mode]);
+
+    const summaryWindowRaw = params?.indexSummaryWindow ?? params?.retrievalSummaryWindow;
+    const outlineWindowRaw = params?.indexOutlineWindow ?? params?.retrievalOutlineWindow;
+    const summaryWindow = Number.isFinite(Number(summaryWindowRaw))
+        ? Math.max(1, Number(summaryWindowRaw))
+        : undefined;
+    const outlineWindow = Number.isFinite(Number(outlineWindowRaw))
+        ? Math.max(1, Number(outlineWindowRaw))
+        : undefined;
+
+    return {
+        topK,
+        sourceFilter,
+        summaryWindow,
+        outlineWindow
+    };
+};
+
+const EMPTY_SUMMARY_ROWS: LogSummary[] = [];
+const EMPTY_OUTLINE_ROWS: LogOutline[] = [];
+const INDEX_PROJECTION_CACHE_LIMIT = 8;
+
+type TableProjectionCacheEntry = {
+    searchRows: ReturnType<typeof buildTavernTableSearchRows>;
+    hitsCache: Map<string, ReturnType<typeof retrieveTavernTableRows>>;
+};
+
+type IndexProjectionCacheEntry = {
+    summaryRef: LogSummary[];
+    outlineRef: LogOutline[];
+    indexEntries: ReturnType<typeof buildMemoryIndexProjection>;
+    hitsCache: Map<string, ReturnType<typeof retrieveMemoryByQuery>>;
+};
+
+const tableProjectionCache = new WeakMap<GameState, Map<string, TableProjectionCacheEntry>>();
+const indexProjectionCache = new Map<string, IndexProjectionCacheEntry>();
+let memoryContextCacheEpoch = 0;
+
+const normalizeCacheToken = (value: unknown): string => {
+    if (typeof value === 'string') return value.trim();
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+    return '';
+};
+
+const stableSheetWeightsKey = (weights?: Record<string, number>): string => {
+    if (!weights || typeof weights !== 'object') return '';
+    return Object.entries(weights)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([key, value]) => `${key}:${value}`)
+        .join('|');
+};
+
+const makeTableProjectionCacheKey = (params: {
+    summaryLimit?: number;
+    outlineLimit?: number;
+    token: string;
+}): string => {
+    const summaryLimit = Number.isFinite(Number(params.summaryLimit)) ? Number(params.summaryLimit) : -1;
+    const outlineLimit = Number.isFinite(Number(params.outlineLimit)) ? Number(params.outlineLimit) : -1;
+    return `${memoryContextCacheEpoch}|${params.token}|s=${summaryLimit}|o=${outlineLimit}`;
+};
+
+const makeTableHitsCacheKey = (query: string, options: ReturnType<typeof resolveTableRetrievalOptions>): string => {
+    const filter = Array.isArray(options.sheetFilter) ? options.sheetFilter.join(',') : '';
+    return `q=${query}|topK=${options.topK}|filter=${filter}|weights=${stableSheetWeightsKey(options.sheetWeights)}`;
+};
+
+const makeIndexProjectionCacheKey = (params: {
+    summaryWindow?: number;
+    outlineWindow?: number;
+    token: string;
+}): string => {
+    const summaryWindow = Number.isFinite(Number(params.summaryWindow)) ? Number(params.summaryWindow) : -1;
+    const outlineWindow = Number.isFinite(Number(params.outlineWindow)) ? Number(params.outlineWindow) : -1;
+    return `${memoryContextCacheEpoch}|${params.token}|sw=${summaryWindow}|ow=${outlineWindow}`;
+};
+
+const makeIndexHitsCacheKey = (query: string, options: IndexRetrievalOptions): string => {
+    const sourceFilter = Array.isArray(options.sourceFilter) ? options.sourceFilter.join(',') : '';
+    return `q=${query}|topK=${options.topK}|source=${sourceFilter}`;
+};
+
+const getOrCreateTableProjectionCacheEntry = (
+    gameState: GameState,
+    params: { summaryLimit?: number; outlineLimit?: number; token: string; }
+): TableProjectionCacheEntry => {
+    const cacheKey = makeTableProjectionCacheKey(params);
+    let gameStateCache = tableProjectionCache.get(gameState);
+    if (!gameStateCache) {
+        gameStateCache = new Map<string, TableProjectionCacheEntry>();
+        tableProjectionCache.set(gameState, gameStateCache);
+    }
+    const cached = gameStateCache.get(cacheKey);
+    if (cached) return cached;
+
+    const projectedTables = projectGameStateToTavernTables(gameState, {
+        includeEmptySheets: false,
+        summaryLimit: params.summaryLimit,
+        outlineLimit: params.outlineLimit
+    });
+    const entry: TableProjectionCacheEntry = {
+        searchRows: buildTavernTableSearchRows(projectedTables),
+        hitsCache: new Map<string, ReturnType<typeof retrieveTavernTableRows>>()
+    };
+    gameStateCache.set(cacheKey, entry);
+    return entry;
+};
+
+const trimIndexProjectionCache = () => {
+    while (indexProjectionCache.size > INDEX_PROJECTION_CACHE_LIMIT) {
+        const oldest = indexProjectionCache.keys().next().value;
+        if (!oldest) return;
+        indexProjectionCache.delete(oldest);
+    }
+};
+
+const getOrCreateIndexProjectionCacheEntry = (
+    summaryRows: LogSummary[],
+    outlineRows: LogOutline[],
+    params: { summaryWindow?: number; outlineWindow?: number; token: string; }
+): IndexProjectionCacheEntry => {
+    const cacheKey = makeIndexProjectionCacheKey(params);
+    const cached = indexProjectionCache.get(cacheKey);
+    if (cached && cached.summaryRef === summaryRows && cached.outlineRef === outlineRows) {
+        return cached;
+    }
+
+    const entry: IndexProjectionCacheEntry = {
+        summaryRef: summaryRows,
+        outlineRef: outlineRows,
+        indexEntries: buildMemoryIndexProjection(summaryRows, outlineRows, {
+            summaryWindow: params.summaryWindow,
+            outlineWindow: params.outlineWindow
+        }),
+        hitsCache: new Map<string, ReturnType<typeof retrieveMemoryByQuery>>()
+    };
+    indexProjectionCache.set(cacheKey, entry);
+    trimIndexProjectionCache();
+    return entry;
+};
+
+export const markMemoryContextRetrievalDirty = (): void => {
+    memoryContextCacheEpoch += 1;
+    indexProjectionCache.clear();
+};
+
 export const constructMemoryContext = (
     memory: MemorySystem,
     logs: LogEntry[],
     config: MemoryConfig,
     params: any,
     summary?: LogSummary[],
-    outline?: LogOutline[]
+    outline?: LogOutline[],
+    gameState?: GameState
 ): string => {
     let output = "[记忆流 (Memory Stream)]\n";
 
-    if (outline && outline.length > 0) {
-        output += `【剧情大纲 (Story Outline)】:\n${JSON.stringify(outline, null, 2)}\n\n`;
+    const enableMemoryRetrieval = params?.enableMemoryRetrieval !== false;
+    const enableTableRetrieval = params?.enableTableRetrieval !== false;
+    const enableIndexRetrieval = params?.enableIndexRetrieval !== false;
+    const enableFactBoundary = params?.enableFactBoundary !== false;
+    const retrievalQuery = typeof params?.retrievalQuery === 'string'
+        ? params.retrievalQuery
+        : (logs?.[logs.length - 1]?.text || '');
+    const retrievalOptions = resolveTableRetrievalOptions(params);
+    const indexRetrievalOptions = resolveIndexRetrievalOptions(params, retrievalOptions.mode);
+    const memoryContextCacheToken = normalizeCacheToken(
+        params?.memoryContextDirtyToken ?? params?.memoryContextCacheKey
+    );
+
+    if (enableMemoryRetrieval) {
+        let tableRetrieved = false;
+        let tableHitCount = 0;
+
+        if (enableTableRetrieval && gameState) {
+            const tableCacheEntry = getOrCreateTableProjectionCacheEntry(gameState, {
+                summaryLimit: params?.retrievalSummaryWindow,
+                outlineLimit: params?.retrievalOutlineWindow,
+                token: memoryContextCacheToken
+            });
+            const tableHitsCacheKey = makeTableHitsCacheKey(retrievalQuery, retrievalOptions);
+            let hits = tableCacheEntry.hitsCache.get(tableHitsCacheKey);
+            if (!hits) {
+                hits = retrieveTavernTableRows(tableCacheEntry.searchRows, retrievalQuery, {
+                    topK: retrievalOptions.topK,
+                    sheetFilter: retrievalOptions.sheetFilter,
+                    sheetWeights: retrievalOptions.sheetWeights
+                });
+                tableCacheEntry.hitsCache.set(tableHitsCacheKey, hits);
+            }
+            tableRetrieved = true;
+            tableHitCount = hits.length;
+            output += `${formatTavernTableRetrievalBlock({
+                query: retrievalQuery,
+                hits,
+                totalCandidates: tableCacheEntry.searchRows.length
+            })}\n\n`;
+        }
+
+        if (tableRetrieved && tableHitCount === 0) {
+            output += `[表格记忆召回 (TavernDB Retrieval)]\n- query: ${retrievalQuery}\n- mode: ${retrievalOptions.mode}\n- hit_count: 0\n\n`;
+        }
+
+        if (enableIndexRetrieval) {
+            const summaryRows = Array.isArray(summary) ? summary : EMPTY_SUMMARY_ROWS;
+            const outlineRows = Array.isArray(outline) ? outline : EMPTY_OUTLINE_ROWS;
+            const indexCacheEntry = getOrCreateIndexProjectionCacheEntry(summaryRows, outlineRows, {
+                summaryWindow: indexRetrievalOptions.summaryWindow,
+                outlineWindow: indexRetrievalOptions.outlineWindow,
+                token: memoryContextCacheToken
+            });
+            const indexHitsCacheKey = makeIndexHitsCacheKey(retrievalQuery, indexRetrievalOptions);
+            let hits = indexCacheEntry.hitsCache.get(indexHitsCacheKey);
+            if (!hits) {
+                hits = retrieveMemoryByQuery(indexCacheEntry.indexEntries, retrievalQuery, {
+                    topK: indexRetrievalOptions.topK,
+                    sourceFilter: indexRetrievalOptions.sourceFilter
+                });
+                indexCacheEntry.hitsCache.set(indexHitsCacheKey, hits);
+            }
+            output += `${formatMemoryRetrievalBlock({
+                query: retrievalQuery,
+                hits,
+                totalCandidates: indexCacheEntry.indexEntries.length
+            })}\n\n`;
+        }
     }
-    if (summary && summary.length > 0) {
-        output += `【过往摘要 (Log Summaries)】:\n${JSON.stringify(summary.slice(-5), null, 2)}\n\n`;
+
+    if (enableFactBoundary) {
+        const boundary = buildFactBoundary(summary, outline, {
+            knownFactLimit: params?.knownFactLimit,
+            unknownSlotLimit: params?.unknownSlotLimit,
+            summaryWindow: params?.factSummaryWindow,
+            outlineWindow: params?.factOutlineWindow
+        });
+        output += `${formatFactBoundaryBlock(boundary)}\n\n`;
     }
 
     const instantTurnLimit = config.instantLimit || 10; // Number of turns
-    const shortTermEntryLimit = config.shortTermLimit || 30; // Number of summaries
     const excludeTurnIndex = typeof params?.excludeTurnIndex === 'number' ? params.excludeTurnIndex : null;
     const excludePlayerInput = params?.excludePlayerInput === true;
     const aiOnlyContext = params?.aiOnlyContext !== false;
@@ -625,35 +1012,9 @@ export const constructMemoryContext = (
         ? logs.filter(l => !(l.sender === 'player' && (l.turnIndex || 0) === excludeTurnIndex))
         : logs;
 
-    const formatShortTermLabel = (entry: MemoryEntry) => {
-        const stamp = entry.timestamp || "";
-        const match = stamp.match(/第(\d+)日\s*(\d{1,2}:\d{2})/);
-        if (match) return `第${match[1]}日${match[2]}`;
-        if (stamp) return stamp.replace(/\s+/g, "");
-        if (!stamp && fallbackGameTime) return fallbackGameTime.replace(/\s+/g, "");
-        if (typeof entry.turnIndex === 'number') return `第${entry.turnIndex}日??:??`;
-        return "第?日??:??";
-    };
-
-    if (memory.longTerm?.length) {
-        output += `【长期记忆 (Long Term)】:\n${memory.longTerm.join('\n')}\n\n`;
-    }
-
-    if (memory.mediumTerm?.length) {
-        output += `【中期记忆 (Medium Term)】:\n${memory.mediumTerm.join('\n')}\n\n`;
-    }
-
     const allTurns = Array.from(new Set(filteredLogs.map(l => l.turnIndex || 0))).sort((a, b) => b - a);
     const activeInstantTurns = allTurns.slice(0, instantTurnLimit);
     const minInstantTurn = activeInstantTurns.length > 0 ? activeInstantTurns[activeInstantTurns.length - 1] : 0;
-
-    const validShortTerms = memory.shortTerm
-        .filter(m => (m.turnIndex || 0) < minInstantTurn)
-        .slice(-shortTermEntryLimit);
-
-    if (validShortTerms.length > 0) {
-        output += `【短期记忆 (Short Term Summary)】:\n${validShortTerms.map(m => `[${formatShortTermLabel(m)}]${m.content}`).join('\n')}\n\n`;
-    }
 
     const instantLogs = filteredLogs.filter(l => (l.turnIndex || 0) >= minInstantTurn);
     const buildInstantContextBlock = () => {

@@ -1,4 +1,4 @@
-import type { AppSettings, MemorySystem, SaveSlot } from '../../types';
+import type { AppSettings, SaveSlot } from '../../types';
 import { indexedDbStore, IdbStoreName } from './indexedDbStore';
 import { localStore } from './localStore';
 
@@ -10,20 +10,8 @@ export interface ManagedStorageItem {
   source: StorageSource;
 }
 
-export interface MemorySummaryRecord {
-  id: string;
-  type: 'S2M' | 'M2L';
-  summary: string;
-  sourceCount: number;
-  timestamp: string;
-  round?: number;
-  location?: string;
-}
-
 const SETTINGS_KEY = 'danmachi_settings';
 const GLOBAL_SETTINGS_KEY = 'danmachi_system_settings_global';
-export const MEMORY_ACTIVE_KEY = 'danmachi_memory_active';
-export const MEMORY_SUMMARY_LOG_KEY = 'danmachi_memory_summary_log';
 export const GITHUB_TOKEN_KEY = 'danmachi_github_token';
 export const GIST_BACKUP_ID_KEY = 'danmachi_gist_backup_id';
 
@@ -212,50 +200,6 @@ export const getLatestSaveSlot = async (): Promise<SaveSlot | null> => {
   if (candidates.length === 0) return null;
   candidates.sort((a, b) => b.timestamp - a.timestamp);
   return candidates[0];
-};
-
-export const saveMemoryState = async (
-  memory: MemorySystem,
-  context?: { saveKey?: string; round?: number; location?: string }
-): Promise<void> => {
-  const payload = {
-    memory,
-    updatedAt: Date.now(),
-    round: context?.round,
-    location: context?.location,
-    saveKey: context?.saveKey
-  };
-  await setManagedJson(MEMORY_ACTIVE_KEY, payload);
-  if (context?.saveKey) {
-    await setManagedJson(`danmachi_memory_state_${context.saveKey}`, payload);
-  }
-};
-
-export const loadMemoryState = async (saveKey?: string): Promise<MemorySystem | null> => {
-  if (saveKey) {
-    const fromSave = await getManagedJson<{ memory?: MemorySystem }>(`danmachi_memory_state_${saveKey}`);
-    if (fromSave?.memory) return fromSave.memory;
-  }
-  const latest = await getManagedJson<{ memory?: MemorySystem }>(MEMORY_ACTIVE_KEY);
-  return latest?.memory || null;
-};
-
-export const appendMemorySummaryRecord = async (
-  record: Omit<MemorySummaryRecord, 'id'>
-): Promise<void> => {
-  const current = (await getManagedJson<MemorySummaryRecord[]>(MEMORY_SUMMARY_LOG_KEY)) || [];
-  const next: MemorySummaryRecord[] = [
-    ...current,
-    {
-      ...record,
-      id: `mem-${Date.now()}-${current.length + 1}`
-    }
-  ].slice(-80);
-  await setManagedJson(MEMORY_SUMMARY_LOG_KEY, next);
-};
-
-export const loadMemorySummaryRecords = async (): Promise<MemorySummaryRecord[]> => {
-  return (await getManagedJson<MemorySummaryRecord[]>(MEMORY_SUMMARY_LOG_KEY)) || [];
 };
 
 export const getStorageBackend = async (): Promise<StorageSource> => ensureBackend();

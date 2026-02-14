@@ -3,7 +3,7 @@ import { AIResponse } from "../types";
 export const extractJsonFromFences = (rawText: string): string[] => {
     if (!rawText) return [];
     const blocks: string[] = [];
-    const regex = /```(?:json)?\s*([\s\S]*?)```/gi;
+    const regex = /```(?:[a-zA-Z0-9_-]+)?\s*([\s\S]*?)```/gi;
     let match: RegExpExecArray | null;
     while ((match = regex.exec(rawText)) !== null) {
         const candidate = String(match[1] || '').trim();
@@ -80,6 +80,114 @@ export const removeTrailingCommas = (rawText: string): { text: string; changed: 
     return { text: repaired, changed: repaired !== rawText };
 };
 
+export const escapeControlCharsInStrings = (rawText: string): { text: string; changed: boolean } => {
+    if (!rawText) return { text: rawText, changed: false };
+    let inString = false;
+    let escaped = false;
+    let changed = false;
+    const out: string[] = [];
+    for (let i = 0; i < rawText.length; i += 1) {
+        const ch = rawText[i];
+        if (escaped) {
+            out.push(ch);
+            escaped = false;
+            continue;
+        }
+        if (ch === '\\') {
+            out.push(ch);
+            if (inString) escaped = true;
+            continue;
+        }
+        if (ch === '"') {
+            out.push(ch);
+            inString = !inString;
+            continue;
+        }
+        if (inString) {
+            if (ch === '\n') {
+                out.push('\\n');
+                changed = true;
+                continue;
+            }
+            if (ch === '\r') {
+                out.push('\\r');
+                changed = true;
+                continue;
+            }
+            if (ch === '\t') {
+                out.push('\\t');
+                changed = true;
+                continue;
+            }
+            const code = ch.charCodeAt(0);
+            if (code >= 0 && code < 0x20) {
+                out.push(`\\u${code.toString(16).padStart(4, '0')}`);
+                changed = true;
+                continue;
+            }
+        }
+        out.push(ch);
+    }
+    return { text: out.join(''), changed };
+};
+
+const extractBalancedArrayByKey = (rawText: string, key: string): string | null => {
+    const keyToken = `"${key}"`;
+    let searchFrom = 0;
+    while (searchFrom < rawText.length) {
+        const keyIndex = rawText.indexOf(keyToken, searchFrom);
+        if (keyIndex < 0) return null;
+
+        let cursor = keyIndex + keyToken.length;
+        while (cursor < rawText.length && /\s/.test(rawText[cursor])) cursor += 1;
+        if (rawText[cursor] !== ':') {
+            searchFrom = keyIndex + 1;
+            continue;
+        }
+
+        cursor += 1;
+        while (cursor < rawText.length && /\s/.test(rawText[cursor])) cursor += 1;
+        if (rawText[cursor] !== '[') {
+            searchFrom = keyIndex + 1;
+            continue;
+        }
+
+        const start = cursor;
+        let depth = 0;
+        let inString = false;
+        let escaped = false;
+        for (let i = start; i < rawText.length; i += 1) {
+            const ch = rawText[i];
+            if (escaped) {
+                escaped = false;
+                continue;
+            }
+            if (ch === '\\') {
+                if (inString) escaped = true;
+                continue;
+            }
+            if (ch === '"') {
+                inString = !inString;
+                continue;
+            }
+            if (!inString) {
+                if (ch === '[') depth += 1;
+                if (ch === ']') {
+                    depth -= 1;
+                    if (depth === 0) {
+                        return rawText.slice(start, i + 1);
+                    }
+                }
+            }
+        }
+
+        // Matched key but array is incomplete; no further safe extraction.
+        return null;
+    }
+
+    return null;
+};
+
 export const parseAIResponseText = (
     rawText: string
 ): { response?: AIResponse; repaired: boolean; repairNote?: string; error?: string } => {
@@ -106,7 +214,6 @@ export const parseAIResponseText = (
         if (Array.isArray(value.logs)) return true;
         if (Array.isArray(value.tavern_commands)) return true;
         if (typeof value.narrative === 'string') return true;
-        if (typeof value.shortTerm === 'string') return true;
         if (typeof value.allowed === 'boolean') return true;
         if (Array.isArray(value.messages)) return true;
         if (value.phone_updates && typeof value.phone_updates === 'object') return true;
@@ -175,6 +282,10 @@ export const parseAIResponseText = (
     repairedText = commaRepair.text;
     if (commaRepair.changed) repairNotes.push("已移除尾随逗号");
 
+    const controlCharRepair = escapeControlCharsInStrings(repairedText);
+    repairedText = controlCharRepair.text;
+    if (controlCharRepair.changed) repairNotes.push("已转义字符串内控制字符");
+
     const braceRepair = balanceJsonBraces(repairedText);
     repairedText = braceRepair.text;
     if (braceRepair.changed) repairNotes.push("已补齐缺失括号");
@@ -200,6 +311,71 @@ export const parseAIResponseText = (
 export const extractServiceCommands = (rawText: string): { tavern_commands: any[]; rawResponse: string; repairNote?: string } => {
     const parsed = parseAIResponseText(rawText);
     const response = parsed.response as any;
+    const tryExtractFromEnvelope = (payload: any): any[] | null => {
+        if (!payload || typeof payload !== 'object') return null;
+        if (Array.isArray(payload.tavern_commands)) return payload.tavern_commands;
+        const contentCandidates: unknown[] = [
+            payload?.choices?.[0]?.message?.content,
+            payload?.choices?.[0]?.delta?.content,
+            payload?.response?.choices?.[0]?.message?.content,
+            payload?.response?.output_text,
+            payload?.output_text,
+            payload?.output?.[0]?.content?.[0]?.text
+        ];
+        for (const content of contentCandidates) {
+            if (typeof content !== 'string' || !content.trim()) continue;
+            const nested = parseAIResponseText(content);
+            const nestedResponse = nested.response as any;
+            if (nestedResponse && Array.isArray(nestedResponse.tavern_commands)) {
+                return nestedResponse.tavern_commands;
+            }
+        }
+        return null;
+    };
+    const tryExtractFromSseBody = (text: string): any[] | null => {
+        if (typeof text !== 'string' || !text.includes('data:')) return null;
+        const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+        let fullText = '';
+        let hasDelta = false;
+        for (const line of lines) {
+            if (!line.startsWith('data:')) continue;
+            if (/^data:\s*\[done\]\s*$/i.test(line)) continue;
+            const dataPart = line.replace(/^data:\s*/, '');
+            if (!dataPart) continue;
+            try {
+                const obj = JSON.parse(dataPart);
+                const deltaText = obj?.choices?.[0]?.delta?.content;
+                const msgText = obj?.choices?.[0]?.message?.content;
+                const eventType = String(obj?.type || '').toLowerCase();
+                const responseDelta = eventType === 'response.output_text.delta'
+                    ? (obj?.delta ?? obj?.text_delta ?? obj?.output_text?.delta)
+                    : undefined;
+                const responseDone = eventType === 'response.output_text.done'
+                    ? (obj?.text ?? obj?.output_text)
+                    : undefined;
+                if (typeof deltaText === 'string') {
+                    fullText += deltaText;
+                    hasDelta = true;
+                }
+                if (typeof responseDelta === 'string') {
+                    fullText += responseDelta;
+                    hasDelta = true;
+                }
+                if (typeof msgText === 'string' && !fullText) fullText = msgText;
+                if (typeof responseDone === 'string' && !hasDelta && !fullText) fullText = responseDone;
+                if (Array.isArray(obj?.tavern_commands)) return obj.tavern_commands;
+            } catch {
+                // ignore malformed SSE chunk
+            }
+        }
+        if (!fullText.trim()) return null;
+        const nested = parseAIResponseText(fullText);
+        const nestedResponse = nested.response as any;
+        if (nestedResponse && Array.isArray(nestedResponse.tavern_commands)) {
+            return nestedResponse.tavern_commands;
+        }
+        return null;
+    };
 
     if (response && Array.isArray(response.tavern_commands)) {
         return {
@@ -208,27 +384,34 @@ export const extractServiceCommands = (rawText: string): { tavern_commands: any[
             ...(parsed.repairNote ? { repairNote: parsed.repairNote } : {})
         };
     }
+    const envelopeCommands = tryExtractFromEnvelope(response);
+    if (envelopeCommands) {
+        return {
+            tavern_commands: envelopeCommands,
+            rawResponse: rawText,
+            repairNote: [parsed.repairNote, 'Envelope content extraction'].filter(Boolean).join(' | ')
+        };
+    }
+    const sseCommands = tryExtractFromSseBody(rawText);
+    if (sseCommands) {
+        return {
+            tavern_commands: sseCommands,
+            rawResponse: rawText,
+            repairNote: [parsed.repairNote, 'SSE payload extraction'].filter(Boolean).join(' | ')
+        };
+    }
 
-    // Fallback: Regex search for tavern_commands array if main parse failed
-    // This helps when AI outputs multiple JSON blocks (e.g. Thinking + Result)
+    // Fallback: balanced extraction for tavern_commands when full payload is mixed or malformed.
     try {
-        const match = rawText.match(/"tavern_commands"\s*:\s*(\[[^\]]*\])/);
-        if (match) {
-            // Need to handle potential nested brackets in command content (though rare for simple commands)
-            // Ideally we'd use a bracket balancer, but for now try the simple regex match
-            // or extract the substring and try to parse it.
-            const candidates = rawText.split('"tavern_commands"');
-            if (candidates.length > 1) {
-                const potentialJson = '{ "tavern_commands"' + candidates[1];
-                const balanced = balanceJsonBraces(potentialJson);
-                const fallbackParsed = JSON.parse(balanced.text);
-                if (Array.isArray(fallbackParsed.tavern_commands)) {
-                    return {
-                        tavern_commands: fallbackParsed.tavern_commands,
-                        rawResponse: rawText,
-                        repairNote: "Regex/Fallback Reconstruction"
-                    };
-                }
+        const extractedArray = extractBalancedArrayByKey(rawText, 'tavern_commands');
+        if (extractedArray) {
+            const fallbackCommands = JSON.parse(extractedArray);
+            if (Array.isArray(fallbackCommands)) {
+                return {
+                    tavern_commands: fallbackCommands,
+                    rawResponse: rawText,
+                    repairNote: "Balanced tavern_commands extraction"
+                };
             }
         }
     } catch (e) {

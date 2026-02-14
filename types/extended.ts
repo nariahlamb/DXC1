@@ -166,6 +166,11 @@ export interface LogSummary {
   回合: number;
   时间: string;
   摘要: string;
+  编码索引?: string;
+  时间跨度?: string;
+  地点?: string;
+  纪要?: string;
+  重要对话?: string;
   关键事件?: string[];
 }
 
@@ -175,7 +180,24 @@ export interface LogOutline {
   标题: string;
   开始回合: number;
   结束回合?: number;
+  编码索引?: string;
+  时间跨度?: string;
+  大纲?: string;
   事件列表: string[];
+}
+
+export type EconomicLedgerAccount = '角色.法利' | '眷族.资金';
+
+export interface EconomicLedgerEntry {
+  id: string;
+  turn: number;
+  timestamp: string;
+  account: EconomicLedgerAccount;
+  before: number;
+  delta: number;
+  after: number;
+  reason: string;
+  commandRef?: string;
 }
 
 // Enhanced Quest (with more fields than existing Task)

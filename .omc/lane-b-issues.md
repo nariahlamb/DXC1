@@ -35,7 +35,7 @@ Generated: 2026-02-05
 {
   "tavern_commands": [],
   "logs": [{"sender": "DM", "text": "Nothing happens"},],
-  "shortTerm": "Empty turn",
+  "legacyMemoryField": "Empty turn",
 }
 ```
 **Expected:** Auto-repair removes trailing commas, repairNote = "已移除尾随逗号"
@@ -45,7 +45,7 @@ Generated: 2026-02-05
 ```
 The player enters the dungeon. Here's the response:
 ```json
-{"tavern_commands": [], "logs": [{"sender": "DM", "text": "You enter"}], "shortTerm": "Entered"}
+{"tavern_commands": [], "logs": [{"sender": "DM", "text": "You enter"}], "legacyMemoryField": "Entered"}
 ```
 **Expected:** Extract JSON from fence, repairNote = "已移除代码块包裹"
 **Actual Behavior:** ✅ Handled by `extractJsonFromFence` (line 3-6 aiJson.ts)
@@ -60,7 +60,7 @@ This is not JSON at all, just narrative text.
 {
   tavern_commands: [],
   logs: [{ sender: "system", text: `JSON解析失败: ${parsedResult.error}...` }],
-  shortTerm: "Error occurred.",
+  legacyMemoryField: "Error occurred.",
   rawResponse: rawText
 }
 ```
@@ -69,7 +69,7 @@ This is not JSON at all, just narrative text.
 
 #### ⚠️ Issue B-001: Repair Succeeded but Fields Missing
 **Severity:** P2
-**Symptom:** JSON parses after repair, but missing required fields (logs/shortTerm)
+**Symptom:** JSON parses after repair, but missing required fields (logs/legacyMemoryField)
 **Repro:**
 ```json
 {"tavern_commands": []}
@@ -314,7 +314,7 @@ settings.aiConfig.services.social = { apiKey: '' } // empty API key
 
 ### Recommendations
 
-1. **Add field validation after parse repair** - Ensure logs/shortTerm exist
+1. **Add field validation after parse repair** - Ensure logs/legacyMemoryField exist
 2. **Propagate extended command errors to system logs** - Add systemLogs array to processTavernCommands
 3. **Log command failures to system logs** - Convert console.warn to log entries
 4. **Enhance empty command context** - Include reason (e.g., "no updates needed" vs "parse failed")

@@ -1,5 +1,5 @@
 import { AppSettings, GameState, InventoryItem } from '../types';
-import { dispatchAIRequest, resolveServiceConfig } from './aiDispatch';
+import { dispatchAIRequest, resolveRequestTimeoutMs, resolveServiceConfig } from './aiDispatch';
 import { reconcileEquipmentNameByInventory } from './equipmentLinking';
 
 export type FamousIpSeedItem =
@@ -354,6 +354,7 @@ export const fetchFamousIpProfileWithAI = async (
   const staticProfile = findStaticProfileByName(roleName);
   try {
     const config = resolveServiceConfig(settings, 'story');
+    const timeoutMs = resolveRequestTimeoutMs(settings, 'story');
     if (!config?.apiKey) {
       aiProfileCache.set(normalizedName, staticProfile || null);
       return staticProfile || null;
@@ -364,7 +365,7 @@ export const fetchFamousIpProfileWithAI = async (
       buildAiSystemPrompt(roleName),
       `角色名：${roleName}`,
       undefined,
-      { responseFormat: 'json', signal: signal ?? undefined }
+      { responseFormat: 'json', signal: signal ?? undefined, timeoutMs }
     );
 
     if (!raw || !raw.trim()) {

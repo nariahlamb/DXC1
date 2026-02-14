@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { Shield, Sword, User, Gem, Zap, Sparkles, AlertCircle, Star, LogOut, Cross, Box, LayoutGrid } from 'lucide-react';
 import { InventoryItem, Skill, MagicSpell, CharacterStats } from '../../../types';
 import { getQualityLabel, getTypeLabel, isWeaponItem, isArmorItem, normalizeQuality } from '../../../utils/itemUtils';
+import { formatSkillCost } from '../../../utils/skillFormat';
 import clsx from 'clsx';
 import { BaseButton } from '../../ui/base/BaseButton';
 
@@ -55,17 +56,6 @@ const AttributeHex = ({ stats }: { stats: CharacterStats }) => {
             ))}
         </div>
     );
-};
-
-const formatCost = (cost: any) => {
-  if (!cost) return null;
-  if (typeof cost === 'object') {
-    const parts = [];
-    if (cost.精神) parts.push(`MP ${cost.精神}`);
-    if (cost.体力) parts.push(`HP ${cost.体力}`);
-    return parts.join(' · ');
-  }
-  return String(cost);
 };
 
 // --- Main Component ---
@@ -304,7 +294,7 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
                       </div>
                       <div className="flex items-center justify-between text-[10px] text-content-muted uppercase font-bold tracking-wider pt-3 border-t border-white/5">
                           <span>{skill.类别 || 'Passive'}</span>
-                          {skill.消耗 && <span className="text-accent-blue">{formatCost(skill.消耗)}</span>}
+                          {skill.消耗 && <span className="text-accent-blue">{formatSkillCost(skill.消耗)}</span>}
                       </div>
                   </div>
               )) : (
@@ -338,7 +328,7 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
                       </div>
                       <div className="flex items-center justify-between text-[10px] text-content-muted uppercase font-bold tracking-wider pt-3 border-t border-white/5 relative z-10">
                           <span>{spell.属性 || 'Magic'}</span>
-                          {spell.消耗 && <span className="text-accent-blue">{formatCost(spell.消耗)}</span>}
+                          {spell.消耗 && <span className="text-accent-blue">{formatSkillCost(spell.消耗)}</span>}
                       </div>
                   </div>
               )) : (

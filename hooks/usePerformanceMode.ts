@@ -1,22 +1,63 @@
 import { useState, useEffect } from 'react';
 
 export type PerformanceMode = 'full' | 'medium' | 'minimal';
+const PERFORMANCE_MODE_KEY = 'dxc-performance-mode';
 
 interface PerformanceDetection {
   deviceMemory?: number;
-  hardwareConcurrency?: number;
   connection?: {
     effectiveType?: string;
     downlink?: number;
   };
 }
 
+type ExtendedNavigator = Navigator & {
+  deviceMemory?: number;
+  connection?: PerformanceDetection['connection'];
+  mozConnection?: PerformanceDetection['connection'];
+  webkitConnection?: PerformanceDetection['connection'];
+};
+
+const isPerformanceMode = (value: unknown): value is PerformanceMode =>
+  value === 'full' || value === 'medium' || value === 'minimal';
+
+const safeReadStorage = (): PerformanceMode | null => {
+  if (typeof window === 'undefined') return null;
+  try {
+    const stored = window.localStorage.getItem(PERFORMANCE_MODE_KEY);
+    return isPerformanceMode(stored) ? stored : null;
+  } catch (error) {
+    console.warn('performance mode read skipped', error);
+    return null;
+  }
+};
+
+const safeWriteStorage = (mode: PerformanceMode) => {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PERFORMANCE_MODE_KEY, mode);
+  } catch (error) {
+    console.warn('performance mode write skipped', error);
+  }
+};
+
+const safeRemoveStorage = () => {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(PERFORMANCE_MODE_KEY);
+  } catch (error) {
+    console.warn('performance mode remove skipped', error);
+  }
+};
+
 /**
  * 检测设备性能并返回推荐的性能模式
  */
-const detectPerformanceMode = (): PerformanceMode => {
+export const detectPerformanceMode = (): PerformanceMode => {
+  if (typeof navigator === 'undefined') return 'medium';
+
   // 检测设备内存
-  const nav = navigator as any;
+  const nav = navigator as ExtendedNavigator;
   const deviceMemory = nav.deviceMemory || 4; // 默认4GB
   const hardwareConcurrency = nav.hardwareConcurrency || 4; // 默认4核
 
@@ -56,23 +97,13 @@ const detectPerformanceMode = (): PerformanceMode => {
  * 自动检测设备性能并提供性能模式控制
  */
 export const usePerformanceMode = () => {
-  // 从 localStorage 读取用户设置的性能模式
-  const getStoredMode = (): PerformanceMode | null => {
-    if (typeof window === 'undefined') return null;
-    const stored = localStorage.getItem('dxc-performance-mode');
-    if (stored === 'full' || stored === 'medium' || stored === 'minimal') {
-      return stored;
-    }
-    return null;
-  };
-
   const [performanceMode, setPerformanceMode] = useState<PerformanceMode>(() => {
     // 优先使用用户设置，否则自动检测
-    return getStoredMode() || detectPerformanceMode();
+    return safeReadStorage() || detectPerformanceMode();
   });
 
   const [isAutoDetected, setIsAutoDetected] = useState<boolean>(() => {
-    return getStoredMode() === null;
+    return safeReadStorage() === null;
   });
 
   // 更新性能模式
@@ -80,16 +111,14 @@ export const usePerformanceMode = () => {
     setPerformanceMode(mode);
     setIsAutoDetected(!persist);
 
-    if (persist && typeof window !== 'undefined') {
-      localStorage.setItem('dxc-performance-mode', mode);
+    if (persist) {
+      safeWriteStorage(mode);
     }
   };
 
   // 重置为自动检测
   const resetToAutoDetect = () => {
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('dxc-performance-mode');
-    }
+    safeRemoveStorage();
     const detectedMode = detectPerformanceMode();
     setPerformanceMode(detectedMode);
     setIsAutoDetected(true);
@@ -97,7 +126,7 @@ export const usePerformanceMode = () => {
 
   // 监听窗口大小变化（移动端/桌面端切换）
   useEffect(() => {
-    if (!isAutoDetected) return;
+    if (!isAutoDetected || typeof window === 'undefined') return;
 
     const handleResize = () => {
       // 仅在自动检测模式下响应

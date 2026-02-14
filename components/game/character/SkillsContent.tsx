@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { Zap, Scroll, Sparkles } from 'lucide-react';
 import Icons from '../../../utils/iconMapper';
 import { Skill, MagicSpell } from '../../../types';
+import { formatSkillCost } from '../../../utils/skillFormat';
 import clsx from 'clsx';
 
 const ABILITY_ICONS: Record<string, React.FC<any>> = {
@@ -25,18 +26,6 @@ const getAbilityIcon = (ability: any, defaultType: string, size = 28) => {
 const normalizeTags = (tags?: string[] | string) => {
     if (!tags) return [];
     return Array.isArray(tags) ? tags : [tags];
-};
-
-const formatCost = (cost: any) => {
-    if (!cost) return null;
-    if (typeof cost === 'string') return cost;
-    if (typeof cost === 'object') {
-        return Object.entries(cost)
-            .filter(([, v]) => v)
-            .map(([k, v]) => `${k}: ${v}`)
-            .join(', ');
-    }
-    return String(cost);
 };
 
 type AbilityTab = 'skills' | 'magic';
@@ -149,7 +138,7 @@ export const SkillsContent: React.FC<{ skills: Skill[]; magic: MagicSpell[] }> =
                                                 'text-[9px] px-1.5 py-0.5 rounded',
                                                 isSkill ? 'bg-amber-900/20 text-amber-400' : 'bg-violet-900/20 text-violet-400'
                                             )}>
-                                                {formatCost(ability.消耗)}
+                                                {formatSkillCost(ability.消耗)}
                                             </span>
                                         )}
                                     </div>
@@ -192,7 +181,7 @@ export const SkillsContent: React.FC<{ skills: Skill[]; magic: MagicSpell[] }> =
 
                             {selectedAbility.data.消耗 && (
                                 <div className="text-xs text-amber-300/90 border-l-2 border-amber-500/60 pl-3 bg-amber-900/10 py-1">
-                                    消耗：{formatCost(selectedAbility.data.消耗)}
+                                    消耗：{formatSkillCost(selectedAbility.data.消耗)}
                                 </div>
                             )}
                             {selectedAbility.data.描述 && (

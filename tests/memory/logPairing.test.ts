@@ -115,7 +115,7 @@ describe('append log handlers', () => {
     expect(state.日志大纲[0].编码索引).toBe('AM0015');
   });
 
-  it('rejects invalid summary payload with malformed AM index', () => {
+  it('sanitizes malformed AM index on summary payload', () => {
     const state: any = {};
     const result = handleAppendLogSummary(state, {
       回合: 13,
@@ -123,6 +123,7 @@ describe('append log handlers', () => {
       摘要: '异常输入',
       编码索引: 'INVALID'
     });
-    expect(result.success).toBe(false);
+    expect(result.success).toBe(true);
+    expect(String(state.日志摘要?.[0]?.编码索引 || '')).toBe('');
   });
 });

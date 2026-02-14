@@ -1,7 +1,7 @@
 
 export type AIProvider = 'gemini' | 'openai' | 'deepseek' | 'custom';
-
-export type StoryWorkloadMode = 'combined' | 'narrativeOnly';
+export type TriadAIServiceKey = 'story' | 'state' | 'map';
+export type CoreAIServiceKey = 'story' | 'memory' | 'state' | 'map';
 
 export interface AIEndpointConfig {
   provider: AIProvider;
@@ -12,29 +12,20 @@ export interface AIEndpointConfig {
 }
 
 export interface GlobalAISettings {
-  mode?: 'unified' | 'separate';
-  storyWorkloadMode?: StoryWorkloadMode;
-  unified: AIEndpointConfig;
+  /** 全局请求超时（毫秒），未设置时按服务默认值 */
+  requestTimeoutMs?: number;
+  /** 按服务覆盖请求超时（毫秒） */
+  serviceRequestTimeoutMs?: {
+    story?: number;
+    memory?: number;
+    map?: number;
+    state?: number;
+  };
   services: {
     story: AIEndpointConfig;
-    memory: AIEndpointConfig;
-    social: AIEndpointConfig;
-    world: AIEndpointConfig;
-    npcSync: AIEndpointConfig;
-    npcBrain: AIEndpointConfig;
-    phone: AIEndpointConfig;
+    memory?: AIEndpointConfig;
+    map: AIEndpointConfig;
     state: AIEndpointConfig;
-  };
-  useServiceOverrides?: boolean;
-  serviceOverridesEnabled?: {
-    story?: boolean;
-    memory?: boolean;
-    social?: boolean;
-    world?: boolean;
-    npcSync?: boolean;
-    npcBrain?: boolean;
-    phone?: boolean;
-    state?: boolean;
   };
   multiStageThinking?: boolean;
   nativeThinkingChain?: boolean;
@@ -64,24 +55,12 @@ export interface MemoryEntry {
 }
 
 export interface MemorySystem {
-    // 游标：指向最后一条已被总结归档到短期记忆的日志索引。
-    // 即时消息上下文将从 logs[lastLogIndex] 开始构建。
+    // 游标：指向最后一条已纳入上下文窗口的日志索引。
+    // 记忆事实写入/读取统一走 TavernDB 表格系统。
     lastLogIndex: number;
-
-    // 即时消息：不再直接存储，而是通过 lastLogIndex 动态计算
-    instant?: LogEntry[]; // Deprecated but kept for type safety in old code if needed
-        
-    // 短期记忆：每轮的总结概括
-    shortTerm: MemoryEntry[]; 
-    
-    // 中期记忆：当短期记忆达到数量限制时，对短期记忆的总结
-    mediumTerm: string[];  
-    
-    // 长期记忆：当中期记忆达到数量限制时，对中期记忆的总结
-    longTerm: string[];    
 }
 
-export type PromptUsage = 'CORE' | 'START' | 'MEMORY_S2M' | 'MEMORY_M2L';
+export type PromptUsage = 'CORE' | 'START';
 
 export interface PromptModule {
   id: string;
@@ -95,9 +74,14 @@ export interface PromptModule {
 
 export interface MemoryConfig {
     instantLimit: number; // Instant messages count before summary
-    shortTermLimit: number;
-    mediumTermLimit: number;
-    longTermLimit: number;
+    /** 记忆填表是否按 LOG_Summary/LOG_Outline 分表并行调用 */
+    memoryParallelBySheet?: boolean;
+    /** 记忆填表批大小（按回合聚合后再分批） */
+    memoryFillBatchSize?: number;
+    /** 记忆填表聚合延迟（毫秒） */
+    memoryFillFlushDelayMs?: number;
+    /** 记忆填表请求超时（毫秒） */
+    memoryRequestTimeoutMs?: number;
 }
 
 export interface WritingConfig {
@@ -105,6 +89,8 @@ export interface WritingConfig {
     enableWordCountRequirement: boolean;
     /** 要求的正文字数，默认800 */
     requiredWordCount: number;
+    /** 额外写作要求（附加到 [玩家输入] 段落） */
+    extraRequirementPrompt?: string;
     /** 是否启用写作人称管理 */
     enableNarrativePerspective: boolean;
     /** 人称模式：'third' 第三人称，'first' 第一人称，'second' 第二人称 */
@@ -178,10 +164,18 @@ export interface AppSettings {
 // --- Tavern Command Protocol ---
 export interface TavernCommand {
     action:
+      // Legacy path actions (deprecated, runtime-rejected for business writes)
       | 'set'
       | 'add'
       | 'push'
       | 'delete'
+      // Table-first generic actions
+      | 'upsert_sheet_rows'
+      | 'delete_sheet_rows'
+      // Explicit economy actions
+      | 'append_econ_ledger'
+      | 'apply_econ_delta'
+      // Domain actions
       | 'set_encounter_rows'
       | 'upsert_battle_map_rows'
       | 'set_map_visuals'
@@ -202,7 +196,22 @@ export interface TavernCommand {
       | 'upsert_inventory'
       | 'upsert_exploration_map';
     key?: string;
+    path?: string;
     value?: any;
+    type?: string;
+    command?: string;
+    mode?: string;
+    transactionId?: string;
+    txId?: string;
+    turnId?: string;
+    turn?: string | number;
+    回合?: string | number;
+    expectedSheetVersion?: number;
+    expectedRowVersion?: number;
+    expectedSheetVersions?: Record<string, number>;
+    changedFields?: string[];
+    lockOwner?: string;
+    source?: string;
 }
 
 // ActionOption can be a simple string (legacy) or a structured Tavern action option
@@ -228,7 +237,6 @@ export interface AIResponse {
   logs: { sender: string; text: string }[]; // Logs carries ALL narrative and dialogue
   tavern_commands: TavernCommand[];
   action_options?: ActionOption[];
-  shortTerm?: string; // NEW: Replaces 'summary'. Represents the memory entry for this turn.
   rawResponse?: string;
   thinking?: string; // AI思考内容（<thinking>解析结果）
   thinking_pre?: string; // 第一段思考
@@ -255,7 +263,6 @@ export interface PhoneAIResponse {
   messages?: any[];
   phone_updates?: any;
   tavern_commands?: TavernCommand[];
-  short_memory?: string[];
   time_advance_minutes?: number;
   thread_summaries?: { threadId: string; summary: string }[];
   rawResponse?: string;

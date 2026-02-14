@@ -293,13 +293,9 @@
     {
         title: "15. 记忆系统 (Memory)",
         path: "gameState.记忆",
-        desc: "短中长期记忆。",
+        desc: "表格记忆游标元数据（事实内容写入 LOG_Summary/LOG_Outline）。",
         structure: {
-            "lastLogIndex": "Number",
-            "instant": "Array<LogEntry>?",
-            "shortTerm": "Array<{content, timestamp, turnIndex}>",
-            "mediumTerm": "String[]",
-            "longTerm": "String[]"
+            "lastLogIndex": "Number"
         }
     },
     {
@@ -401,6 +397,11 @@
             "回合": "Number",
             "时间": "String",
             "摘要": "String",
+            "编码索引": "String? (AMxxxx)",
+            "时间跨度": "String?",
+            "地点": "String?",
+            "纪要": "String?",
+            "重要对话": "String?",
             "关键事件": "String[]?"
         }
     },
@@ -414,11 +415,31 @@
             "标题": "String",
             "开始回合": "Number",
             "结束回合": "Number?",
+            "编码索引": "String? (AMxxxx)",
+            "时间跨度": "String?",
+            "大纲": "String?",
             "事件列表": "String[]"
         }
     },
     {
-        title: "24. 全局状态扩展 (Global State Extensions)",
+        title: "24. 经济流水 (Economic Ledger)",
+        path: "gameState.经济流水",
+        desc: "资金变更追溯记录 (TavernDB扩展)。",
+        structure: "Array<EconomicLedgerEntry>?",
+        itemStructure: {
+            "id": "String",
+            "turn": "Number",
+            "timestamp": "String",
+            "account": "'角色.法利' | '眷族.资金'",
+            "before": "Number",
+            "delta": "Number",
+            "after": "Number",
+            "reason": "String",
+            "commandRef": "String?"
+        }
+    },
+    {
+        title: "25. 全局状态扩展 (Global State Extensions)",
         path: "gameState (TavernDB扩展字段)",
         desc: "全局状态的TavernDB扩展字段，用于时间推进和场景描述。",
         structure: {
@@ -430,7 +451,7 @@
         }
     },
     {
-        title: "25. NPC扩展字段 (NPC Extensions)",
+        title: "26. NPC扩展字段 (NPC Extensions)",
         path: "gameState.社交[i] (TavernDB扩展字段)",
         desc: "NPC的TavernDB扩展字段，用于状态和位置追踪。",
         structure: {
@@ -443,7 +464,7 @@
         }
     },
     {
-        title: "26. 物品扩展字段 (Item Extensions)",
+        title: "27. 物品扩展字段 (Item Extensions)",
         path: "gameState.背包[i] (TavernDB扩展字段)",
         desc: "物品的TavernDB扩展字段，补充DND5E风格属性。",
         structure: {

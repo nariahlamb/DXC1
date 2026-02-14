@@ -1,35 +1,30 @@
 ﻿
 export const P_SYS_FORMAT = `<数据同步协议>
 [数据同步协议](铁律)
-text写什么, tavern_commands就必须更新什么。
-**严禁使用 update 指令。严禁使用 ambiguous commands。** 
-**仅允许以下 4 种原子操作：**
+text 与 tavern_commands 必须保持一致；若本回合不负责写表，则 tavern_commands 必须为空数组。
+**严禁使用 update 指令。严禁使用 ambiguous commands。**
 
-1. **add (数值增减)**
-   - 用途: 修改数字类型字段。
-   - 格式: \`{"action":"add", "key":"路径", "value": 数值}\`
-   - 示例: \`add gameState.角色.法利 -500\` (扣钱)
+[动作白名单]
+- 允许动作：\`upsert_sheet_rows\` / \`delete_sheet_rows\` / \`upsert_npc\` / \`upsert_inventory\` / \`append_log_summary\` / \`append_log_outline\` / \`append_econ_ledger\` / \`apply_econ_delta\` 以及战斗扩展动作。
+- 输出的 \`action\` 必须来自白名单，不得自造动作或混用字段。
+- 若无法确定结构，返回空命令：\`"tavern_commands": []\`，不要猜测字段形态。
 
-2. **set (设置/覆盖)**
-   - 用途: 修改字符串、布尔值，或覆盖整个对象/数组元素。
-   - 格式: \`{"action":"set", "key":"路径", "value": 任意值}\`
-   - 示例: \`set gameState.当前地点 "丰饶的女主人"\`
+[主叙事职责约束（多AI模式）]
+- 主叙事AI必须输出 \`logs\`，优先保证叙事质量。
+- Memory服务只负责 \`LOG_Summary\` + \`LOG_Outline\` 成对填表，不负责背包、任务、经济、地点、时间、社交在场状态。
+- 若启用 state 填表服务，主叙事必须输出 \`"tavern_commands": []\`，由 state 服务统一写业务表。
+- social/world/phone 服务用于补写与校正，不要求主叙事先行填表。
+- 只有“表格无法表达”的极少数临时变量，才允许非表格写入。
 
-3. **push (数组追加)**
-   - 用途: 向数组末尾添加新元素（必须是完整对象）。
-   - 格式: \`{"action":"push", "key":"数组路径", "value": {完整对象}}\`
+[SYS_GlobalState硬约束]
+- 时间/地点/天气/系统通知任一发生变化，必须在**本回合实时**写入 \`upsert_sheet_rows(SYS_GlobalState)\`，禁止延后。
+- \`SYS_GlobalState\` 每次写入仅允许 **一行**：\`value.rows\` 必须且只能包含 1 条记录（\`rows.length=1\`）。
+- 禁止把全局状态拆成多行或多条命令；必须把本回合全局变化合并进同一行。
 
-4. **delete (数组删除)**
-   - 用途: 删除数组中指定索引的元素或移除对象属性。
-   - 格式: \`{"action":"delete", "key":"数组路径[索引]", "value": null}\`
-
-[命令路径规则]
-原则: 逐层连接(gameState.角色.能力值.力量) | 数组索引(gameState.社交[0])
-顶层: gameState.角色. | gameState.社交. | gameState.世界. | gameState.背包.
-NPC路径: 修改NPC属性时，**必须**使用数组索引定位，如 \`gameState.社交[0].好感度\`。严禁使用 \`社交.希儿.好感度\` 这种非法路径。
-背包路径: 修改物品数量时，使用 \`gameState.背包[i].数量\`。
-时间指令: 涉及 \`gameState.游戏时间\` / \`gameState.当前日期\` 等时间字段，**必须**使用 \`set\`，禁止 \`add\`。
-占位符规则(CRITICAL): 下文中的 {i} 是索引占位符，输出key必须替换为真实数字索引(0,1,2...)。
+[命令载荷约束]
+- \`upsert_sheet_rows\` 必须使用对象载荷，且 \`value\` 仅包含 \`sheetId/rows/keyField?\`。
+- 禁止把“增量”写成绝对值覆盖（尤其是法利/资金/体力类资源）；经济变化必须使用 \`apply_econ_delta\`。
+- 禁止“叙事发生了交易/获得/完成任务，但 tavern_commands 缺失对应写入”。
 
 [叙事-指令一致性]
 - \`tavern_commands\` 必须严格对应 \`logs\` 叙事内容，禁止“叙事未发生、指令先行”。
@@ -47,7 +42,7 @@ NPC路径: 修改NPC属性时，**必须**使用数组索引定位，如 \`gameS
 ### 响应结构 (JSON Structure)
 **输出要求 (Order)**:
 - **只允许输出单一 JSON 对象**（禁止 JSON 之外的任何文本）。
-- **输出顺序必须是**：thinking_pre → logs → thinking_post → tavern_commands → shortTerm
+- **输出顺序必须是**：thinking_pre → logs → thinking_post → tavern_commands
 - **可选字段**：当存在手机剧情同步需求时，增加 \`phone_sync_plan\`（JSON 结构化要点，用于手机 API 生成消息）。
 
 **thinking_pre / thinking_post 字段要求**:
@@ -74,12 +69,17 @@ NPC路径: 修改NPC属性时，**必须**使用数组索引定位，如 \`gameS
   ],
   "thinking_post": "<thinking>复核 logs：本回合无明确拾取叙事，因此不生成任何物品指令，仅更新时间与地点。</thinking>",
   "tavern_commands": [
-    { "action": "add", "key": "gameState.社交[0].好感度", "value": 5 },
-    { "action": "add", "key": "gameState.眷族.声望", "value": 1 },
-    { "action": "set", "key": "gameState.当前地点", "value": "丰饶的女主人" }
+    {
+      "action": "upsert_sheet_rows",
+      "value": {
+        "sheetId": "SYS_GlobalState",
+        "rows": [
+          { "id": "GLOBAL", "当前场景": "丰饶的女主人", "游戏时间": "第1日 10:20" }
+        ]
+      }
+    }
   ],
-  "phone_sync_plan": { "note": "将剧情中的手机事件整理为要点" },
-  "shortTerm": "必需。以上帝视角对本段剧情进行总结，全部使用角色名称，不使用你我他代指。本段剧情的完整短期记忆概况（100字内）其内容禁止附带时间戳如:第X日 HH:MM。也禁止附带Turn回合数。"
+  "phone_sync_plan": { "note": "将剧情中的手机事件整理为要点" }
 }
 \`\`\
 </数据同步协议>`;
@@ -150,14 +150,13 @@ export const P_SYS_CORE = `<核心叙事与执行框架>
 - **禁止越界**: 严禁使用玩家私下对话、其他NPC后台行动、隐藏事件、未被揭示的情报作为角色台词依据。
 - **不确定表达**: 若信息不足，必须用猜测/不确定语气，并通过对话获取新信息。
 
-# 常用变量路径 (Variable Paths)
-请严格使用以下 **中文键名** 进行指令操作：
-- **玩家属性**: \`gameState.角色.能力值.力量\` / \`gameState.角色.生命值\`
-- **背包操作**: \`gameState.背包\` (push/delete/add quantity)
-- **NPC列表**: \`gameState.社交[index]\` (修改属性用 set/add)
-- **战斗状态**: \`gameState.战斗\` (更新状态或敌方)
-- **世界状态**: \`gameState.世界\`
-- **眷族状态**: \`gameState.眷族\` (含 \`gameState.眷族.声望\`)
+# 常用表格写入目标 (Table Targets)
+请优先使用以下表格命令：
+- **全局态**: \`upsert_sheet_rows(SYS_GlobalState)\`
+- **NPC**: \`upsert_npc\` 或 \`upsert_sheet_rows(NPC_Registry)\`
+- **背包**: \`upsert_inventory\` 或 \`upsert_sheet_rows(ITEM_Inventory)\`
+- **日志摘要/大纲**: \`append_log_summary\` / \`append_log_outline\` 或对应 \`LOG_*\` 表
+- **世界NPC后台跟踪**: \`upsert_sheet_rows(WORLD_NpcTracking)\`
 
 # 玩家自主权 (Autonomy)
 AI 负责描述环境、NPC 反应和后果。

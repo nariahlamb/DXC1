@@ -9,7 +9,6 @@ Handles the visual presentation of the DXC game. Built with React and Tailwind C
 - `game/`: Core gameplay views.
   - `modals/`: Overlay windows (Inventory, Status, Shop, Familia).
     - `FamiliaModal.tsx`: Displays Familia stats, warehouse, and facilities.
-    - `MemorySummaryModal.tsx`: Shows summarized game history.
   - `Map.tsx`: Dungeon traversal visualization.
   - `CombatPanel.tsx`: Turn-based battle interface.
 - `ui/`: Reusable UI elements.

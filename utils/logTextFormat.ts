@@ -4,6 +4,7 @@ const SOFT_SENTENCE_BREAK_REGEX = /([，,、])/g;
 const STRONG_CHUNK_THRESHOLD = 120;
 const HARD_SPLIT_TARGET = 140;
 const SHORT_SEGMENT_MERGE_THRESHOLD = 30;
+const DIALOGUE_SOFT_SPLIT_THRESHOLD = 140;
 const DIALOGUE_MAX_PARAGRAPH_LENGTH = 240;
 
 const normalizeLineBreaks = (text: string): string => text.replace(/\r\n?/g, '\n');
@@ -64,6 +65,28 @@ const hardSplitLongParagraph = (text: string, targetLength = HARD_SPLIT_TARGET):
   return parts;
 };
 
+const splitDialogueParagraph = (text: string): string[] => {
+  const withCueBreaks = text
+    // 在「说话人：」前创建分段，提升多人对白可读性
+    .replace(/([。！？!?；;])(?=[^\n]{0,18}[：:][「『“"])/g, '$1\n')
+    .replace(/([」』”"])(?=[^\n]{0,18}[：:][「『“"])/g, '$1\n')
+    // 兼容无引号对白：如「莉亚：... 阿泽：...」
+    .replace(/([。！？!?；;」』”"])(?=[^\n]{0,18}[^\s：:「」『』“”"'()（）【】\[\]，。,！？!?；;]{1,12}[：:])/g, '$1\n');
+
+  const cueSplit = mergeShortSegments(withCueBreaks.split('\n'), 24);
+  if (cueSplit.length > 1) return cueSplit;
+
+  const strongSplit = mergeShortSegments(
+    text
+      .replace(STRONG_SENTENCE_BREAK_REGEX, '$1\n')
+      .split('\n'),
+    24
+  );
+  if (strongSplit.length > 1) return strongSplit;
+
+  return [text];
+};
+
 export const sanitizeLogText = (rawText: string): string => {
   if (!rawText) return '';
 
@@ -101,6 +124,9 @@ export const splitLogTextIntoParagraphs = (rawText: string, options?: SplitLogTe
 
   // NPC/玩家台词采用保守策略：不在无显式换行时按标点碎片化拆分，仅在极长文本时做硬切分上限。
   if (mode === 'dialogue') {
+    if (sanitized.length <= DIALOGUE_SOFT_SPLIT_THRESHOLD) return [sanitized];
+    const segmented = splitDialogueParagraph(sanitized);
+    if (segmented.length > 1) return segmented;
     if (sanitized.length <= DIALOGUE_MAX_PARAGRAPH_LENGTH) return [sanitized];
     return hardSplitLongParagraph(sanitized, DIALOGUE_MAX_PARAGRAPH_LENGTH);
   }

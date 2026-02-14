@@ -1,105 +1,149 @@
-# DXC 表格驱动全面重构 Task 清单
+# DXC 适配改造任务看板
 
-目标：将 DXC 从“`GameState` 变量主导 + 表格投影”重构为“表格主导 + 各模块映射”，且不保留旧存档兼容层。
+更新时间：2026-02-13
 
-## 优先级定义
-- `P0`：不做会持续返工/继续出现双轨数据。
-- `P1`：核心体验与主流程。
-- `P2`：增强能力。
-- `P3`：优化与治理。
+## 目标
+- 让现有记忆体系、属性体系、提示词模块更好适配参考体系（DND 仪表盘模板 + 召回预设 + 战斗推进预设）。
+- 优先做不破坏现有 table-first 架构的增量改造。
 
-## 可继续表格化项（按重要度排序）
-| 排名 | 领域 | 建议表名 | 优先级 |
-|---|---|---|---|
-| 1 | 命令与状态写入统一 | `SYS_CommandAudit`, `SYS_TransactionAudit`, `SYS_ValidationIssue` | P0 |
-| 2 | 经济流水落地为一等表 | `ECON_Ledger` | P0 |
-| 3 | 手机通信核心 | `PHONE_Device`, `PHONE_Contacts`, `PHONE_Threads`, `PHONE_Messages`, `PHONE_Pending` | P1 |
-| 4 | 论坛/公共内容 | `FORUM_Boards`, `FORUM_Posts`, `FORUM_Replies`, `PHONE_Moments` | P1 |
-| 5 | 世界动态 | `WORLD_News`, `WORLD_Rumors`, `WORLD_NpcTracking`, `WORLD_Denatus`, `WORLD_WarGame` | P1 |
-| 6 | 剧情与契约 | `STORY_Mainline`, `STORY_Triggers`, `STORY_Milestones`, `CONTRACT_Registry` | P1 |
-| 7 | 地图与地点元数据 | `MAP_SurfaceLocations`, `MAP_DungeonLayers`, `MAP_MacroLocations`, `MAP_MidLocations` | P2 |
-| 8 | NPC 关系/记忆细分 | `NPC_RelationshipEvents`, `NPC_LocationTrace`, `NPC_InteractionLog` | P2 |
-| 9 | 任务扩展追踪 | `QUEST_Objectives`, `QUEST_ProgressLog` | P2 |
-| 10 | 规则库治理 | `SYS_SheetSchemaVersion`, `SYS_MappingRegistry` | P3 |
+## 执行阶段
 
-## 分解 Task
+### P0（必须先完成）
+- [x] P0-1 记忆双通道召回接入主链
+  - 文件：`utils/aiContext.ts`、`utils/memory/memoryIndexProjection.ts`、`utils/memory/memoryRetriever.ts`
+  - 目标：在表格召回之外，新增索引召回块（AM/关键词），支持开关与过滤。
+  - 验收：`tests/memory/memoryContextRetrieval.test.ts` 新增/更新通过。
 
-### P0 基线（先切断双轨根因）
-| ID | 优先级 | 任务 | 关键文件 | 依赖 | 验收标准 |
-|---|---|---|---|---|---|
-| TBL-001 | P0 | 定义“表格为 SSOT”与域映射注册（模块->sheet->主键） | `types/taverndb.ts`, `utils/taverndb/sheetRegistry.ts`, `docs/plans/*` | 无 | 映射表可枚举所有核心域且可被代码读取 |
-| TBL-002 | P0 | 增加 `TableStore`（行级 CRUD + 索引）替代散落写入 | `utils/taverndb/tableStore.ts`(new), `types/gamestate.ts` | TBL-001 | 支持 upsert/delete/select，单测通过 |
-| TBL-003 | P0 | `processTavernCommands` 改为“仅表格 action 写业务数据” | `hooks/useGameLogic.ts`, `types/ai.ts` | TBL-002 | 业务路径不再走 `set/add/push/delete` |
-| TBL-004 | P0 | 对 `updateStateByPath` 上保护阀（只允许 UI 临时字段） | `hooks/useGameLogic.ts` | TBL-003 | 业务字段 path 写入会报错并入系统日志 |
-| TBL-005 | P0 | 命令协议收口：移除/弃用通用 path action | `types/ai.ts`, prompt 相关文件 | TBL-004 | AI 输出 action 仅来自白名单表格命令 |
-| TBL-006 | P0 | 事务层升级：基于 sheet patch 的原子提交 | `utils/taverndb/turnTransaction.ts` | TBL-002 | 批次失败整批回滚，审计日志可追踪 |
-| TBL-007 | P0 | 新增 `ECON_Ledger` 到 registry + 投影 + UI | `utils/taverndb/sheetRegistry.ts`, `utils/taverndb/tableProjection.ts`, `components/game/modals/MemoryModal.tsx` | TBL-001 | Memory 面板可直接查看流水表，不靠旁路字段 |
-| TBL-008 | P0 | 经济写入统一走 ledger command，不再隐式 diff 注入 | `utils/state/economicLedger.ts`, `hooks/useGameLogic.ts` | TBL-007 | 所有资金变化都存在显式 ledger 命令来源 |
-| TBL-009 | P0 | 旧记忆压缩链停用或降级为只读（不再主导检索） | `hooks/gameLogic/memorySummary.ts`, `utils/aiContext.ts` | TBL-003 | 主检索仅走表格召回，旧 memory 可选回退 |
-| TBL-010 | P0 | 为现有 20 表补全“写入 handler”而非仅投影 | `hooks/gameLogic/extendedCommands.ts`, `utils/contracts.ts` | TBL-003 | 每张核心表至少有一个可写 action |
+- [x] P0-2 角色属性/资源完整回写
+  - 文件：`hooks/gameLogic/extendedCommands.ts`
+  - 目标：`CHARACTER_Attributes/Resources` 完整回写到 `角色.dndProfile/DND档案`（AC、先攻、速度、属性值、豁免、技能熟练、被动感知、法术位、生命骰、金币）。
+  - 验收：`tests/taverndb/sheetWriteHandlers.test.ts` 增加字段回写用例并通过。
 
-### P1 主流程（手机/论坛/世界/剧情）
-| ID | 优先级 | 任务 | 关键文件 | 依赖 | 验收标准 |
-|---|---|---|---|---|---|
-| TBL-011 | P1 | 手机设备/联系人/线程/消息/待发送五表注册 | `utils/taverndb/sheetRegistry.ts`, `types/taverndb.ts` | TBL-001 | 新表可在 Memory 面板出现 |
-| TBL-012 | P1 | 手机五表命令 handler（upsert/set/append） | `hooks/gameLogic/extendedCommands.ts`, `utils/contracts.ts` | TBL-011 | 手机流程不再依赖深层 path 写入 |
-| TBL-013 | P1 | 手机 UI 改为读表渲染 | `components/game/**/phone*`, `utils/aiContext.ts` | TBL-012 | 手机 UI 与表数据一致，回合后可复现 |
-| TBL-014 | P1 | 论坛三表 + Moments 表注册与写入 | `sheetRegistry`, `extendedCommands`, `contracts` | TBL-011 | 论坛帖子/回复全链路入表 |
-| TBL-015 | P1 | 世界动态五表注册与写入 | `sheetRegistry`, `extendedCommands`, `types/world.ts` | TBL-001 | 新闻/传闻/神会/战争游戏可独立检索 |
-| TBL-016 | P1 | 剧情与契约四表注册与写入 | `sheetRegistry`, `extendedCommands`, `types/story.ts` | TBL-001 | 主线状态/触发器/里程碑/契约均可表驱动 |
-| TBL-017 | P1 | AI Context 模块按“表配置”装载（而非硬编码字段） | `utils/aiContext.ts`, `utils/aiPrompt.ts` | TBL-015, TBL-016 | 模式切换可控制召回源与 topK |
-| TBL-018 | P1 | MemoryModal 升级成“表驱动交互入口”（过滤、跳转、编辑入口） | `components/game/modals/MemoryModal.tsx` | TBL-010 | 可从表定位到模块对象并执行更新 |
-| TBL-019 | P1 | 添加 `SYS_MappingRegistry` 可视化（字段映射字典） | `sheetRegistry`, `MemoryModal` | TBL-001 | 任意字段可追溯来源与落点 |
-| TBL-020 | P1 | 全链路回归测试（日志 AM、事务、经济、手机） | `tests/memory/*`, `tests/taverndb/*`, `tests/state/*` | TBL-013~019 | `npm test` 全绿，关键场景通过 |
+- [x] P0-3 提示词源治理（去 legacy path 示例）
+  - 文件：`prompts/logic.ts`、`prompts/story.ts`、`prompts/world.ts`、`prompts/loot.ts`、`utils/aiContext.ts`
+  - 目标：源提示词/上下文提示直接 table-first，不再依赖 sanitize 补丁兜底。
+  - 验收：新增测试校验不出现业务 `set/add/push/delete gameState.*` 示例。
 
-### P2 增强（并发填表 + 深化域模型）
-| ID | 优先级 | 任务 | 关键文件 | 依赖 | 验收标准 |
-|---|---|---|---|---|---|
-| TBL-021 | P2 | 地图元数据四表落地（surface/dungeon/macro/mid） | `sheetRegistry`, `tableProjection`, map 相关 hooks | TBL-001 | 地图结构与场景切换可表驱动 |
-| TBL-022 | P2 | NPC 关系事件/轨迹/互动日志三表 | `sheetRegistry`, `extendedCommands` | TBL-010 | NPC 关系变化可审计、可检索 |
-| TBL-023 | P2 | 任务目标/进度日志子表 | `sheetRegistry`, `extendedCommands` | TBL-016 | 任务细粒度更新不再塞入文本字段 |
-| TBL-024 | P2 | 并发填表基础：sheet 版本号 + optimistic check | `tableStore`, `turnTransaction` | TBL-006 | 冲突时拒绝提交并返回冲突信息 |
-| TBL-025 | P2 | 并发填表增强：row/cell lock + AM special lock | `tableStore`, `MemoryModal` | TBL-024 | 锁定字段不会被自动更新覆盖 |
-| TBL-026 | P2 | 并发执行模型：并发生成 patch，串行 commit | `useGameLogic`, command pipeline | TBL-024 | 并发生成不破坏一致性 |
-| TBL-027 | P2 | 质量报告表：配对率/未知槽位/冲突率 | `SYS_ValidationIssue`, UI 报告面板 | TBL-025 | 可查看近 N 回合质量指标 |
-| TBL-028 | P2 | 检索质量优化：分表权重、模式化召回策略 | `utils/memory/tavernTableRetriever.ts`, `utils/aiContext.ts` | TBL-017 | Action/Phone/Narrative 命中更稳定 |
+### P1（可视化与可控性增强）
+- [x] P1-1 设置页开放记忆检索参数（mode/topK/filter/source）
+  - 文件：`components/game/modals/settings/SettingsContext.tsx`、`hooks/useAppSettings.ts`、`hooks/useGameLogic.ts`
+  - 结果：`MEMORY_CONTEXT` 支持模式、表格/索引召回开关、TopK、表格过滤、索引来源过滤、索引窗口配置。
 
-### P3 治理与性能
-| ID | 优先级 | 任务 | 关键文件 | 依赖 | 验收标准 |
-|---|---|---|---|---|---|
-| TBL-029 | P3 | 清理旧字段冗余（保留最小运行必需） | `types/gamestate.ts`, 各模块读写点 | TBL-020 | 代码不再双写同一业务事实 |
-| TBL-030 | P3 | 文档化：表驱动架构规范 + 命令规范 + 错误码 | `docs/plans/*`, `docs/architecture/*` | TBL-029 | 新人可按文档独立扩展新表 |
-| TBL-031 | P3 | 性能优化：大表分页、增量投影、缓存失效策略 | `tableProjection`, `MemoryModal` | TBL-018 | 大回合历史下 UI 与检索可用 |
-| TBL-032 | P3 | Devtools：表 diff 与事务回放 | `components/game/modals/*`, `tableStore` | TBL-006 | 可重放单回合写入过程 |
+- [x] P1-2 记忆面板展示召回质量指标（AM 配对率、unknown slots、同质化）
+  - 文件：`components/game/modals/MemoryModal.tsx`
+  - 结果：复用 `SYS_ValidationIssue` 质量指标行，新增顶部指标卡并展示严重级别。
 
-## 推荐执行顺序
-1. 先做 `TBL-001` ~ `TBL-006`（先切断双轨根因）。
-2. 再做 `TBL-007` ~ `TBL-010`（把已有 20 表做成“可写可查可验”）。
-3. 然后做 `TBL-011` ~ `TBL-020`（手机/论坛/世界/剧情四大块）。
-4. 最后推进 `TBL-021+`（并发、治理、性能）。
+- [x] P1-3 战斗事件到记忆摘要联动增强
+  - 文件：`hooks/useGameLogic.ts`
+  - 结果：memory fill 输入新增 `本回合战斗事件`，并将战斗判定事件转为叙事片段参与本回合记忆填表。
 
-## 当前落地状态（2026-02-12）
-- `[x]` TBL-001: 映射注册与核心表枚举已落地（`sheetRegistry` + `SYS_MappingRegistry` 投影）。
-- `[x]` TBL-002: `TableStore` 已支持行级 CRUD + 版本元数据 + 冲突报告。
-- `[x]` TBL-003: 主命令链路以表格命令为主，扩展命令统一入 `processTavernCommands`。
-- `[x]` TBL-004: `updateStateByPath` 已加业务字段保护阀（仅保留 UI 临时路径）。
-- `[x]` TBL-005: 命令协议已收口（叙事路由不再接收 legacy path action；运行时关闭 legacy rewrite 桥接并记录阻断日志；Prompt 组装阶段对 `set/add/push/delete gameState.*` 示例执行白名单化净化）。
-- `[x]` TBL-006: `turnTransaction` 已支持原子回滚 + sheet patch 提交审计。
-- `[x]` TBL-007: `ECON_Ledger` 已接入 registry + projection + 面板可见。
-- `[x]` TBL-008: 经济写入已通过 `append_econ_ledger/apply_econ_delta` 统一。
-- `[x]` TBL-009: 记忆主检索已切至表格召回，旧链路不再主导检索。
-- `[x]` TBL-010: 核心表写入 handler 已闭环（`handleUpsertSheetRows/handleDeleteSheetRows` 覆盖核心表，通用 shadow-store 分支保障未特化表可写；回归测试已覆盖）。
-- `[x]` TBL-011: 手机五表注册完成（`PHONE_Device/Contacts/Threads/Messages/Pending` 已入 registry+mapping）。
-- `[x]` TBL-012: 手机五表写入 handler 已闭环（`PHONE_Device/Contacts/Threads/Messages/Pending` 的 upsert/delete 已由表命令驱动，含线程/消息删除联动与待发送队列同步）。
-- `[x]` TBL-013: 手机 UI / PHONE_CONTEXT 已完成纯表读取（`GameInterface` 与 `useGameLogic` 的 phone projection 取消 legacy merge；`phone_updates/messages/pending delivery/thread summaries` 全链路改为 `PHONE_*` 表写入后再投影，回合推进可复现）。
-- `[x]` TBL-014: 论坛三表 + Moments 已落地（`FORUM_Boards/FORUM_Posts/FORUM_Replies/PHONE_Moments` 完成注册 + 投影 + sheet upsert/delete 回写 + 旧路径映射桥接）。
-- `[x]` TBL-015: 世界动态五表已落地（`WORLD_News/WORLD_Rumors/WORLD_NpcTracking/WORLD_Denatus/WORLD_WarGame` 完成注册 + 投影 + sheet upsert/delete 回写）。
-- `[x]` TBL-016: 剧情与契约四表已落地（`STORY_Mainline/STORY_Triggers/STORY_Milestones/CONTRACT_Registry` 完成注册 + 投影 + sheet upsert/delete 回写）。
-- `[x]` TBL-024: 并发基础已落地（sheet optimistic version check + 冲突阻断）。
-- `[x]` TBL-025: row/cell lock 与 AM special lock 已闭环（运行时冲突阻断 + MemoryModal 展示 + 交互式行/字段手动锁管理，`am-special` 保持只读保护）。
-- `[x]` TBL-026: 已落地“异步分批生成 + 串行提交”模型（memory 微服务批处理）。
-- `[x]` TBL-026.1: memory 填表升级为“分表并发生成（LOG_Summary / LOG_Outline）+ 串行提交”，并支持 `targetSheet` 子任务约束。
-- `[x]` TBL-027: 质量报告表首版已落地（`SYS_ValidationIssue` 输出 AM配对率 / UNKNOWN_SLOTS / 冲突率）。
-- `[x]` TBL-005 补充修复：`SYS_GlobalState` 主键改为 `当前回合` 并强制按回合合并；主叙事表格命令仅在对应微服务已配置时才剥离，避免时间/地点/NPC丢更新。
-- `[x]` TBL-026.2: 修复多 API 模式严格路由（`separate` 强制服务配置生效），并补齐 memory “分表并发结果配对守卫 + 串行提交前排序”；同时兼容 `upsert_sheet_rows` 的数组/legacy-key 异常载荷，避免 `expected object, received array` 及时间/地点写入丢失。
-- `[x]` TBL-026.3: 进一步修复分表并发命令识别：`memory/story` 过滤与服务守卫可解析数组/嵌套 `upsert_sheet_rows`（避免命令被误丢弃导致慢/不填）；AM 编码分配改为严格顺序递增（仅接受“正好下一号”的外部索引，防止 AM1→AM4 跳号）。
+### P2（字段全局对齐与DND脚本兼容）
+- [x] P2-1 全局检索与差异定位
+  - 文件：`docs/ref/DND仪表盘配套模板.json`、`docs/ref/酒馆助手脚本-DND沉浸式仪表盘 v1.9.0.json`、`utils/taverndb/tableProjection.ts`、`hooks/gameLogic/extendedCommands.ts`
+  - 结论：核心差异集中在 `COMBAT_BattleMap` 语义行（`Config/Token/Wall/Terrain/Zone`）与 `upsert` 英文别名输入链路，而非模板字段定义本身。
+
+- [x] P2-2 Projection 输出口径修补（模板+脚本双兼容）
+  - 文件：`utils/taverndb/tableProjection.ts`
+  - 结果：
+    - `COMBAT_BattleMap` 投影增加 `Map_Config` 行并输出 `Config` 类型。
+    - 地图实体类型标准化为 `Token/Wall/Terrain/Zone`。
+    - 坐标与尺寸统一输出脚本可解析格式（`{"x":...,"y":...}` / `{"w":...,"h":...}`）。
+    - `LOG_Summary/LOG_Outline` 补齐常见别名读取（`summary/outline/amIndex/timeSpan`）。
+
+- [x] P2-3 Upsert 别名兼容修补（全局输入口）
+  - 文件：`hooks/gameLogic/extendedCommands.ts`
+  - 结果：
+    - `COMBAT_BattleMap` 不再提前“去语义化”，保留并正确处理 `Config` 行。
+    - `CHARACTER_Attributes/Resources` 新增英文别名支持（`level/hp/ac/initiativeBonus/speed/abilityScores/spellSlots/hitDice/gp`）。
+    - `LOG_Summary/LOG_Outline` 新增别名支持（`summary/outline/amIndex/time/timeSpan/chapter/title/events`）。
+    - `COMBAT_Map_Visuals` 与 `EXPLORATION_Map_Data` 新增更多字段别名兼容。
+
+- [x] P2-4 回归验证
+  - 文件：`tests/taverndb/tableProjection.test.ts`、`tests/taverndb/sheetWriteHandlers.test.ts`、`tests/state/logTableAutofill.test.tsx`
+  - 结果：新增 battlemap/config 与别名输入测试，目标回归全部通过。
+
+- [x] P2-5 DND 兼容诊断指标（逻辑层）
+  - 文件：`utils/taverndb/tableProjection.ts`
+  - 结果：
+    - `SYS_ValidationIssue` 新增 `METRIC_DND_BATTLEMAP`（Config/尺寸/类型/越界检查）
+    - `SYS_ValidationIssue` 新增 `METRIC_DND_CHARACTER`（角色 DND 关键字段完整性检查）
+
+- [x] P2-6 DND 兼容诊断卡（UI层）+ 提示词约束补强
+  - 文件：`components/game/modals/MemoryModal.tsx`、`prompts/commands.ts`、`utils/aiServices.ts`
+  - 结果：
+    - MemoryModal 顶部新增 `BattleMap兼容`、`角色DND字段` 两张诊断卡
+    - 命令提示与 state 服务提示词新增 battlemap/visuals/character 表字段硬约束
+
+- [x] P2-7 总结/大纲日志纯净化（AM条目）+ 玩家名占位统一
+  - 文件：`hooks/useGameLogic.ts`、`hooks/gameLogic/extendedCommands.ts`、`tests/taverndb/sheetWriteHandlers.test.ts`、`tests/state/logTableAutofill.test.tsx`
+  - 结果：
+    - 手机事件不再写入 `LOG_Summary/LOG_Outline`（仅保留在 `PHONE_*` / `FORUM_*`）。
+    - `append_log_summary` / `upsert LOG_Summary` 的 `重要对话` 统一支持 `{{user}}` 与 `player/user/you` 说话者替换为当前玩家名。
+    - 对 `【手机】...` 形式条目在日志写入层做过滤，避免污染 AM 配对记忆链。
+
+- [x] P2-8 物品写入容错（upsert_inventory）
+  - 文件：`hooks/gameLogic/extendedCommands.ts`、`tests/taverndb/sheetWriteHandlers.test.ts`
+  - 结果：
+    - `upsert_inventory` 支持单对象/嵌套 payload（`value/rows/items`）与英文别名字段（`name/item_name/qty/type/description/quality`）。
+    - 对无效物品行改为“跳过并继续”，避免单条坏数据导致整批事务回滚。
+
+- [x] P2-9 经济指令容错 + 同表多行事务版本冲突修复
+  - 文件：`hooks/useGameLogic.ts`、`tests/state/logTableAutofill.test.tsx`
+  - 结果：
+    - `apply_econ_delta` 支持直字段容错解析（无 `value` 时从命令体抽取），并纳入非阻断校验，避免空 payload 触发全事务回滚。
+    - 同一命令内同表多行 patch 的 `expectedSheetVersion` 按行递增，修复 `expected=0 actual=1` 的自冲突。
+
+- [x] P2-10 发送前卡顿排查与预处理性能减负
+  - 文件：`hooks/useGameLogic.ts`
+  - 结果：
+    - 删除发送前无效的 `setSnapshotState(structuredClone(gameState))` 深拷贝路径（该状态未被消费）。
+    - 快照生成改为 `JSON.stringify` + 字段过滤（跳过 `snapshot/rawResponse`），避免先整树 `structuredClone` 再清洗导致的大对象复制。
+    - 新增发送前耗时告警：当预处理超过 180ms，在控制台输出 `preflightMs/snapshotMs/logsCount`，用于定位卡顿来源。
+
+- [x] P2-11 流式渲染真实性排查与重排卡顿治理
+  - 文件：`utils/aiDispatch.ts`、`components/game/CenterPanel.tsx`
+  - 结果：
+    - 确认 openai-compatible 路径使用 `response.body.getReader()` 按 SSE 分块消费，属于真流式。
+    - 增加可开关流式诊断日志（`__DXC_STREAM_TRACE`）：输出 `chunks/firstChunkMs/totalMs/chars`，用于识别网关是否把流合并成尾部大包。
+    - 流式期间自动滚动改为“近底部触发 + 180ms节流 + behavior:auto”，减少 `scrollIntoView(smooth)` 高频触发导致的 forced reflow。
+
+- [x] P2-12 命令动作字段兼容修复（`name` 别名）
+  - 文件：`hooks/useGameLogic.ts`、`tests/state/logTableAutofill.test.tsx`
+  - 结果：
+    - 命令归一化动作提取新增 `name` 别名（覆盖主事务处理、过滤器、sheet 推断、调试分支）。
+    - 修复 `{name:'upsert_sheet_rows', args:{...}}` / `{name:'apply_econ_delta', args:{...}}` 被误判为 `missing action/key` 的问题。
+    - 新增 `name+args(+value)` 回归测试，覆盖 `PHONE_*` 与 `apply_econ_delta` 混合批次。
+
+## 当前执行顺序
+1. 继续做提示词模块与字段约束对齐（memory/combat prompt 输入约束显式化）
+2. 补充跨模块 E2E 验证（表投影 -> prompt 输入 -> upsert 回写闭环）
+
+## 进度日志
+- [2026-02-13] 初始化任务看板，开始执行 P0-1。
+- [2026-02-13] 完成 P0-1：`constructMemoryContext` 已接入 Memory Index Retrieval，并支持 `enableIndexRetrieval/indexSourceFilter/indexRetrievalTopK`。
+- [2026-02-13] 完成 P0-2：`CHARACTER_Attributes/Resources` 已完整回写 DND 档案关键字段（AC/先攻/速度/属性值/熟练/法术位/生命骰/金币）。
+- [2026-02-13] 完成 P0-3：`story/loot/logic/world` 路径式命令示例已清理为 table-first；`aiContext` NPC 写入提示已改为表格命令。
+- [2026-02-13] 测试通过：`tests/aiPromptTableFirst.test.ts`、`tests/memory/memoryContextRetrieval.test.ts`、`tests/taverndb/sheetWriteHandlers.test.ts`。
+- [2026-02-13] 完成 P1-1：设置页已开放 MEMORY_CONTEXT 检索参数（mode/topK/filter/source/window/开关）。
+- [2026-02-13] 完成 P1-2：MemoryModal 已展示 AM配对率、UNKNOWN_SLOTS、同质化指标卡（来自 SYS_ValidationIssue）。
+- [2026-02-13] 完成 P1-3：memory fill 请求已注入本回合战斗判定事件与战斗叙事片段。
+- [2026-02-13] 测试通过：`components/game/modals/SettingsModal.test.tsx`、`tests/ui/memoryModalDevtools.test.tsx`、`tests/state/logTableAutofill.test.tsx`。
+- [2026-02-13] 完成 P2-1：全局检索对比模板/脚本与代码实现，确认字段定义层基本对齐，差异集中在 battlemap 语义与 upsert 别名。
+- [2026-02-13] 完成 P2-2：`COMBAT_BattleMap` 投影新增 `Map_Config` 与 `Config/Token/Wall/Terrain/Zone` 兼容输出。
+- [2026-02-13] 完成 P2-3：扩展 `LOG_*`、`CHARACTER_*`、`COMBAT_*`、`EXPLORATION_*` 的别名输入兼容并修复 `token://` 图标协议误识别。
+- [2026-02-13] 测试通过：`tests/taverndb/tableProjection.test.ts`、`tests/taverndb/sheetWriteHandlers.test.ts`、`tests/state/logTableAutofill.test.tsx`（62/62）。
+- [2026-02-13] 完成 P2-5：`SYS_ValidationIssue` 增加 DND 兼容诊断指标（BattleMap/Character）。
+- [2026-02-13] 完成 P2-6：MemoryModal 新增 DND 兼容诊断卡；`prompts/commands.ts` 与 `utils/aiServices.ts` 增强 battlemap/character 约束提示。
+- [2026-02-13] 测试通过：`tests/taverndb/tableProjection.test.ts`、`tests/taverndb/sheetWriteHandlers.test.ts`、`tests/ui/memoryModalDevtools.test.tsx`、`tests/state/logTableAutofill.test.tsx`（65/65）。
+- [2026-02-13] 完成 P2-7：修复总结表 `player/user/you` 未替换问题，统一走 `{{user}}`->玩家名；同时过滤 `【手机】...` 进入 `LOG_Summary/LOG_Outline` 的路径。
+- [2026-02-13] 测试通过：`tests/taverndb/tableProjection.test.ts`、`tests/taverndb/sheetWriteHandlers.test.ts`、`tests/ui/memoryModalDevtools.test.tsx`、`tests/state/logTableAutofill.test.tsx`（68/68）。
+- [2026-02-13] 完成 P2-8：修复 `upsert_inventory` 对英文字段/单对象 payload 的兼容，避免 `名称` 缺失校验导致整批回滚。
+- [2026-02-13] 测试通过：`tests/taverndb/sheetWriteHandlers.test.ts`、`tests/state/logTableAutofill.test.tsx`、`tests/taverndb/tableProjection.test.ts`、`tests/ui/memoryModalDevtools.test.tsx`（70/70）。
+- [2026-02-13] 完成 P2-9：修复 `apply_econ_delta` 空 payload 阻断与同表多行版本自冲突（`sheet_version_conflict expected=0 actual=1`）。
+- [2026-02-13] 测试通过：`tests/state/logTableAutofill.test.tsx`、`tests/taverndb/sheetWriteHandlers.test.ts`、`tests/taverndb/tableProjection.test.ts`、`tests/ui/memoryModalDevtools.test.tsx`（71/71）。
+- [2026-02-13] 完成 P2-10：修复发送前预处理卡顿（移除无效深拷贝 + 轻量快照序列化 + 慢路径告警）。
+- [2026-02-13] 测试通过：`tests/state/logTableAutofill.test.tsx`、`tests/taverndb/sheetWriteHandlers.test.ts`、`tests/taverndb/tableProjection.test.ts`、`tests/ui/memoryModalDevtools.test.tsx`（71/71）。
+- [2026-02-13] 完成 P2-11：确认流式链路为真流式；新增流式 trace 指标；修复流式期间高频 smooth scroll 引发的布局抖动。
+- [2026-02-13] 测试通过：`tests/aiDispatch.test.ts`、`tests/ui/memoryModalDevtools.test.tsx`、`tests/state/logTableAutofill.test.tsx`（41/41）。
+- [2026-02-13] 完成 P2-12：修复命令 `name` 字段未识别导致的 `missing action/key`，`upsert_sheet_rows/apply_econ_delta` 可正常落表。
+- [2026-02-13] 测试通过：`tests/state/logTableAutofill.test.tsx`、`tests/taverndb/sheetWriteHandlers.test.ts`、`tests/taverndb/tableProjection.test.ts`、`tests/ui/memoryModalDevtools.test.tsx`（72/72）。

@@ -24,6 +24,7 @@ interface SettingsModalProps {
   avatarUrl: string;
   onSaveSettings: (newSettings: AppSettings) => void;
   onSaveGame: (slotId?: number | string) => void;
+  canSaveGame?: boolean;
   onLoadGame: (slotId: number | string) => void;
   onUpdateAvatar: (url: string) => void;
   onExitGame: () => void;
@@ -54,6 +55,24 @@ const useAutoSave = (data: AppSettings, onSave: (data: AppSettings) => void, del
     }, [data, dirty, delay, onSave]);
 
     return () => setDirty(true);
+};
+
+const normalizeImageSrc = (value: unknown): string => {
+    if (typeof value !== 'string') return '';
+    const normalized = value.trim();
+    if (!normalized) return '';
+    const lower = normalized.toLowerCase();
+    if (lower.startsWith('javascript:')) return '';
+    if (
+        lower.startsWith('data:image/') ||
+        lower.startsWith('blob:') ||
+        lower.startsWith('http://') ||
+        lower.startsWith('https://') ||
+        normalized.startsWith('/')
+    ) {
+        return normalized;
+    }
+    return '';
 };
 
 const SettingsTab: React.FC<{
@@ -144,6 +163,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   avatarUrl,
   onSaveSettings,
   onSaveGame,
+  canSaveGame = true,
   onLoadGame,
   onUpdateAvatar,
   onExitGame,
@@ -154,7 +174,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [currentView, setCurrentView] = useState<SettingsView>(initialView || 'VISUALS'); // Default to Visuals for better UX
   const [showSidebar, setShowSidebar] = useState(true);
   const [formData, setFormData] = useState<AppSettings>(settings);
-  const [avatarPreview, setAvatarPreview] = useState(avatarUrl);
+  const [avatarPreview, setAvatarPreview] = useState(() => normalizeImageSrc(avatarUrl));
   const wasOpenRef = useRef(false);
 
   // Prompt Manager States
@@ -188,9 +208,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
       if (isOpen && !wasOpenRef.current) {
           setFormData(settings);
-          setAvatarPreview(avatarUrl);
+          setAvatarPreview(normalizeImageSrc(avatarUrl));
           // Map 'MAIN' to 'VISUALS' since there's no 'MAIN' content view
-          const resolvedView = (initialView && initialView !== 'MAIN' && initialView !== 'DATA') ? initialView : 'VISUALS';
+          const resolvedView = (initialView && initialView !== 'MAIN') ? initialView : 'VISUALS';
           setCurrentView(resolvedView);
           loadSaveSlots();
           // If a specific view was requested (not MAIN/default), skip sidebar on mobile
@@ -298,8 +318,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           reader.onloadend = () => {
               const result = reader.result as string;
               if (type === 'avatar') {
-                  setAvatarPreview(result);
-                  onUpdateAvatar(result);
+                  const safeAvatar = normalizeImageSrc(result);
+                  setAvatarPreview(safeAvatar);
+                  onUpdateAvatar(safeAvatar);
               } else {
                   setFormData(prev => ({...prev, backgroundImage: result}));
                   markDirty();
@@ -382,7 +403,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           id: m.id || `import_${idx}`,
           name: m.name || `未命名模块_${idx + 1}`,
           group: m.group || '未分组',
-          usage: (['CORE', 'START', 'MEMORY_S2M', 'MEMORY_M2L'] as PromptUsage[]).includes(m.usage as PromptUsage) ? m.usage : 'CORE',
+          usage: (['CORE', 'START'] as PromptUsage[]).includes(m.usage as PromptUsage) ? m.usage : 'CORE',
           isActive: typeof m.isActive === 'boolean' ? m.isActive : true,
           content: typeof m.content === 'string' ? m.content : '',
           order: typeof m.order === 'number' ? m.order : 100
@@ -599,6 +620,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       markDirty();
                   }}
               />
+              <SettingToggle
+                  label="启用字数约束"
+                  desc="强制 AI 输出指定长度以上的正文"
+                  active={formData.writingConfig?.enableWordCountRequirement ?? false}
+                  onToggle={() => {
+                      const current = formData.writingConfig || DEFAULT_SETTINGS.writingConfig;
+                      setFormData(prev => ({
+                          ...prev,
+                          writingConfig: {
+                              ...current,
+                              enableWordCountRequirement: !current.enableWordCountRequirement
+                          }
+                      }));
+                      markDirty();
+                  }}
+              />
+              {(formData.writingConfig?.enableWordCountRequirement ?? false) && (
+                  <SettingInput
+                      label="最小字数要求"
+                      desc="确保生成的正文内容足够详实（不含思考内容）"
+                      value={formData.writingConfig?.requiredWordCount || 800}
+                      onChange={(val) => {
+                           const current = formData.writingConfig || DEFAULT_SETTINGS.writingConfig;
+                           setFormData(prev => ({
+                              ...prev,
+                              writingConfig: {
+                                  ...current,
+                                  requiredWordCount: val
+                              }
+                           }));
+                           markDirty();
+                      }}
+                      min={100}
+                      max={5000}
+                      suffix="字"
+                  />
+              )}
           </div>
 
           <div className="bg-surface-overlay border border-white/5 rounded-xl p-6">
@@ -631,7 +689,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="bg-surface-overlay border border-white/5 rounded-xl p-6 flex flex-col items-center">
                   <h4 className="font-bold text-content-secondary uppercase text-xs mb-4">玩家头像</h4>
                   <div className="w-32 h-32 rounded-full border-2 border-white/10 mb-4 overflow-hidden relative group shadow-lg">
-                      <img src={avatarPreview} alt="Avatar" className="w-full h-full object-cover" />
+                      {avatarPreview ? (
+                          <img src={avatarPreview} alt="Avatar" className="w-full h-full object-cover" />
+                      ) : (
+                          <div className="w-full h-full flex items-center justify-center bg-surface-base text-content-muted text-xs uppercase">
+                              未设置头像
+                          </div>
+                      )}
                       <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity cursor-pointer">
                           <span className="text-white font-medium text-xs uppercase"><Edit2 size={16}/></span>
                       </div>
@@ -689,6 +753,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                  <div className="flex items-center gap-2 text-xs font-bold text-content-secondary uppercase tracking-wider mb-2">
                     <Save size={12} /> 手动存档
                  </div>
+                 {!canSaveGame && (
+                     <div className="text-xs text-amber-300/80 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2">
+                         当前场景不支持手动存档
+                     </div>
+                 )}
                  {[1, 2, 3].map(id => {
                      const slot = saveSlots.find(s => s.id === id);
                      return (
@@ -707,7 +776,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                  )}
                              </div>
                              <div className="flex gap-2">
-                                 <button onClick={() => { onSaveGame(id); loadSaveSlots(); }} className="px-3 py-1.5 text-xs font-bold uppercase bg-white/5 hover:bg-accent-green/20 text-content-secondary hover:text-accent-green rounded border border-white/5 transition-colors">
+                                 <button
+                                     disabled={!canSaveGame}
+                                     onClick={() => {
+                                         if (!canSaveGame) return;
+                                         onSaveGame(id);
+                                         loadSaveSlots();
+                                     }}
+                                     className={`px-3 py-1.5 text-xs font-bold uppercase rounded border transition-colors ${
+                                         canSaveGame
+                                             ? 'bg-white/5 hover:bg-accent-green/20 text-content-secondary hover:text-accent-green border-white/5'
+                                             : 'bg-white/5 text-content-muted border-white/5 opacity-50 cursor-not-allowed'
+                                     }`}
+                                 >
                                      保存
                                  </button>
                                  {slot && (
@@ -879,8 +960,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                           >
                                               <option value="CORE">CORE</option>
                                               <option value="START">START</option>
-                                              <option value="MEMORY_S2M">MEMORY_S2M</option>
-                                              <option value="MEMORY_M2L">MEMORY_M2L</option>
                                           </select>
                                       </div>
                                   </div>
@@ -909,14 +988,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const renderMemoryView = () => (
       <div className="space-y-6 animate-in fade-in duration-300">
-          <SectionHeader title="记忆系统配置" icon={<History />} description="调整记忆系统的容量与限制" />
+          <SectionHeader title="记忆系统配置" icon={<History />} description="调整表格记忆检索与填表参数" />
           
           <div className="bg-surface-overlay border border-white/5 rounded-xl p-6 space-y-6">
               <div className="p-4 bg-accent-blue/10 border border-accent-blue/20 rounded-lg text-sm text-accent-blue flex gap-3 items-start">
                   <Activity size={18} className="shrink-0 mt-0.5" />
                   <div>
                     <span className="font-bold block mb-1">系统提示</span>
-                    记忆功能的提示词逻辑已统一迁移至「提示词工程」模块中管理。此处仅用于调整数值参数。
+                    记忆模块已切换为表格系统（LOG_Summary / LOG_Outline）。此处仅保留表格相关参数。
                   </div>
               </div>
 
@@ -937,37 +1016,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         }} 
                         className="w-full h-2 bg-white/10 rounded-lg appearance-none cursor-pointer accent-accent-blue" 
                       />
-                      <p className="text-[10px] text-content-muted">控制短时记忆缓冲区的大小，影响AI对最近几轮对话的关注度。</p>
-                  </div>
-
-                  <div className="space-y-2">
-                      <label className="block text-xs font-bold uppercase text-content-secondary">短期记忆条数限制</label>
-                      <input 
-                        type="number" 
-                        min="0" 
-                        max="50" 
-                        value={formData.memoryConfig?.shortTermLimit || 10} 
-                        onChange={(e) => {
-                            setFormData({...formData, memoryConfig: { ...formData.memoryConfig, shortTermLimit: parseInt(e.target.value) || 10 }});
-                            markDirty();
-                        }} 
-                        className="w-full bg-black/20 border border-white/10 rounded p-3 font-mono text-sm text-content-primary focus:border-accent-blue/50 outline-none transition-colors" 
-                      />
-                  </div>
-
-                  <div className="space-y-2">
-                      <label className="block text-xs font-bold uppercase text-content-secondary">中期记忆条目限制</label>
-                      <input 
-                        type="number" 
-                        min="0" 
-                        max="20" 
-                        value={formData.memoryConfig?.mediumTermLimit || 5} 
-                        onChange={(e) => {
-                            setFormData({...formData, memoryConfig: { ...formData.memoryConfig, mediumTermLimit: parseInt(e.target.value) || 5 }});
-                            markDirty();
-                        }} 
-                        className="w-full bg-black/20 border border-white/10 rounded p-3 font-mono text-sm text-content-primary focus:border-accent-blue/50 outline-none transition-colors" 
-                      />
+                      <p className="text-[10px] text-content-muted">控制即时上下文窗口大小；长期记忆统一从表格检索，不再使用短/中/长期数组。</p>
                   </div>
               </div>
           </div>
@@ -1208,65 +1257,55 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                          <span className="text-sm font-bold uppercase">返回菜单</span>
                     </button>
                 </div>
-                <div className="flex-1 overflow-y-auto custom-scrollbar p-8">
-                    {/* Only render active view content to save resources */}
-                    {currentView === 'VISUALS' && renderVisualsView()}
-                    {currentView === 'STORAGE' && renderStorageView()}
-                    {currentView === 'PROMPTS' && (
-                        /* Reusing existing logic but wrapped in polished container if needed */
-                        /* For brevity in this replacement, sticking to original render function but it needs styles update */
-                        /* I will use a simple wrapper for now as complex views like PROMPTS need deep refactoring */
-                        <div className="animate-in fade-in">{/* ... original prompt view logic ... */}</div>
-                    )}
-                    
-                    {/* Render other views dynamically */}
-                    {currentView === 'AI_SERVICES' && (
-                        <div className="animate-in fade-in">
-                            <SettingsAIServices
-                                formData={formData}
-                                setFormData={(next) => {
-                                    setFormData(prev => typeof next === 'function' ? next(prev) : next);
-                                    markDirty();
-                                }}
-                                onSave={(newAiConfig) => {
-                                    const next = { ...formData, aiConfig: newAiConfig };
-                                    setFormData(next);
-                                    onSaveSettings(next);
-                                }}
-                            />
-                        </div>
-                    )}
-                     {currentView === 'AI_CONTEXT' && (
-                        <div className="animate-in fade-in">
-                            <SettingsContext
-                                settings={formData}
-                                onUpdate={(newSettings) => {
-                                    setFormData(newSettings);
-                                    markDirty();
-                                }}
-                                gameState={gameState}
-                                onUpdateGameState={onUpdateGameState}
-                            />
-                        </div>
-                    )}
-                    
-                    {/* Fallback for views not yet fully polished, rendered within the new container */}
-                    {['PROMPTS', 'VARIABLES', 'MEMORY', 'SCHEMA', 'FULL_LOGS', 'LIBRARY'].includes(currentView) && (
-                        <div className="animate-in fade-in">
-                             {/* Note: In a real implementation I would rewrite these render functions too. 
-                                 For this file replacement, I kept the logic of renderPromptsView etc. above but didn't output them 
-                                 in the main return because I want to ensure the file fits and compiles.
-                                 I will map them here. 
-                             */}
-                             {currentView === 'PROMPTS' && renderPromptsView()} // This uses the logic defined above
-                             {currentView === 'VARIABLES' && renderVariablesView()}
-                             {currentView === 'MEMORY' && renderMemoryView()}
-                             {currentView === 'SCHEMA' && renderSchemaView()}
-                             {currentView === 'FULL_LOGS' && <SettingsFullLogsView gameState={gameState} />}
-                             {currentView === 'LIBRARY' && renderLibraryView()}
-                        </div>
-                    )}
-                </div>
+                {/* Document-style Views (Parent handles scrolling) */}
+                {['VISUALS', 'STORAGE', 'DATA', 'AI_SERVICES', 'AI_CONTEXT', 'MEMORY'].includes(currentView) && (
+                    <div className="flex-1 overflow-y-auto custom-scrollbar p-6 md:p-8">
+                        {currentView === 'VISUALS' && renderVisualsView()}
+                        {currentView === 'STORAGE' && renderStorageView()}
+                        {currentView === 'DATA' && renderDataView()}
+                        {currentView === 'MEMORY' && renderMemoryView()}
+                        {currentView === 'AI_SERVICES' && (
+                            <div className="animate-in fade-in">
+                                <SettingsAIServices
+                                    formData={formData}
+                                    setFormData={(next) => {
+                                        setFormData(prev => typeof next === 'function' ? next(prev) : next);
+                                        markDirty();
+                                    }}
+                                    onSave={(newAiConfig) => {
+                                        const next = { ...formData, aiConfig: newAiConfig };
+                                        setFormData(next);
+                                        markDirty();
+                                    }}
+                                />
+                            </div>
+                        )}
+                        {currentView === 'AI_CONTEXT' && (
+                            <div className="animate-in fade-in">
+                                <SettingsContext
+                                    settings={formData}
+                                    onUpdate={(newSettings) => {
+                                        setFormData(newSettings);
+                                        markDirty();
+                                    }}
+                                    gameState={gameState}
+                                    onUpdateGameState={onUpdateGameState}
+                                />
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {/* App-style Views (Views handle their own scrolling, fill container) */}
+                {['PROMPTS', 'VARIABLES', 'SCHEMA', 'FULL_LOGS', 'LIBRARY'].includes(currentView) && (
+                    <div className="flex-1 flex flex-col h-full min-h-0 p-4 md:p-6 overflow-hidden">
+                        {currentView === 'PROMPTS' && renderPromptsView()}
+                        {currentView === 'VARIABLES' && renderVariablesView()}
+                        {currentView === 'SCHEMA' && renderSchemaView()}
+                        {currentView === 'FULL_LOGS' && <SettingsFullLogsView gameState={gameState} />}
+                        {currentView === 'LIBRARY' && renderLibraryView()}
+                    </div>
+                )}
             </div>
         </div>
     </BaseModal>
@@ -1298,6 +1337,26 @@ const SettingToggle = ({ label, desc, active, onToggle }: { label: string, desc:
         >
             {active ? <ToggleRight size={36}/> : <ToggleLeft size={36}/>}
         </button>
+    </div>
+);
+
+const SettingInput = ({ label, desc, value, onChange, min, max, suffix }: { label: string, desc: string, value: number, onChange: (val: number) => void, min?: number, max?: number, suffix?: string }) => (
+    <div className="flex items-center justify-between p-4 bg-surface-base/30 border border-white/5 rounded-lg hover:border-white/10 transition-colors">
+        <div className="flex-1 pr-4">
+            <div className="font-bold text-sm text-content-primary">{label}</div>
+            <div className="text-xs text-content-muted mt-0.5">{desc}</div>
+        </div>
+        <div className="flex items-center gap-2">
+            <input
+                type="number"
+                value={value}
+                onChange={(e) => onChange(parseInt(e.target.value))}
+                min={min}
+                max={max}
+                className="w-20 bg-black/20 border border-white/10 rounded px-2 py-1.5 text-sm text-content-primary focus:border-accent-blue/50 outline-none transition-colors text-right font-mono"
+            />
+            {suffix && <span className="text-xs text-content-muted">{suffix}</span>}
+        </div>
     </div>
 );
 

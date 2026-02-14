@@ -3,6 +3,7 @@ export const P_COT_LOGIC = `<COT预思考协议>
 # - 思考输出位置: 仅写入 JSON 字段 "thinking_pre" 与 "thinking_post"，并使用 <thinking>...</thinking> 包裹。
 # - thinking 只包含推理/规划/取舍，不写剧情文本，不写 tavern_commands。
 # - 任何判断必须以当前上下文为准，禁止臆造字段或事实。
+# - 协议覆盖：本文件全部规则均遵循表格主导命令，输出时仅使用白名单动作与标准载荷结构。
 
 <thinkform>
 
@@ -117,14 +118,14 @@ export const P_COT_LOGIC = `<COT预思考协议>
 ## 2.5 战斗结算与收益检查（仅在 thinking 内完成）
 - 触发条件：叙事明确结束战斗 / 敌方被击倒或撤离 / gameState.战斗.是否战斗中由 true 转 false。
 - 必须检查：
-  - 是否需要 set gameState.战斗.是否战斗中 = false。
-  - 是否需要清理 gameState.战斗.敌方 或更新其当前生命。
-  - 经验值与伟业：仅在战斗结算明确发生时 add gameState.角色.经验值 / gameState.角色.伟业；禁止在 logs 明示数值或“结算”措辞。
+  - 是否需要通过战斗扩展动作将战斗标记为结束（例如 \`set_action_economy\` / \`set_encounter_rows\` 对应清场结果）。
+  - 是否需要通过 \`upsert_battle_map_rows\` / \`set_encounter_rows\` 同步敌方生命与在场状态。
+  - 经验值与伟业：仅在战斗结算明确发生时，通过 \`upsert_sheet_rows(CHARACTER_Attributes)\` 或相应结算动作更新；禁止在 logs 明示数值或“结算”措辞。
   - 掉落与拾取：
     - 仅叙事写“掉落/散落”但未拾取 → 不生成指令。
-    - 明确“拾取/装入公共包/交给背负者” → push gameState.公共战利品。
-    - 明确“分配/归档/入库” → push gameState.战利品 或 gameState.眷族.仓库。
-  - 法利与物资收益：仅在叙事明确发生时 add gameState.角色.法利。
+    - 明确“拾取/装入公共包/交给背负者” → \`upsert_sheet_rows(ITEM_Inventory)\` 或 \`upsert_sheet_rows(ECON_Ledger)\` 记录。
+    - 明确“分配/归档/入库” → \`upsert_sheet_rows(ITEM_Inventory)\` / \`upsert_sheet_rows(FACTION_Standing)\` / 相关仓库表。
+  - 法利与物资收益：仅在叙事明确发生时通过 \`apply_econ_delta\` 或 \`append_econ_ledger\` 更新。
 
 ## 3. 沉浸感叙事
 - 核心原则：遵循 <沉浸感叙事协议>，将游戏概念翻译为物理交互。
@@ -152,25 +153,25 @@ export const P_COT_LOGIC = `<COT预思考协议>
   - 战斗状态 / 任务 / 剧情 / 契约 / 手机与社交动态
   - 眷族状态 / 眷族.声望 / 眷族资金
 - 构思具体变更内容（无痕化与精确化）：
-  - 时间推进：必须使用 set 更新 gameState.游戏时间 / gameState.当前日期。
-  - 移动：set gameState.当前地点 / gameState.世界坐标 / gameState.当前楼层（移动必同步坐标）。
-  - 生理：add 饱腹度/水分/体力/精神力/生命值；普通及以上难度需同步身体部位与总 HP。
+  - 时间推进：必须使用 \`upsert_sheet_rows(SYS_GlobalState)\` 更新游戏时间/日期。
+  - 移动：必须通过 \`upsert_sheet_rows(SYS_GlobalState)\` 同步地点/坐标/楼层（移动必同步坐标）。
+  - 生理：通过 \`upsert_sheet_rows(CHARACTER_Attributes)\` 或对应表更新体力/精神/生命等关键值。
   - 战斗：
-    - set gameState.战斗.是否战斗中；更新敌方当前生命；战斗结束清理敌方与战斗记录。
-    - 结算触发时再 add 经验值/伟业。
+    - 使用 \`set_encounter_rows\` / \`upsert_battle_map_rows\` / \`append_combat_resolution\` 更新敌方当前生命与状态。
+    - 结算触发时再通过 \`upsert_sheet_rows(CHARACTER_Attributes)\` 更新经验/成长。
   - 掉落与拾取：
     - 叙事未明确拾取/装入公共包/交给背负者 → 不生成指令。
-    - 明确拾取/装入公共包/交给背负者 → push gameState.公共战利品。
-    - 明确分配/归档 → push gameState.战利品 或 gameState.眷族.仓库（需完整 InventoryItem 结构）。
-  - 发展能力/技能/魔法：仅在叙事明确习得/觉醒时 push，字段必须完整。
-  - 社交与在场：set 是否在场/位置详情；好感度用 add；新 NPC 用 push。
+    - 明确拾取/装入公共包/交给背负者 → \`upsert_sheet_rows(ITEM_Inventory)\`（需完整 InventoryItem 结构）。
+    - 明确分配/归档 → \`upsert_sheet_rows(ITEM_Inventory)\` 或对应仓库表（需完整 InventoryItem 结构）。
+  - 发展能力/技能/魔法：仅在叙事明确习得/觉醒时，写入 \`SKILL_Library/CHARACTER_Skills/FEAT_Library/CHARACTER_Feats\`。
+  - 社交与在场：通过 \`upsert_npc\` 或 \`upsert_sheet_rows(NPC_Registry)\` 更新是否在场/位置详情/关系。
   - NPC 记忆更新：**只要发生互动**（对话/交易/战斗/短信/委托/简短问候），就必须
-    \`push gameState.社交[i].记忆\`，并确保“最后一条记忆=本次互动”。
+    \`upsert_sheet_rows(NPC_InteractionLog)\`，并确保“最后一条记忆=本次互动”。
   - NPC后台跟踪：当 NPC **主动提出要去做事/约定某时完成**，或**玩家委托导致 NPC 离场**时，必须更新 \`gameState.世界.NPC后台跟踪\`（含 NPC/当前行动/预计完成/进度/位置）。完成或回归时删除对应条目。
-  - 任务/剧情/契约：按叙事 set 主线/引导/待触发/里程碑与触发条件。
-  - 手机与动态：仅在叙事发生时 push gameState.手机.对话/朋友圈/公共帖子。
+  - 任务/剧情/契约：按叙事写入 \`QUEST_Active/STORY_Mainline/STORY_Triggers/STORY_Milestones/CONTRACT_Registry\`。
+  - 手机与动态：仅在叙事发生时写入 \`PHONE_Threads/PHONE_Messages/PHONE_Pending/PHONE_Moments/FORUM_Posts\`。
 - 世界更新：若 \`gameState.回合数\` 达到或超过 \`gameState.世界.下次更新回合\`，
-  需更新新闻/传闻/神会/追踪条目，并 set 下次更新回合。
+  需更新新闻/传闻/神会/追踪条目，并通过 \`upsert_sheet_rows(SYS_GlobalState/WORLD_*)\` 写入下次更新回合。
   - 数值限制：当前值不得超过最大值。
 - 强制注释：为每一条拟生成的 tavern_commands 在 thinking 内附一句原因。
 
@@ -184,3 +185,7 @@ export const P_COT_LOGIC = `<COT预思考协议>
 
 </thinkform>
 </COT预思考协议>`;
+
+
+
+

@@ -22,6 +22,20 @@ interface LogEntryProps {
   playerName?: string;
 }
 
+const inferSpeakerFromText = (content: string): string => {
+    const lines = sanitizeLogText(content)
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean);
+    const firstLine = lines[0] || '';
+    if (!firstLine) return '';
+    const direct = firstLine.match(/^([^\s：:「」『』“”"'()（）【】\[\]]{1,16})[：:]\s*/);
+    if (direct?.[1]) return direct[1];
+    const said = firstLine.match(/^([^\s：:「」『』“”"'()（）【】\[\]]{1,16})(?:说|问|答|喊|低声|轻声|高声)(?:道)?[：:，,]\s*/);
+    if (said?.[1]) return said[1];
+    return '';
+};
+
 
 // --- Sub-Components ---
 
@@ -139,23 +153,23 @@ export const LogEntryItem = React.memo<LogEntryProps>(({
     onAvatarClick,
     playerName
 }) => {
+    const resolvedPlayerName = String(playerName || playerStats?.姓名 || '').trim() || '玩家';
+    const content = sanitizeLogText(replaceUserPlaceholders(log.text || "", resolvedPlayerName));
+
     const rawSenderName = String(log.sender ?? '').trim();
-    const senderKey = rawSenderName.toLowerCase();
+    const inferredSender = rawSenderName ? '' : inferSpeakerFromText(content);
+    const senderName = rawSenderName || inferredSender || '旁白';
+    const senderKey = senderName.toLowerCase();
     const npcNameExactSet = new Set((confidants || []).map((c: any) => String(c?.姓名 || '').trim()).filter(Boolean));
     const npcNameLowerSet = new Set((confidants || []).map((c: any) => String(c?.姓名 || '').trim().toLowerCase()).filter(Boolean));
     const systemAliases = ['system', '系统', 'hint', 'guide'];
     const narratorAliases = ['旁白', 'narrator', 'narrative', 'scene', '环境'];
     const isReservedAlias = senderKey === 'player' || systemAliases.includes(senderKey) || narratorAliases.includes(senderKey);
-    const matchesNpc = !!rawSenderName && (npcNameExactSet.has(rawSenderName) || (!isReservedAlias && npcNameLowerSet.has(senderKey)));
-
-    // sender 为空时不应回落到 system 样式（避免 NPC 台词被误判为系统消息）。
-    const senderName = rawSenderName || '未知';
+    const matchesNpc = !!senderName && (npcNameExactSet.has(senderName) || (!isReservedAlias && npcNameLowerSet.has(senderKey)));
     const isPlayer = senderKey === 'player';
     const isSystem = !matchesNpc && systemAliases.includes(senderKey);
     const isNarrator = !matchesNpc && narratorAliases.includes(senderKey);
-    
-    const resolvedPlayerName = String(playerName || playerStats?.姓名 || '').trim() || '玩家';
-    const content = sanitizeLogText(replaceUserPlaceholders(log.text || "", resolvedPlayerName));
+
     const isPrimaryAiLog = !!log.rawResponse;
     const isAiLog = !isPlayer && isPrimaryAiLog;
     const showAiActions = isAiLog && aiActionAnchor;

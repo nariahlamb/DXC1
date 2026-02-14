@@ -1,12 +1,136 @@
 import { P_ACTION_OPTIONS, P_COT_LOGIC_MULTI, P_PHONE_COT, P_PHONE_SYSTEM } from "../prompts";
 import { AppSettings, ContextModuleConfig, ContextModuleType, GameState, PromptModule } from "../types";
 import { DEFAULT_MEMORY_CONFIG } from "./aiDefaults";
-import { constructCombatContext, constructInventoryContext, constructMapBaseContext, constructMapContext, constructMemoryContext, constructPhoneContext, constructPhoneEnvironmentBrief, constructPhoneMemoryBrief, constructPhoneNarrativeBackdrop, constructPhoneSocialBrief, constructPhoneStoryBrief, constructPhoneTrackingBrief, constructPhoneWorldBrief, constructPhoneWorldview, constructSocialContext, constructTaskContext, constructWorldContext, buildPlayerDataContext } from "./aiContext";
+import { constructCombatContext, constructInventoryContext, constructMapBaseContext, constructMapContext, constructMemoryContext, constructPhoneContextFromGameState, constructPhoneEnvironmentBrief, constructPhoneMemoryBrief, constructPhoneNarrativeBackdrop, constructPhoneSocialBrief, constructPhoneStoryBrief, constructPhoneTrackingBrief, constructPhoneWorldBrief, constructPhoneWorldview, constructSocialContext, constructTaskContext, constructWorldContext, buildPlayerDataContext } from "./aiContext";
 import { Difficulty } from "../types/enums";
 import { replaceUserPlaceholders, resolvePlayerName } from "./userPlaceholder";
 
 const isCotModule = (mod: PromptModule) => mod.id === 'cot_logic' || mod.group === 'COT思维链';
 const SERVICE_ONLY_PROMPT_IDS = new Set(['svc_intersection_precheck', 'svc_npc_backline', 'svc_world_service']);
+const LEGACY_INLINE_COMMAND_PATTERN = /`(?:set|add|push|delete)\s+gameState\.[^`]*`/gi;
+const LEGACY_ACTION_FIELD_PATTERN = /"action"\s*:\s*"(?:set|add|push|delete)"/gi;
+const LEGACY_COMMAND_TEXT_PATTERN = /\b(?:set|add|push|delete)\s+gameState\.[^\s，。；、)\]}]+/gi;
+const NARRATIVE_ONLY_EXCLUDED_PROMPT_IDS = new Set([
+    'sys_format',
+    'sys_format_multi',
+    'sys_glossary',
+    'sys_commands',
+    'sys_data_struct',
+    'world_service',
+    'svc_intersection_precheck',
+    'svc_npc_backline',
+    'svc_world_service',
+    'cot_logic',
+    'cot_logic_multi'
+]);
+const NARRATIVE_ONLY_FORBIDDEN_PATTERNS: RegExp[] = [
+    /tavern_commands/i,
+    /\b(?:upsert_sheet_rows|delete_sheet_rows|upsert_npc|upsert_inventory|append_log_summary|append_log_outline|append_econ_ledger|apply_econ_delta|upsert_exploration_map|set_map_visuals|upsert_battle_map_rows|set_encounter_rows|set_action_economy|append_combat_resolution|set_initiative|roll_dice_check|resolve_attack_check|resolve_saving_throw|resolve_damage_roll|consume_dice_rows|refill_dice_pool|spend_action_resource)\b/i,
+    /"action"\s*:/i,
+    /动作白名单|命令载荷约束|常用表格写入目标|叙事-指令一致性|强制地图\/先攻输出|变量预思考/i
+];
+const containsNarrativeOnlyForbiddenPattern = (text: string): boolean => {
+    if (!text) return false;
+    return NARRATIVE_ONLY_FORBIDDEN_PATTERNS.some((pattern) => pattern.test(text));
+};
+const sanitizeNarrativeOnlyPrompt = (content: string): string => {
+    if (!content) return content;
+    const normalized = sanitizeTableFirstPrompt(content);
+    const lines = normalized.split(/\r?\n/);
+    const kept: string[] = [];
+    let fenceBuffer: string[] | null = null;
+
+    const flushFence = () => {
+        if (!fenceBuffer) return;
+        const block = fenceBuffer.join('\n');
+        if (!containsNarrativeOnlyForbiddenPattern(block)) {
+            kept.push(block);
+        }
+        fenceBuffer = null;
+    };
+
+    for (const line of lines) {
+        const trimmed = line.trim();
+        const isFence = /^```/.test(trimmed);
+        if (fenceBuffer) {
+            fenceBuffer.push(line);
+            if (isFence) flushFence();
+            continue;
+        }
+        if (isFence) {
+            fenceBuffer = [line];
+            continue;
+        }
+        if (containsNarrativeOnlyForbiddenPattern(line)) continue;
+        kept.push(line);
+    }
+    if (fenceBuffer) {
+        const pending = fenceBuffer.join('\n');
+        if (!containsNarrativeOnlyForbiddenPattern(pending)) {
+            kept.push(pending);
+        }
+    }
+    return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+};
+const buildNarrativeOnlyOutputProtocol = (settings: AppSettings): string => {
+    const nativeThinkingEnabled = settings.aiConfig?.nativeThinkingChain !== false;
+    const multiStageThinking = settings.aiConfig?.multiStageThinking === true;
+    const lines = [
+        '[主叙事输出协议]',
+        '- 仅输出单一 JSON 对象（禁止 markdown 代码块）。',
+        '- 必须包含 `logs` 数组，元素结构为 `{ "sender": "...", "text": "..." }`。',
+        '- `logs` 必须按“叙事片段/对白句”逐条输出，禁止把整段剧情压缩为单条日志。',
+        '- 旁白统一使用 `sender: "旁白"`；角色对白必须使用真实角色名作为 sender。',
+        '- 同一段文本中若出现多人对白，必须拆分为多条 logs，禁止旁白与对白混写在同一条 text。',
+        '- 可选输出 `action_options`（字符串数组）。',
+        '- `tavern_commands` 必须是空数组 `[]`。',
+        '- 变量写入、社交更新、经济变化、日志摘要/大纲全部交由 state 服务。'
+    ];
+    if (!nativeThinkingEnabled) {
+        lines.push('- 不输出任何 `thinking_*` 字段。');
+        return lines.join('\n');
+    }
+    if (multiStageThinking) {
+        lines.push('- 必须输出多段思考：`thinking_plan`、`thinking_style`、`thinking_draft`、`thinking_check`、`thinking_canon`、`thinking_vars_pre`、`thinking_vars_other`、`thinking_vars_merge`、`thinking_gap`、`thinking_vars_post`。');
+    } else {
+        lines.push('- 必须输出双段思考：`thinking_pre` 与 `thinking_post`。');
+    }
+    lines.push('- thinking 字段仅用于思考与校验，不得写入业务指令。');
+    return lines.join('\n');
+};
+
+const sanitizeTableFirstPrompt = (content: string): string => {
+    if (!content) return content;
+    return content
+        .replace(LEGACY_INLINE_COMMAND_PATTERN, '`upsert_sheet_rows(...)`')
+        .replace(LEGACY_ACTION_FIELD_PATTERN, '"action": "upsert_sheet_rows"')
+        .replace(LEGACY_COMMAND_TEXT_PATTERN, 'upsert_sheet_rows(...)');
+};
+const buildNarrativeOnlyCotPrompt = (settings: AppSettings): string => {
+    if (settings.aiConfig?.nativeThinkingChain === false) return "";
+    const multiStage = settings.aiConfig?.multiStageThinking === true;
+    const lines = multiStage
+        ? [
+            '<叙事思考约束>',
+            '- thinking_* 仅用于叙事规划、风格控制与一致性检查。',
+            '- 禁止在 thinking_* 中规划或输出任何 tavern_commands、表格写入动作或命令示例。',
+            '- 仅围绕 logs 连贯性、角色动机一致性、世界观一致性与 action_options 可执行性思考。',
+            '</叙事思考约束>'
+        ]
+        : [
+            '<叙事思考约束>',
+            '- thinking_pre/thinking_post 仅用于叙事规划与一致性复核。',
+            '- 禁止在 thinking_* 中规划或输出任何 tavern_commands、表格写入动作或命令示例。',
+            '- 仅围绕 logs 连贯性、角色动机一致性、世界观一致性与 action_options 可执行性思考。',
+            '</叙事思考约束>'
+        ];
+    return lines.join('\n');
+};
+
+const shouldUseNarrativeOnlyStoryPrompt = (settings: AppSettings): boolean => {
+    const stateApiKey = String(settings.aiConfig?.services?.state?.apiKey || '').trim();
+    return !!stateApiKey;
+};
 
 export const buildCotPrompt = (settings: AppSettings): string => {
     const multiStage = settings.aiConfig?.multiStageThinking === true;
@@ -15,13 +139,13 @@ export const buildCotPrompt = (settings: AppSettings): string => {
     if (modules.length === 0) return "";
     if (multiStage) {
         const multi = modules.find(m => m.id === 'cot_logic_multi');
-        if (multi && multi.isActive !== false) return multi.content;
-        return P_COT_LOGIC_MULTI;
+        if (multi && multi.isActive !== false) return sanitizeTableFirstPrompt(multi.content);
+        return sanitizeTableFirstPrompt(P_COT_LOGIC_MULTI);
     }
     const base = modules.find(m => m.id === 'cot_logic');
-    if (base && base.isActive !== false) return base.content;
+    if (base && base.isActive !== false) return sanitizeTableFirstPrompt(base.content);
     const fallback = modules.find(m => m.isActive);
-    return fallback ? fallback.content : "";
+    return fallback ? sanitizeTableFirstPrompt(fallback.content) : "";
 };
 
 const parseDungeonFloorTrigger = (input: string): number | null => {
@@ -48,6 +172,7 @@ export const generateSingleModuleContext = (mod: ContextModuleConfig, gameState:
             const isStart = (gameState.回合数 || 1) <= 1;
             const difficulty = gameState.游戏难度 || Difficulty.NORMAL;
             const hasFamilia = gameState.角色.所属眷族 && gameState.角色.所属眷族 !== '无' && gameState.角色.所属眷族 !== 'None';
+            const narrativeOnlyStoryPrompt = shouldUseNarrativeOnlyStoryPrompt(settings);
 
             const currentFloor = gameState.当前楼层 || 0;
             const mapData = gameState.地图;
@@ -75,6 +200,9 @@ export const generateSingleModuleContext = (mod: ContextModuleConfig, gameState:
                 return false;
             });
             activePromptModules = activePromptModules.filter(m => !SERVICE_ONLY_PROMPT_IDS.has(m.id));
+            if (narrativeOnlyStoryPrompt) {
+                activePromptModules = activePromptModules.filter(m => !NARRATIVE_ONLY_EXCLUDED_PROMPT_IDS.has(m.id));
+            }
 
             const multiStage = settings.aiConfig?.multiStageThinking === true;
             if (multiStage) {
@@ -177,7 +305,11 @@ export const generateSingleModuleContext = (mod: ContextModuleConfig, gameState:
             }
             let content = sorted.map(m => m.content).join('\n\n');
             if (settings.enableActionOptions) content += "\n\n" + P_ACTION_OPTIONS;
-            return content;
+            if (narrativeOnlyStoryPrompt) {
+                const narrativeOnlyContent = sanitizeNarrativeOnlyPrompt(content);
+                return [narrativeOnlyContent, buildNarrativeOnlyOutputProtocol(settings)].filter(Boolean).join('\n\n').trim();
+            }
+            return sanitizeTableFirstPrompt(content);
         }
 
         case 'WORLD_CONTEXT': {
@@ -211,7 +343,7 @@ export const generateSingleModuleContext = (mod: ContextModuleConfig, gameState:
                 mod.params
             );
         case 'PHONE_CONTEXT':
-            return constructPhoneContext(gameState.手机, {
+            return constructPhoneContextFromGameState(gameState, {
                 ...mod.params,
                 playerName: gameState.角色?.姓名 || 'Player',
                 excludeThreadTitles: Array.from(new Set([
@@ -238,24 +370,37 @@ export const generateSingleModuleContext = (mod: ContextModuleConfig, gameState:
                 settings.memoryConfig || DEFAULT_MEMORY_CONFIG,
                 {
                     ...mod.params,
+                    retrievalQuery: playerInput,
                     excludeTurnIndex: gameState.回合数 || 0,
                     excludePlayerInput: true,
                     fallbackGameTime: gameState.游戏时间
                 },
                 gameState.日志摘要,
-                gameState.日志大纲
+                gameState.日志大纲,
+                gameState
             );
         case 'COMMAND_HISTORY':
             return commandHistory.length > 0 ? `[指令历史]\n${commandHistory.join('\n')}` : "[指令历史] (Empty)";
         case 'USER_INPUT': {
+            const narrativeOnlyStoryPrompt = shouldUseNarrativeOnlyStoryPrompt(settings);
             let inputText = `\n[玩家输入]\n"${playerInput}"`;
+            const extraRequirementPrompt = String(settings.writingConfig?.extraRequirementPrompt || '').trim();
+            if (extraRequirementPrompt) {
+                inputText += `\n\n[额外要求提示词]\n${extraRequirementPrompt}`;
+            }
             if (settings.writingConfig?.enableWordCountRequirement) {
                 const required = settings.writingConfig.requiredWordCount || 800;
-                inputText += `\n\n- 本次"logs"内的正文**必须${required}字**以上`;
+                inputText += narrativeOnlyStoryPrompt
+                    ? `\n\n[字数强约束]\n- 本次回复的正文剧情部分（logs.text）**必须保证在${required}字以上**。\n- 请确保正文篇幅充实，细节丰富。`
+                    : `\n\n[字数强约束]\n- 本次回复的正文剧情部分（logs.text）**必须保证在${required}字以上**。\n- 请确保正文篇幅充实，细节丰富，**严禁**正文短于思考内容（thinking）。`;
             }
-            if (settings.aiConfig?.nativeThinkingChain !== false) {
+            if (settings.aiConfig?.nativeThinkingChain !== false && !narrativeOnlyStoryPrompt) {
                 const nextField = settings.aiConfig?.multiStageThinking ? 'thinking_plan' : 'thinking_pre';
                 inputText += `\n<think>好，思考结束</think>\n\n接下来以"${nextField}"作为开头进行思考`;
+            }
+            if (narrativeOnlyStoryPrompt) {
+                const nativeThinkingEnabled = settings.aiConfig?.nativeThinkingChain !== false;
+                inputText += `\n\n[主叙事输出限制]\n- 仅输出 logs/action_options（如启用）。\n- 必须返回 \`"tavern_commands": []\`。${nativeThinkingEnabled ? '\n- 保留 thinking 字段输出（按当前 thinking 模式）。' : '\n- 不输出 thinking 字段。'}`;
             }
             return inputText;
         }
@@ -271,6 +416,7 @@ export const assembleFullPrompt = (
     commandHistory: string[] = []
 ): string => {
     const contextModules = settings.contextConfig?.modules || [];
+    const narrativeOnlyStoryPrompt = shouldUseNarrativeOnlyStoryPrompt(settings);
     let fullContent = "";
 
     const enabledModules = contextModules.filter(m => m.enabled);
@@ -319,7 +465,9 @@ export const assembleFullPrompt = (
         }
     });
 
-    const cotContent = buildCotPrompt(settings);
+    const cotContent = narrativeOnlyStoryPrompt
+        ? buildNarrativeOnlyCotPrompt(settings)
+        : buildCotPrompt(settings);
     if (cotContent) {
         fullContent += cotContent + "\n\n";
     }
@@ -328,6 +476,16 @@ export const assembleFullPrompt = (
 
     const userName = resolvePlayerName(gameState.角色?.姓名);
     fullContent = replaceUserPlaceholders(fullContent, userName);
+    fullContent = sanitizeTableFirstPrompt(fullContent);
+    if (!narrativeOnlyStoryPrompt) {
+        fullContent += `\n\n[协议强制覆盖]\n- 严禁输出 set/add/push/delete 的 gameState path 指令。\n- 仅允许表格白名单动作（upsert_sheet_rows/delete_sheet_rows/upsert_npc/upsert_inventory/append_log_summary/append_log_outline/append_econ_ledger/apply_econ_delta 及战斗扩展动作）。`;
+    }
+    const hasStateWriter = !!String(settings.aiConfig?.services?.state?.apiKey || '').trim();
+    if (hasStateWriter) {
+        fullContent += narrativeOnlyStoryPrompt
+            ? `\n\n[运行时写入职责覆盖]\n- 当前回合启用“状态服务统一填表”模式。\n- 主叙事只负责 logs 与 action_options（如启用）。\n- 主叙事必须输出 "tavern_commands": []。`
+            : `\n\n[运行时写入职责覆盖]\n- 当前回合启用“状态服务统一填表”模式。\n- 主叙事只负责 logs 与 action_options（如启用）。\n- 主叙事必须输出 "tavern_commands": []，禁止输出任何业务写表命令。`;
+    }
     const unresolvedPlaceholders: string[] = [];
     if (/<玩家>/.test(fullContent)) unresolvedPlaceholders.push('<玩家>');
     if (/{{\\s*user\\s*}}/i.test(fullContent)) unresolvedPlaceholders.push('{{user}}');
@@ -346,7 +504,7 @@ export const assemblePhonePrompt = (
 ): string => {
     const playerName = resolvePlayerName(gameState.角色?.姓名 || 'Player');
     const isPublicScope = /\[PHONE_POST\]|\[FORUM_AUTO\]|\[手机\/公共频道\]/i.test(playerInput || '');
-    const phoneContext = constructPhoneContext(gameState.手机, {
+    const phoneContext = constructPhoneContextFromGameState(gameState, {
         perThreadLimit: isPublicScope ? 8 : 10,
         includeMoments: true,
         includePublicPosts: true,
@@ -360,7 +518,7 @@ export const assemblePhonePrompt = (
     const worldBrief = constructPhoneWorldBrief(gameState);
     const backdropBrief = constructPhoneNarrativeBackdrop(gameState);
     const worldview = constructPhoneWorldview(settings);
-    const memoryBrief = constructPhoneMemoryBrief(gameState.记忆);
+    const memoryBrief = constructPhoneMemoryBrief(gameState.记忆, gameState);
     const cot = P_PHONE_COT || "";
     const fullContent = [
         P_PHONE_SYSTEM,
@@ -376,7 +534,7 @@ export const assemblePhonePrompt = (
         phoneContext,
         `[用户输入]\n${playerInput}`
     ].filter(Boolean).join('\n\n');
-    return replaceUserPlaceholders(fullContent, playerName);
+    return sanitizeTableFirstPrompt(replaceUserPlaceholders(fullContent, playerName));
 };
 
 export const isCotModulePublic = isCotModule;

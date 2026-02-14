@@ -358,7 +358,7 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
       setLayoutOffset(result.offset);
   }, [layoutScale, layoutOffset]);
 
-  const getTouchDistance = (touches: TouchList) => {
+  const getTouchDistance = (touches: React.TouchList) => {
       const first = touches[0];
       const second = touches[1];
       if (!first || !second) return 0;

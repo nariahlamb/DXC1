@@ -31,7 +31,6 @@ const TasksModal = lazy(() => import('./game/modals/TasksModal').then(m => ({ de
 const LootVaultModal = lazy(() => import('./game/modals/LootVaultModal').then(m => ({ default: m.LootVaultModal })));
 const PresentCharactersModal = lazy(() => import('./game/modals/PresentCharactersModal').then(m => ({ default: m.PresentCharactersModal })));
 const MapModal = lazy(() => import('./game/modals/MapModal').then(m => ({ default: m.MapModal })));
-const MemorySummaryModal = lazy(() => import('./game/modals/MemorySummaryModal').then(m => ({ default: m.MemorySummaryModal })));
 const NotesModal = lazy(() => import('./game/modals/NotesModal').then(m => ({ default: m.NotesModal })));
 const DailyDashboardModal = lazy(() => import('./game/modals/DailyDashboardModal').then(m => ({ default: m.DailyDashboardModal })));
 
@@ -70,7 +69,6 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
       commandQueue, pendingCommands, addToQueue, removeFromQueue,
       currentOptions, lastAIResponse, lastAIThinking, isProcessing, isStreaming, isPhoneProcessing, phoneProcessingThreadId, phoneProcessingScope,
       draftInput, setDraftInput,
-      memorySummaryState, confirmMemorySummary, applyMemorySummary, cancelMemorySummary,
       handlePlayerAction, handlePlayerInput, handleSendMessage, handleCreateMoment, handleCreatePublicPost, handleReplyForumPost, handleLikeForumPost, handleCreateThread, handleMarkThreadRead, handleSilentWorldUpdate, handleManualForumRefresh, handleWaitForPhoneReply,
       stopInteraction, handleEditLog, handleDeleteLog, handleEditUserLog, handleUpdateLogText, handleUserRewrite,
       manualSave, loadGame, handleReroll, handleDeleteTask,
@@ -710,17 +708,6 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
             gameState={gameState}
             onOpenTasks={() => setActiveModal('TASKS')}
             onOpenSocial={handleOpenSocial}
-        />
-
-        <MemorySummaryModal
-            isOpen={!!memorySummaryState && memorySummaryState.phase !== 'processing'}
-            phase={memorySummaryState?.phase || 'preview'}
-            type={memorySummaryState?.type || 'S2M'}
-            entries={memorySummaryState?.entries || []}
-            summary={memorySummaryState?.summary}
-            onConfirm={confirmMemorySummary}
-            onApply={applyMemorySummary}
-            onCancel={cancelMemorySummary}
         />
 
         <SaveManagerModal

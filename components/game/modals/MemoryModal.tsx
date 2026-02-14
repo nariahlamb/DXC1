@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Brain, Database, Filter, Rows3, Table2 } from 'lucide-react';
+import { ArrowRightCircle, Brain, ChevronLeft, ChevronRight, Database, Filter, Rows3, Table2 } from 'lucide-react';
 import type { GameState } from '../../../types';
-import type { TavernDBSheetId, TavernDBTableRow } from '../../../types/taverndb';
+import type { TavernDBSheetId, TavernDBTableRow, TavernDBTransactionTrace } from '../../../types/taverndb';
 import { ModalWrapper } from '../../ui/ModalWrapper';
 import { projectGameStateToTavernTables } from '../../../utils/taverndb/tableProjection';
+import { getDomainMappingRegistry } from '../../../utils/taverndb/sheetRegistry';
+import { handleUpsertSheetRows } from '../../../hooks/gameLogic/extendedCommands';
 
 type PairStatus = 'paired' | 'summary-only' | 'outline-only' | 'none';
 
@@ -56,8 +58,54 @@ interface RowView {
   row: TavernDBTableRow;
 }
 
+interface QualityMetricSnapshot {
+  pairingRate: number;
+  paired: number;
+  total: number;
+  missingOutline: number;
+  missingSummary: number;
+  overlapRate: number;
+  highOverlapCount: number;
+  overlapTotal: number;
+  unknownSlots: number;
+  unknownPreview: string;
+  pairingSeverity: string;
+  overlapSeverity: string;
+  unknownSeverity: string;
+  battleMapSeverity: string;
+  battleMapMessage: string;
+  characterSeverity: string;
+  characterMessage: string;
+}
+
+const ROW_PAGE_SIZE_OPTIONS = [25, 50, 100] as const;
+
+const normalizeTxTraceId = (value: unknown): string => {
+  const text = String(value || '').trim();
+  if (!text) return '';
+  const [base] = text.split(':');
+  return base || text;
+};
+
 const getRowText = (row: TavernDBTableRow): string => {
   return Object.values(row).map((value) => String(value ?? '')).join(' ').toLowerCase();
+};
+
+const parseEditorValue = (raw: string): unknown => {
+  const text = String(raw ?? '').trim();
+  if (!text) return '';
+  if (text === 'null') return null;
+  if (text === 'true') return true;
+  if (text === 'false') return false;
+  if (/^-?\d+(?:\.\d+)?$/.test(text)) return Number(text);
+  if ((text.startsWith('{') && text.endsWith('}')) || (text.startsWith('[') && text.endsWith(']'))) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return raw;
+    }
+  }
+  return raw;
 };
 
 export const MemoryModal: React.FC<MemoryModalProps> = ({
@@ -72,6 +120,13 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
   const [rowQuery, setRowQuery] = useState('');
   const [selectedSheetId, setSelectedSheetId] = useState<TavernDBSheetId>('LOG_Summary');
   const [selectedRowCursor, setSelectedRowCursor] = useState(0);
+  const [rowPage, setRowPage] = useState(0);
+  const [rowPageSize, setRowPageSize] = useState<number>(ROW_PAGE_SIZE_OPTIONS[0]);
+  const [editing, setEditing] = useState(false);
+  const [editDraft, setEditDraft] = useState<Record<string, string>>({});
+  const [editError, setEditError] = useState('');
+  const [replayTxId, setReplayTxId] = useState('');
+  const [replayCursor, setReplayCursor] = useState(0);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -84,10 +139,43 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
       return (fallback?.id || 'LOG_Summary') as TavernDBSheetId;
     });
     setSelectedRowCursor(0);
+    setRowPage(0);
+    setReplayTxId('');
+    setReplayCursor(0);
   }, [isOpen, tables]);
 
   const summaryTable = useMemo(() => tables.find((table) => table.id === 'LOG_Summary'), [tables]);
   const outlineTable = useMemo(() => tables.find((table) => table.id === 'LOG_Outline'), [tables]);
+  const mappingTable = useMemo(() => tables.find((table) => table.id === 'SYS_MappingRegistry'), [tables]);
+  const validationIssueTable = useMemo(() => tables.find((table) => table.id === 'SYS_ValidationIssue'), [tables]);
+  const sheetPrimaryKeyMap = useMemo(() => {
+    const map = new Map<string, string>();
+    getDomainMappingRegistry().forEach((row) => {
+      map.set(String(row.sheetId), String(row.primaryKey || ''));
+    });
+    return map;
+  }, []);
+  const mappingBySheet = useMemo(() => {
+    const map = new Map<string, Array<{ domain: string; module: string; sheetId: string; primaryKey: string; description: string }>>();
+    getDomainMappingRegistry().forEach((row) => {
+      const key = String(row.sheetId);
+      const list = map.get(key) || [];
+      list.push({
+        domain: String(row.domain || ''),
+        module: String(row.module || ''),
+        sheetId: String(row.sheetId || ''),
+        primaryKey: String(row.primaryKey || ''),
+        description: String(row.description || '')
+      });
+      map.set(key, list);
+    });
+    return map;
+  }, []);
+  const txJournal = useMemo(() => (
+    Array.isArray((gameState as any)?.__tableMeta?.txJournal)
+      ? ((gameState as any).__tableMeta.txJournal as TavernDBTransactionTrace[])
+      : []
+  ), [gameState]);
 
   const amPairing = useMemo(() => {
     const summarySet = new Set<string>();
@@ -191,16 +279,68 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
     if (!query) return source;
     return source.filter(({ row }) => getRowText(row).includes(query));
   }, [selectedTable, rowQuery]);
+  const rowPageCount = useMemo(() => {
+    if (rowViews.length === 0) return 1;
+    return Math.max(1, Math.ceil(rowViews.length / rowPageSize));
+  }, [rowViews.length, rowPageSize]);
+  const pagedRowViews = useMemo(() => {
+    const start = rowPage * rowPageSize;
+    return rowViews.slice(start, start + rowPageSize);
+  }, [rowViews, rowPage, rowPageSize]);
 
   useEffect(() => {
     setSelectedRowCursor(0);
+    setRowPage(0);
   }, [selectedSheetId, rowQuery]);
 
-  const selectedRowView = rowViews[selectedRowCursor] || null;
+  useEffect(() => {
+    if (rowPage < rowPageCount) return;
+    setRowPage(Math.max(0, rowPageCount - 1));
+  }, [rowPage, rowPageCount]);
+
+  useEffect(() => {
+    if (selectedRowCursor < pagedRowViews.length) return;
+    setSelectedRowCursor(0);
+  }, [selectedRowCursor, pagedRowViews.length]);
+
+  const selectedRowView = pagedRowViews[selectedRowCursor] || null;
   const selectedRow = selectedRowView?.row || null;
   const selectedRawIndex = selectedRowView?.rawIndex ?? -1;
 
   const showPairColumn = selectedTable?.id === 'LOG_Summary' || selectedTable?.id === 'LOG_Outline';
+  const selectedSheetMappings = useMemo(() => (
+    selectedTable ? (mappingBySheet.get(selectedTable.id) || []) : []
+  ), [mappingBySheet, selectedTable]);
+  const mappingTargetSheetId = useMemo(() => {
+    if (selectedTable?.id !== 'SYS_MappingRegistry' || !selectedRow) return '';
+    return String(selectedRow['sheet_id'] ?? '').trim();
+  }, [selectedTable, selectedRow]);
+  const canJumpToMappedSheet = useMemo(
+    () => !!mappingTargetSheetId && tables.some((table) => table.id === mappingTargetSheetId),
+    [mappingTargetSheetId, tables]
+  );
+  const selectedSheetModule = selectedSheetMappings[0]?.module || '';
+  const selectedSheetDomain = selectedSheetMappings[0]?.domain || '';
+  const selectedSheetPrimaryKey = selectedSheetMappings[0]?.primaryKey || (selectedTable?.columns[0] || '');
+  const selectedSheetPrimaryValue = useMemo(() => {
+    if (!selectedRow || !selectedSheetPrimaryKey) return '';
+    return String(selectedRow[selectedSheetPrimaryKey] ?? '').trim();
+  }, [selectedRow, selectedSheetPrimaryKey]);
+  const moduleSheetTargets = useMemo(() => {
+    if (!selectedSheetModule) return [] as TavernDBSheetId[];
+    return tables
+      .filter((table) => (mappingBySheet.get(table.id) || []).some((row) => row.module === selectedSheetModule))
+      .map((table) => table.id as TavernDBSheetId);
+  }, [tables, mappingBySheet, selectedSheetModule]);
+  const replayTrace = useMemo(() => {
+    const txId = normalizeTxTraceId(replayTxId);
+    if (!txId) return null;
+    return txJournal.find((item) => normalizeTxTraceId((item as any)?.txId) === txId) || null;
+  }, [txJournal, replayTxId]);
+  const replayPatch = useMemo(() => {
+    if (!replayTrace || !Array.isArray((replayTrace as any).patches)) return null;
+    return (replayTrace as any).patches[replayCursor] || null;
+  }, [replayTrace, replayCursor]);
 
   const resolvePairStatus = (rawIndex: number): PairStatus => {
     if (!selectedTable) return 'none';
@@ -225,10 +365,83 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
     const cellLocks = Array.isArray((gameState as any)?.__tableMeta?.cellLocks) ? (gameState as any).__tableMeta.cellLocks.length : 0;
     return { rowLocks, cellLocks };
   }, [gameState]);
+  const qualityMetrics = useMemo<QualityMetricSnapshot>(() => {
+    const rows = Array.isArray(validationIssueTable?.rows) ? validationIssueTable!.rows : [];
+    const metricRows = rows.filter((row) => String(row?.action || '') === 'quality_metric');
+    const metricById = new Map<string, TavernDBTableRow>();
+    metricRows.forEach((row) => {
+      metricById.set(String(row?.issue_id || ''), row);
+    });
+
+    const pairingRow = metricById.get('METRIC_AM_PAIRING');
+    const overlapRow = metricById.get('METRIC_SUMMARY_OUTLINE_OVERLAP');
+    const unknownRow = metricById.get('METRIC_UNKNOWN_SLOTS');
+    const battleMapRow = metricById.get('METRIC_DND_BATTLEMAP');
+    const characterRow = metricById.get('METRIC_DND_CHARACTER');
+
+    const pairingMessage = String(pairingRow?.message || '');
+    const overlapMessage = String(overlapRow?.message || '');
+    const unknownMessage = String(unknownRow?.message || '');
+
+    const pairingRateMatch = pairingMessage.match(/AM配对率\s+(\d+)%/);
+    const missingOutlineMatch = pairingMessage.match(/missingOutline=(\d+)/);
+    const missingSummaryMatch = pairingMessage.match(/missingSummary=(\d+)/);
+    const overlapRateMatch = overlapMessage.match(/同质化均值\s+(\d+)%/);
+    const highOverlapMatch = overlapMessage.match(/>=88%:\s*(\d+)\/(\d+)/);
+    const unknownSlotsMatch = unknownMessage.match(/UNKNOWN_SLOTS=(\d+)/);
+
+    const fallbackPairingRate = amPairing.total > 0
+      ? Math.round((amPairing.paired / amPairing.total) * 100)
+      : 100;
+
+    const unknownPreview = unknownSlotsMatch && Number(unknownSlotsMatch[1]) > 0
+      ? unknownMessage
+        .split('|')
+        .slice(1)
+        .map((part) => String(part || '').trim())
+        .filter(Boolean)
+        .slice(0, 1)
+        .join(' ')
+      : '';
+
+    return {
+      pairingRate: pairingRateMatch ? Number(pairingRateMatch[1]) : fallbackPairingRate,
+      paired: amPairing.paired,
+      total: amPairing.total,
+      missingOutline: missingOutlineMatch ? Number(missingOutlineMatch[1]) : 0,
+      missingSummary: missingSummaryMatch ? Number(missingSummaryMatch[1]) : 0,
+      overlapRate: overlapRateMatch ? Number(overlapRateMatch[1]) : 0,
+      highOverlapCount: highOverlapMatch ? Number(highOverlapMatch[1]) : 0,
+      overlapTotal: highOverlapMatch ? Number(highOverlapMatch[2]) : 0,
+      unknownSlots: unknownSlotsMatch ? Number(unknownSlotsMatch[1]) : 0,
+      unknownPreview,
+      pairingSeverity: String(pairingRow?.severity || 'info'),
+      overlapSeverity: String(overlapRow?.severity || 'info'),
+      unknownSeverity: String(unknownRow?.severity || 'info'),
+      battleMapSeverity: String(battleMapRow?.severity || 'info'),
+      battleMapMessage: String(battleMapRow?.message || 'BattleMap兼容数据待生成'),
+      characterSeverity: String(characterRow?.severity || 'info'),
+      characterMessage: String(characterRow?.message || '角色DND字段数据待生成')
+    };
+  }, [validationIssueTable, amPairing]);
+
+  const getSeverityStyle = (severity: string) => {
+    if (severity === 'error') {
+      return 'text-red-300 border-red-700/40 bg-red-900/20';
+    }
+    if (severity === 'warning') {
+      return 'text-amber-300 border-amber-700/40 bg-amber-900/20';
+    }
+    return 'text-emerald-300 border-emerald-700/40 bg-emerald-900/20';
+  };
   const selectedAmRowId = useMemo(() => {
     if (!showPairColumn || !selectedRow) return null;
     return normalizeAmIndex(selectedRow['编码索引']);
   }, [showPairColumn, selectedRow]);
+  const selectedAuditTxId = useMemo(() => {
+    if (selectedTable?.id !== 'SYS_TransactionAudit' || !selectedRow) return '';
+    return normalizeTxTraceId(selectedRow['tx_id']);
+  }, [selectedTable, selectedRow]);
   const selectedRowLocks = useMemo(() => {
     if (!showPairColumn || !selectedTable || !selectedAmRowId) return [] as any[];
     const locks = Array.isArray((gameState as any)?.__tableMeta?.rowLocks) ? (gameState as any).__tableMeta.rowLocks : [];
@@ -241,6 +454,7 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
   }, [gameState, showPairColumn, selectedTable, selectedAmRowId]);
   const hasSpecialRowLock = selectedRowLocks.some((lock: any) => String(lock?.owner || '').trim() === 'am-special');
   const hasManualRowLock = selectedRowLocks.some((lock: any) => String(lock?.owner || '').trim() === 'manual-ui');
+  const rowEditBlocked = showPairColumn && hasSpecialRowLock && !hasManualRowLock;
   const manualCellFieldSet = useMemo(
     () => new Set(selectedCellLocks
       .filter((lock: any) => String(lock?.owner || '').trim() === 'manual-ui')
@@ -258,6 +472,74 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
   const lockableColumns = useMemo(() => (
     selectedTable?.columns.filter((column) => column !== '编码索引') || []
   ), [selectedTable]);
+
+  useEffect(() => {
+    if (!selectedAuditTxId) return;
+    setReplayTxId(selectedAuditTxId);
+    setReplayCursor(0);
+  }, [selectedAuditTxId]);
+
+  useEffect(() => {
+    setEditing(false);
+    setEditError('');
+    if (!selectedTable || !selectedRow) {
+      setEditDraft({});
+      return;
+    }
+    const draft: Record<string, string> = {};
+    selectedTable.columns.forEach((column) => {
+      const value = selectedRow[column];
+      if (typeof value === 'string') {
+        draft[column] = value;
+      } else if (value === null || value === undefined) {
+        draft[column] = '';
+      } else if (typeof value === 'number' || typeof value === 'boolean') {
+        draft[column] = String(value);
+      } else {
+        try {
+          draft[column] = JSON.stringify(value);
+        } catch {
+          draft[column] = String(value);
+        }
+      }
+    });
+    setEditDraft(draft);
+  }, [selectedTable, selectedRow, selectedRawIndex]);
+
+  const handleSaveRowEdit = () => {
+    if (!selectedTable || !selectedRow || !onUpdateGameState) return;
+    const keyField = sheetPrimaryKeyMap.get(selectedTable.id) || selectedTable.columns[0];
+    const keyRaw = editDraft[keyField];
+    if (String(keyRaw ?? '').trim() === '') {
+      setEditError(`主键字段不能为空: ${keyField}`);
+      return;
+    }
+    const rowPayload: Record<string, unknown> = {};
+    selectedTable.columns.forEach((column) => {
+      rowPayload[column] = parseEditorValue(editDraft[column] ?? '');
+    });
+
+    let writeError = '';
+    onUpdateGameState((prev) => {
+      const next = structuredClone(prev);
+      const result = handleUpsertSheetRows(next, {
+        sheetId: selectedTable.id,
+        rows: [rowPayload]
+      });
+      if (!result.success) {
+        writeError = result.error || '保存失败';
+        return prev;
+      }
+      return next;
+    });
+
+    if (writeError) {
+      setEditError(writeError);
+      return;
+    }
+    setEditError('');
+    setEditing(false);
+  };
 
   const updateLockMeta = (updater: (meta: any) => any) => {
     if (!onUpdateGameState) return;
@@ -344,11 +626,51 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
 
   const tableArea = (
     <div className="flex-1 min-h-0 bg-[#0f0f12] p-4 md:p-5 overflow-hidden">
-      <div className="grid grid-cols-1 xl:grid-cols-[220px_1fr_300px] gap-3 h-full min-h-0">
+      <div className="flex flex-col gap-3 h-full min-h-0">
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-2 shrink-0">
+          <div className={`rounded-sm border p-2 ${getSeverityStyle(qualityMetrics.pairingSeverity)}`}>
+            <div className="text-[9px] uppercase tracking-widest opacity-80">AM配对率</div>
+            <div className="text-lg font-semibold leading-tight mt-1">{qualityMetrics.pairingRate}%</div>
+            <div className="text-[10px] opacity-80 mt-1">
+              paired {qualityMetrics.paired}/{qualityMetrics.total} · miss O:{qualityMetrics.missingOutline} / S:{qualityMetrics.missingSummary}
+            </div>
+          </div>
+          <div className={`rounded-sm border p-2 ${getSeverityStyle(qualityMetrics.unknownSeverity)}`}>
+            <div className="text-[9px] uppercase tracking-widest opacity-80">UNKNOWN_SLOTS</div>
+            <div className="text-lg font-semibold leading-tight mt-1">{qualityMetrics.unknownSlots}</div>
+            <div className="text-[10px] opacity-80 mt-1 truncate" title={qualityMetrics.unknownPreview || '当前关键槽位均有来源'}>
+              {qualityMetrics.unknownPreview || '当前关键槽位均有来源'}
+            </div>
+          </div>
+          <div className={`rounded-sm border p-2 ${getSeverityStyle(qualityMetrics.overlapSeverity)}`}>
+            <div className="text-[9px] uppercase tracking-widest opacity-80">Summary/Outline同质化</div>
+            <div className="text-lg font-semibold leading-tight mt-1">{qualityMetrics.overlapRate}%</div>
+            <div className="text-[10px] opacity-80 mt-1">
+              {'>=88%:'} {qualityMetrics.highOverlapCount}/{qualityMetrics.overlapTotal}
+            </div>
+          </div>
+          <div className={`rounded-sm border p-2 ${getSeverityStyle(qualityMetrics.battleMapSeverity)}`}>
+            <div className="text-[9px] uppercase tracking-widest opacity-80">BattleMap兼容</div>
+            <div className="text-[10px] opacity-90 mt-1 truncate" title={qualityMetrics.battleMapMessage}>
+              {qualityMetrics.battleMapMessage}
+            </div>
+          </div>
+          <div className={`rounded-sm border p-2 ${getSeverityStyle(qualityMetrics.characterSeverity)}`}>
+            <div className="text-[9px] uppercase tracking-widest opacity-80">角色DND字段</div>
+            <div className="text-[10px] opacity-90 mt-1 truncate" title={qualityMetrics.characterMessage}>
+              {qualityMetrics.characterMessage}
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 xl:grid-cols-[220px_1fr_300px] gap-3 flex-1 min-h-0">
         <div className="bg-zinc-900/60 border border-zinc-800 rounded-sm overflow-hidden flex flex-col min-h-0">
           <div className="px-3 py-2 border-b border-zinc-800/70">
             <div className="text-[10px] text-zinc-400 uppercase tracking-widest mb-2 flex items-center gap-1.5">
               <Database size={12} /> Sheets
+            </div>
+            <div className="text-[10px] text-zinc-600 mb-2">
+              映射字典: {mappingTable?.rows.length || 0} 条
             </div>
             <div className="relative">
               <input
@@ -385,7 +707,9 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
               <div className="text-[10px] text-zinc-400 uppercase tracking-widest flex items-center gap-1.5">
                 <Table2 size={12} /> {selectedTable?.label || 'Table'}
               </div>
-              <div className="text-[10px] text-zinc-600 font-mono">Rows {rowViews.length}/{selectedTable?.rows.length || 0}</div>
+              <div className="text-[10px] text-zinc-600 font-mono">
+                Rows {rowViews.length === 0 ? '0' : `${rowPage * rowPageSize + 1}-${Math.min(rowViews.length, (rowPage + 1) * rowPageSize)}`}/{rowViews.length}
+              </div>
             </div>
             <div className="mt-2 relative">
               <Filter size={12} className="absolute left-2 top-1.5 text-zinc-600" />
@@ -395,6 +719,40 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
                 value={rowQuery}
                 onChange={(event) => setRowQuery(event.target.value)}
               />
+            </div>
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setRowPage((prev) => Math.max(0, prev - 1))}
+                  disabled={rowPage <= 0}
+                  className="px-1.5 py-0.5 text-[10px] rounded-sm border border-zinc-700 text-zinc-300 disabled:text-zinc-600 disabled:border-zinc-800 hover:border-zinc-500 inline-flex items-center"
+                >
+                  <ChevronLeft size={11} />
+                </button>
+                <span className="text-[10px] text-zinc-500 font-mono">Page {rowPage + 1}/{rowPageCount}</span>
+                <button
+                  type="button"
+                  onClick={() => setRowPage((prev) => Math.min(rowPageCount - 1, prev + 1))}
+                  disabled={rowPage >= rowPageCount - 1}
+                  className="px-1.5 py-0.5 text-[10px] rounded-sm border border-zinc-700 text-zinc-300 disabled:text-zinc-600 disabled:border-zinc-800 hover:border-zinc-500 inline-flex items-center"
+                >
+                  <ChevronRight size={11} />
+                </button>
+              </div>
+              <select
+                value={rowPageSize}
+                onChange={(event) => {
+                  setRowPageSize(Number(event.target.value) || ROW_PAGE_SIZE_OPTIONS[0]);
+                  setRowPage(0);
+                  setSelectedRowCursor(0);
+                }}
+                className="bg-black/40 border border-zinc-800 text-zinc-300 text-[10px] px-1.5 py-1 rounded-sm outline-none focus:border-zinc-600"
+              >
+                {ROW_PAGE_SIZE_OPTIONS.map((size) => (
+                  <option key={size} value={size}>{size}/page</option>
+                ))}
+              </select>
             </div>
           </div>
           <div className="flex-1 min-h-0 overflow-auto custom-scrollbar">
@@ -413,7 +771,7 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {rowViews.map((rowView, cursor) => {
+                  {pagedRowViews.map((rowView, cursor) => {
                     const active = selectedRowCursor === cursor;
                     const pairStatus = resolvePairStatus(rowView.rawIndex);
                     const lockStatus = resolveLockStatus(rowView.row);
@@ -438,7 +796,7 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
                       </tr>
                     );
                   })}
-                  {rowViews.length === 0 && (
+                  {pagedRowViews.length === 0 && (
                     <tr>
                       <td className="px-2 py-3 text-zinc-600 italic" colSpan={selectedTable.columns.length + (showPairColumn ? 3 : 1)}>无匹配行</td>
                     </tr>
@@ -511,16 +869,219 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
                     )}
                   </div>
                 )}
+                {selectedTable?.id === 'SYS_MappingRegistry' && (
+                  <div className="border border-zinc-800/70 bg-black/30 rounded-sm p-2 space-y-2">
+                    <div className="text-[9px] uppercase tracking-wide text-zinc-500">Mapping Jump</div>
+                    <div className="text-[10px] text-zinc-400">
+                      domain: <span className="font-mono text-zinc-300">{String(selectedRow['domain'] ?? '-')}</span>
+                    </div>
+                    <div className="text-[10px] text-zinc-400">
+                      module: <span className="font-mono text-zinc-300">{String(selectedRow['module'] ?? '-')}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[10px] text-zinc-400">
+                        target: <span className="font-mono text-zinc-300">{mappingTargetSheetId || '-'}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!canJumpToMappedSheet || !mappingTargetSheetId) return;
+                          setSelectedSheetId(mappingTargetSheetId as TavernDBSheetId);
+                          setSelectedRowCursor(0);
+                        }}
+                        disabled={!canJumpToMappedSheet}
+                        className="px-2 py-1 text-[10px] rounded-sm border border-zinc-700 text-zinc-200 disabled:text-zinc-600 disabled:border-zinc-800 hover:border-zinc-500 inline-flex items-center gap-1"
+                      >
+                        <ArrowRightCircle size={12} />
+                        跳转表
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {selectedTable?.id !== 'SYS_MappingRegistry' && (
+                  <div className="border border-zinc-800/70 bg-black/30 rounded-sm p-2 space-y-2">
+                    <div className="text-[9px] uppercase tracking-wide text-zinc-500">Module Locator</div>
+                    <div className="text-[10px] text-zinc-400">
+                      module: <span className="font-mono text-zinc-300">{selectedSheetModule || '-'}</span>
+                    </div>
+                    <div className="text-[10px] text-zinc-400">
+                      domain: <span className="font-mono text-zinc-300">{selectedSheetDomain || '-'}</span>
+                    </div>
+                    <div className="text-[10px] text-zinc-400">
+                      key: <span className="font-mono text-zinc-300">{selectedSheetPrimaryKey || '-'}</span>
+                      {' = '}
+                      <span className="font-mono text-zinc-300">{selectedSheetPrimaryValue || '-'}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!selectedSheetModule) return;
+                          setSheetQuery(selectedSheetModule);
+                          if (moduleSheetTargets.length > 0) {
+                            setSelectedSheetId(moduleSheetTargets[0]);
+                            setSelectedRowCursor(0);
+                            setRowPage(0);
+                          }
+                        }}
+                        disabled={!selectedSheetModule || moduleSheetTargets.length === 0}
+                        className="px-2 py-1 text-[10px] rounded-sm border border-zinc-700 text-zinc-200 disabled:text-zinc-600 disabled:border-zinc-800 hover:border-zinc-500"
+                      >
+                        同模块跳转
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!selectedSheetPrimaryValue) return;
+                          setRowQuery(selectedSheetPrimaryValue);
+                          setRowPage(0);
+                          setSelectedRowCursor(0);
+                        }}
+                        disabled={!selectedSheetPrimaryValue}
+                        className="px-2 py-1 text-[10px] rounded-sm border border-zinc-700 text-zinc-200 disabled:text-zinc-600 disabled:border-zinc-800 hover:border-zinc-500"
+                      >
+                        主键定位
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {selectedTable?.id === 'SYS_TransactionAudit' && (
+                  <div className="border border-zinc-800/70 bg-black/30 rounded-sm p-2 space-y-2">
+                    <div className="text-[9px] uppercase tracking-wide text-zinc-500">Transaction Replay</div>
+                    <div className="text-[10px] text-zinc-400">
+                      tx: <span className="font-mono text-zinc-300">{replayTrace?.txId || selectedAuditTxId || '-'}</span>
+                    </div>
+                    {!replayTrace ? (
+                      <div className="text-[10px] text-zinc-600">该事务暂无 patch 轨迹，可能由旧版本产生。</div>
+                    ) : (
+                      <>
+                        <div className="text-[10px] text-zinc-500">
+                          status={String((replayTrace as any).status || '')} · commands={Number((replayTrace as any).commandCount || 0)} · patches={Number((replayTrace as any).patchCount || 0)}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setReplayCursor((prev) => Math.max(0, prev - 1))}
+                            disabled={replayCursor <= 0}
+                            className="px-2 py-1 text-[10px] rounded-sm border border-zinc-700 text-zinc-200 disabled:text-zinc-600 disabled:border-zinc-800 hover:border-zinc-500"
+                          >
+                            上一步
+                          </button>
+                          <span className="text-[10px] text-zinc-500 font-mono">
+                            {replayPatch ? `${replayCursor + 1}/${(replayTrace as any).patches.length}` : '0/0'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setReplayCursor((prev) => Math.min(Math.max(0, ((replayTrace as any).patches.length || 1) - 1), prev + 1))}
+                            disabled={!replayPatch || replayCursor >= ((replayTrace as any).patches.length || 0) - 1}
+                            className="px-2 py-1 text-[10px] rounded-sm border border-zinc-700 text-zinc-200 disabled:text-zinc-600 disabled:border-zinc-800 hover:border-zinc-500"
+                          >
+                            下一步
+                          </button>
+                        </div>
+                        {replayPatch && (
+                          <div className="text-[10px] text-zinc-300 space-y-1">
+                            <div>
+                              <span className="text-zinc-500">op:</span> <span className="font-mono">{String((replayPatch as any).operation || '')}</span>
+                              {' · '}
+                              <span className="text-zinc-500">sheet:</span> <span className="font-mono">{String((replayPatch as any).sheetId || '')}</span>
+                              {' · '}
+                              <span className="text-zinc-500">row:</span> <span className="font-mono">{String((replayPatch as any).rowId || '')}</span>
+                            </div>
+                            <div>
+                              <span className="text-zinc-500">fields:</span> <span className="font-mono">{Array.isArray((replayPatch as any).changedFields) && (replayPatch as any).changedFields.length > 0 ? (replayPatch as any).changedFields.join(', ') : '-'}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const targetSheet = String((replayPatch as any).sheetId || '').trim();
+                                if (!targetSheet || !tables.some((table) => table.id === targetSheet)) return;
+                                setSelectedSheetId(targetSheet as TavernDBSheetId);
+                                setSelectedRowCursor(0);
+                                setRowPage(0);
+                              }}
+                              className="px-2 py-1 text-[10px] rounded-sm border border-zinc-700 text-zinc-200 hover:border-zinc-500"
+                            >
+                              跳转受影响表
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+                {selectedTable?.id !== 'SYS_MappingRegistry' && (
+                  <div className="border border-zinc-800/70 bg-black/30 rounded-sm p-2 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[9px] uppercase tracking-wide text-zinc-500">Row Edit</div>
+                      <div className="flex items-center gap-1.5">
+                        {!editing ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditing(true);
+                              setEditError('');
+                            }}
+                            disabled={!onUpdateGameState || rowEditBlocked}
+                            className="px-2 py-1 text-[10px] rounded-sm border border-zinc-700 text-zinc-200 disabled:text-zinc-600 disabled:border-zinc-800 hover:border-zinc-500"
+                          >
+                            编辑行
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditing(false);
+                                setEditError('');
+                              }}
+                              className="px-2 py-1 text-[10px] rounded-sm border border-zinc-700 text-zinc-300 hover:border-zinc-500"
+                            >
+                              取消
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleSaveRowEdit}
+                              className="px-2 py-1 text-[10px] rounded-sm border border-emerald-700 text-emerald-300 hover:border-emerald-500"
+                            >
+                              保存
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                    {rowEditBlocked && (
+                      <div className="text-[10px] text-amber-300">该行存在 `am-special` 锁，需先解除特殊锁后再编辑。</div>
+                    )}
+                    {editError && (
+                      <div className="text-[10px] text-red-300">{editError}</div>
+                    )}
+                    {editing && (
+                      <div className="text-[10px] text-zinc-500">
+                        保存会通过 `upsert_sheet_rows` 回写到表与对应模块状态。
+                      </div>
+                    )}
+                  </div>
+                )}
                 {selectedTable?.columns.map((column) => (
                   <div key={column} className="border border-zinc-800/70 bg-black/30 rounded-sm p-2">
                     <div className="text-[9px] uppercase tracking-wide text-zinc-500 mb-1">{column}</div>
-                    <div className="text-[11px] text-zinc-200 whitespace-pre-wrap break-all">{String(selectedRow[column] ?? '-')}</div>
+                    {editing ? (
+                      <textarea
+                        value={editDraft[column] ?? ''}
+                        onChange={(event) => setEditDraft((prev) => ({ ...prev, [column]: event.target.value }))}
+                        className="w-full min-h-[48px] bg-black/50 border border-zinc-700 text-zinc-200 text-[11px] px-2 py-1 rounded-sm outline-none focus:border-zinc-500 whitespace-pre-wrap"
+                      />
+                    ) : (
+                      <div className="text-[11px] text-zinc-200 whitespace-pre-wrap break-all">{String(selectedRow[column] ?? '-')}</div>
+                    )}
                   </div>
                 ))}
               </>
             )}
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

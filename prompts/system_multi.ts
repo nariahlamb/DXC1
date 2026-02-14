@@ -8,8 +8,8 @@ export const P_SYS_FORMAT_MULTI = (() => {
   let output = P_SYS_FORMAT;
   output = replaceOnce(
     output,
-    '**输出顺序必须是**：thinking_pre → logs → thinking_post → tavern_commands → shortTerm',
-    '**输出顺序必须是**：thinking_plan → thinking_style → thinking_draft → thinking_check → thinking_canon → thinking_vars_pre → thinking_vars_other → thinking_vars_merge → thinking_gap → logs → thinking_vars_post → tavern_commands → shortTerm'
+    '**输出顺序必须是**：thinking_pre → logs → thinking_post → tavern_commands',
+    '**输出顺序必须是**：thinking_plan → thinking_style → thinking_draft → thinking_check → thinking_canon → thinking_vars_pre → thinking_vars_other → thinking_vars_merge → thinking_gap → logs → thinking_vars_post → tavern_commands'
   );
   output = output.replace(
     /\*\*thinking_pre \/ thinking_post 字段要求\*\*:[\s\S]*?\n\n/,
@@ -32,7 +32,7 @@ export const P_SYS_FORMAT_MULTI = (() => {
     ].join('\n')
   );
   output = output.replace(
-    new RegExp('("thinking_pre": "<thinking>[^\\\\n]*<\\\\/thinking>",)'),
+    /"thinking_pre"\s*:\s*"<thinking>[\s\S]*?<\/thinking>",?/,
     [
       '  "thinking_plan": "<thinking>（剧情预先思考）请在此给出规划与推演。</thinking>",',
       '  "thinking_style": "<thinking>（文风思考）请在此定义本回合文风与语气（视角/节奏/感官重点）。</thinking>",',
@@ -45,7 +45,10 @@ export const P_SYS_FORMAT_MULTI = (() => {
       '  "thinking_gap": "<thinking>（查缺补漏思考）检查是否遗漏变量更新、是否忘记标记不在场角色等。</thinking>",'
     ].join('\n')
   );
-  output = output.replace(/\n  \"thinking_post\": .*?\n/, '\n');
+  output = output.replace(
+    /\s*,?\s*"thinking_post"\s*:\s*"<thinking>[\s\S]*?<\/thinking>"\s*,?\s*\n/,
+    '\n'
+  );
   output = output.replace(
     /"logs": \[/,
     '"logs": ['

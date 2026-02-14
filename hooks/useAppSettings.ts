@@ -36,7 +36,21 @@ const DEFAULT_CONTEXT_MODULES: ContextModuleConfig[] = [
       name: '记忆流',
       enabled: true,
       order: 11,
-      params: { aiOnlyContext: true, includePrecedingUser: true, contextLayerLimit: 12 }
+      params: {
+        aiOnlyContext: true,
+        includePrecedingUser: true,
+        contextLayerLimit: 12,
+        retrievalMode: 'narrative',
+        retrievalTopK: 8,
+        enableMemoryRetrieval: true,
+        enableTableRetrieval: true,
+        enableIndexRetrieval: true,
+        enableFactBoundary: true,
+        indexRetrievalTopK: 6,
+        indexSummaryWindow: 16,
+        indexOutlineWindow: 12,
+        indexSourceFilter: ['paired', 'summary', 'outline']
+      }
     },
     { id: 'm_hist', type: 'COMMAND_HISTORY', name: '指令历史', enabled: true, order: 12, params: {} },
     { id: 'm_input', type: 'USER_INPUT', name: '玩家输入', enabled: true, order: 13, params: {} },
@@ -44,6 +58,71 @@ const DEFAULT_CONTEXT_MODULES: ContextModuleConfig[] = [
 
 const DEFAULT_CONTEXT_CONFIG: ContextConfig = {
     modules: DEFAULT_CONTEXT_MODULES
+};
+
+const normalizeTriadAiConfig = (rawAiConfig: any, defaults: AppSettings['aiConfig']) => {
+    const rawServices = rawAiConfig?.services || {};
+    // 兼容旧版存档：旧版支持 unified 模式，用户可能只配置了 rawAiConfig.unified，
+    // 而 story/state/map 仍为空，导致当前 triad-only 路由读不到有效 API 配置。
+    const legacyUnified = rawAiConfig?.unified || null;
+
+    const pickNonEmptyString = (primary: any, secondary: any, fallback: string) => {
+        const p = typeof primary === 'string' ? primary.trim() : '';
+        if (p) return p;
+        const s = typeof secondary === 'string' ? secondary.trim() : '';
+        if (s) return s;
+        return fallback;
+    };
+
+    const pickProvider = (primary: any, secondary: any, fallback: any) => {
+        const allowed = new Set(['gemini', 'openai', 'deepseek', 'custom']);
+        if (allowed.has(primary)) return primary;
+        if (allowed.has(secondary)) return secondary;
+        return fallback;
+    };
+
+    const normalizeEndpoint = (serviceCandidate: any, unifiedCandidate: any, fallback: any) => {
+        const hasServiceMaterial = [serviceCandidate?.apiKey, serviceCandidate?.baseUrl, serviceCandidate?.modelId]
+            .some((v) => typeof v === 'string' && v.trim().length > 0);
+        return {
+            provider: pickProvider(
+                hasServiceMaterial ? serviceCandidate?.provider : undefined,
+                unifiedCandidate?.provider,
+                fallback.provider
+            ),
+            baseUrl: pickNonEmptyString(serviceCandidate?.baseUrl, unifiedCandidate?.baseUrl, fallback.baseUrl),
+            apiKey: pickNonEmptyString(serviceCandidate?.apiKey, unifiedCandidate?.apiKey, fallback.apiKey),
+            modelId: pickNonEmptyString(serviceCandidate?.modelId, unifiedCandidate?.modelId, fallback.modelId),
+            forceJsonOutput: typeof serviceCandidate?.forceJsonOutput === 'boolean'
+                ? serviceCandidate.forceJsonOutput
+                : (typeof unifiedCandidate?.forceJsonOutput === 'boolean' ? unifiedCandidate.forceJsonOutput : fallback.forceJsonOutput)
+        };
+    };
+
+    const storyService = normalizeEndpoint(rawServices.story, legacyUnified, defaults.services.story);
+    const mapService = normalizeEndpoint(rawServices.map, legacyUnified, defaults.services.map);
+    const stateService = normalizeEndpoint(rawServices.state, legacyUnified, defaults.services.state);
+    const memoryFallback = rawServices.memory ?? legacyUnified ?? rawServices.state ?? rawServices.story ?? rawServices.map ?? null;
+    const memoryService = normalizeEndpoint(rawServices.memory, memoryFallback, stateService);
+
+    return {
+        ...defaults,
+        requestTimeoutMs: Number.isFinite(rawAiConfig?.requestTimeoutMs)
+            ? Number(rawAiConfig.requestTimeoutMs)
+            : defaults.requestTimeoutMs,
+        serviceRequestTimeoutMs: {
+            ...defaults.serviceRequestTimeoutMs,
+            ...(rawAiConfig?.serviceRequestTimeoutMs || {})
+        },
+        nativeThinkingChain: rawAiConfig?.nativeThinkingChain ?? defaults.nativeThinkingChain,
+        multiStageThinking: rawAiConfig?.multiStageThinking ?? defaults.multiStageThinking,
+        services: {
+            story: storyService,
+            memory: memoryService,
+            state: stateService,
+            map: mapService
+        }
+    };
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -56,28 +135,19 @@ export const DEFAULT_SETTINGS: AppSettings = {
     apiProtectionEnabled: false,
     promptModules: DEFAULT_PROMPT_MODULES,
     aiConfig: {
-        mode: 'unified',
-        storyWorkloadMode: 'combined',
         nativeThinkingChain: true,
-        unified: { provider: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com', apiKey: '', modelId: 'gemini-3-flash-preview', forceJsonOutput: false },
+        requestTimeoutMs: 45000,
+        serviceRequestTimeoutMs: {
+            story: 45000,
+            memory: 20000,
+            map: 45000,
+            state: 30000
+        },
         services: {
             story: { provider: 'gemini', baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
             memory: { provider: 'gemini', baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
-            social: { provider: 'gemini', baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
-            world: { provider: 'gemini', baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
-            npcSync: { provider: 'gemini', baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
-            npcBrain: { provider: 'gemini', baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
-            phone: { provider: 'gemini', baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
+            map: { provider: 'gemini', baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
             state: { provider: 'gemini', baseUrl: '', apiKey: '', modelId: '', forceJsonOutput: false },
-        },
-        useServiceOverrides: false,
-        serviceOverridesEnabled: {
-            social: false,
-            world: false,
-            npcSync: false,
-            npcBrain: false,
-            phone: false,
-            state: false
         },
         multiStageThinking: false
     },
@@ -133,31 +203,7 @@ export const useAppSettings = () => {
                   contextConfig = { modules: mergedModules };
               }
 
-              let mergedAiConfig = {
-                  ...DEFAULT_SETTINGS.aiConfig,
-                  ...(parsed.aiConfig || {}),
-                  services: {
-                      ...DEFAULT_SETTINGS.aiConfig.services,
-                      ...(parsed.aiConfig?.services || {})
-                  },
-                  serviceOverridesEnabled: {
-                      ...DEFAULT_SETTINGS.aiConfig.serviceOverridesEnabled,
-                      ...(parsed.aiConfig?.serviceOverridesEnabled || {})
-                  }
-              };
-              if (mergedAiConfig.useServiceOverrides === undefined && parsed.aiConfig?.mode === 'separate') {
-                  mergedAiConfig = {
-                      ...mergedAiConfig,
-                      useServiceOverrides: true,
-                      serviceOverridesEnabled: {
-                          social: true,
-                          world: true,
-                          npcSync: true,
-                          npcBrain: true,
-                          phone: true
-                      }
-                  };
-              }
+              const mergedAiConfig = normalizeTriadAiConfig(parsed.aiConfig, DEFAULT_SETTINGS.aiConfig);
 
               setSettings({
                   ...DEFAULT_SETTINGS,
@@ -173,8 +219,12 @@ export const useAppSettings = () => {
   }, []);
 
   const saveSettings = (newSettings: AppSettings) => {
-      setSettings(newSettings);
-      saveSettingsToStorage(newSettings).catch((error) => {
+      const normalizedSettings: AppSettings = {
+          ...newSettings,
+          aiConfig: normalizeTriadAiConfig(newSettings.aiConfig, DEFAULT_SETTINGS.aiConfig)
+      };
+      setSettings(normalizedSettings);
+      saveSettingsToStorage(normalizedSettings).catch((error) => {
           console.error('Failed to save settings', error);
       });
   };

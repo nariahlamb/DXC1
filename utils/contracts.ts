@@ -286,6 +286,11 @@ export const LogSummarySchema = z.object({
     回合: z.number(),
     时间: z.string(),
     摘要: z.string(),
+    编码索引: z.string().optional(),
+    时间跨度: z.string().optional(),
+    地点: z.string().optional(),
+    纪要: z.string().optional(),
+    重要对话: z.string().optional(),
     关键事件: z.array(z.string()).optional()
 });
 
@@ -297,10 +302,61 @@ export const LogOutlineSchema = z.object({
     标题: z.string(),
     开始回合: z.number(),
     结束回合: z.number().optional(),
+    编码索引: z.string().optional(),
+    时间跨度: z.string().optional(),
+    大纲: z.string().optional(),
     事件列表: z.array(z.string())
 });
 
 export type LogOutline = z.infer<typeof LogOutlineSchema>;
+
+export const EconomicLedgerAccountSchema = z.enum(['角色.法利', '眷族.资金']);
+
+export const EconomicLedgerEntrySchema = z.object({
+    id: z.string(),
+    turn: z.number().int().min(0),
+    timestamp: z.string(),
+    account: EconomicLedgerAccountSchema,
+    before: z.number(),
+    delta: z.number(),
+    after: z.number(),
+    reason: z.string(),
+    commandRef: z.string().optional()
+});
+
+export type EconomicLedgerEntryPayload = z.infer<typeof EconomicLedgerEntrySchema>;
+
+export const AppendEconomicLedgerSchema = z.union([
+    EconomicLedgerEntrySchema,
+    z.array(EconomicLedgerEntrySchema).min(1)
+]);
+
+export const ApplyEconomicDeltaSchema = z.object({
+    account: EconomicLedgerAccountSchema,
+    delta: z.number(),
+    reason: z.string().min(1),
+    commandRef: z.string().optional(),
+    turn: z.number().int().min(0).optional(),
+    timestamp: z.string().optional()
+});
+
+export type ApplyEconomicDeltaPayload = z.infer<typeof ApplyEconomicDeltaSchema>;
+
+export const SheetUpsertRowsSchema = z.object({
+    sheetId: z.string(),
+    keyField: z.string().optional(),
+    rows: z.array(z.record(z.string(), z.unknown())).min(1)
+});
+
+export type SheetUpsertRowsPayload = z.infer<typeof SheetUpsertRowsSchema>;
+
+export const SheetDeleteRowsSchema = z.object({
+    sheetId: z.string(),
+    keyField: z.string().optional(),
+    rowIds: z.array(z.union([z.string(), z.number()])).min(1)
+});
+
+export type SheetDeleteRowsPayload = z.infer<typeof SheetDeleteRowsSchema>;
 
 // A-002 FIX: Add Enemy Schema for CombatState.敌方 validation
 export const EnemySchema = z.object({
