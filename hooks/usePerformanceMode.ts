@@ -1,7 +1,18 @@
 import { useState, useEffect } from 'react';
 
 export type PerformanceMode = 'full' | 'medium' | 'minimal';
+export type MotionLevel = 'full' | 'medium' | 'minimal';
 const PERFORMANCE_MODE_KEY = 'dxc-performance-mode';
+
+export const resolveMotionLevel = (input: {
+  fps: number;
+  userPreference: 'auto' | MotionLevel;
+}): MotionLevel => {
+  if (input.userPreference !== 'auto') return input.userPreference;
+  if (input.fps < 30) return 'minimal';
+  if (input.fps < 50) return 'medium';
+  return 'full';
+};
 
 interface PerformanceDetection {
   deviceMemory?: number;
@@ -141,36 +152,41 @@ export const usePerformanceMode = () => {
   }, [isAutoDetected, performanceMode]);
 
   // 性能模式配置
+  const motionLevel = resolveMotionLevel({
+    fps: performanceMode === 'full' ? 60 : performanceMode === 'medium' ? 40 : 24,
+    userPreference: 'auto'
+  });
   const config = {
     // 动画
-    enableAnimations: performanceMode !== 'minimal',
-    enableComplexAnimations: performanceMode === 'full',
+    enableAnimations: motionLevel !== 'minimal',
+    enableComplexAnimations: motionLevel === 'full',
 
     // 粒子效果
-    enableParticles: performanceMode === 'full',
-    maxParticles: performanceMode === 'full' ? 20 : performanceMode === 'medium' ? 10 : 0,
+    enableParticles: motionLevel === 'full',
+    maxParticles: motionLevel === 'full' ? 20 : motionLevel === 'medium' ? 10 : 0,
 
     // 光晕效果
-    enableGlow: performanceMode !== 'minimal',
-    glowIntensity: performanceMode === 'full' ? 1 : 0.6,
+    enableGlow: motionLevel !== 'minimal',
+    glowIntensity: motionLevel === 'full' ? 1 : 0.6,
 
     // 纹理
-    enableTextures: performanceMode !== 'minimal',
-    textureQuality: performanceMode === 'full' ? 'high' : 'low',
+    enableTextures: motionLevel !== 'minimal',
+    textureQuality: motionLevel === 'full' ? 'high' : 'low',
 
     // 模糊效果
-    enableBlur: performanceMode !== 'minimal',
-    blurStrength: performanceMode === 'full' ? 'strong' : 'weak',
+    enableBlur: motionLevel !== 'minimal',
+    blurStrength: motionLevel === 'full' ? 'strong' : 'weak',
 
     // 阴影
-    enableShadows: performanceMode !== 'minimal',
+    enableShadows: motionLevel !== 'minimal',
 
     // 帧率
-    targetFPS: performanceMode === 'full' ? 60 : performanceMode === 'medium' ? 30 : 20,
+    targetFPS: motionLevel === 'full' ? 60 : motionLevel === 'medium' ? 30 : 20,
   };
 
   return {
     performanceMode,
+    motionLevel,
     isAutoDetected,
     updatePerformanceMode,
     resetToAutoDetect,

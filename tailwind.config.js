@@ -147,6 +147,8 @@ export default {
         'spin-reverse-slow': 'spin-reverse 25s linear infinite',
         'pulse-slow': 'pulse 4s cubic-bezier(0.4, 0, 0.6, 1) infinite',
         'float': 'float 6s ease-in-out infinite',
+        'pulse-soft': 'pulse 6s ease-in-out infinite',
+        'motion-none': 'none',
       },
       keyframes: {
         'spin-reverse': {

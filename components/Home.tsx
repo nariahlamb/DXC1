@@ -2,6 +2,7 @@ import React, { useEffect, useState, useMemo, Suspense, lazy } from 'react';
 import { GameState, SaveSlot } from '../types';
 import { createNewGameState } from '../utils/dataMapper';
 import { useAppSettings } from '../hooks/useAppSettings';
+import { usePerformanceMode } from '../hooks/usePerformanceMode';
 import { getLatestSaveSlot, getSaveStorageKey, getManagedJson, loadAllSaveSlots } from '../utils/storage/storageAdapter';
 import { migrateLocalToIndexedDbV1 } from '../utils/storage/migrations/v1LocalToIdb';
 
@@ -29,18 +30,20 @@ export const Home: React.FC<HomeProps> = ({ onStart, onNewGame }) => {
   
   // Decoupled Settings Logic
   const { settings, saveSettings } = useAppSettings();
+  const { motionLevel } = usePerformanceMode();
+  const reduceMotion = motionLevel === 'minimal';
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isLoadModalOpen, setIsLoadModalOpen] = useState(false);
   const [saveSlots, setSaveSlots] = useState<SaveSlot[]>([]);
   const [autoSlots, setAutoSlots] = useState<SaveSlot[]>([]);
   
   useEffect(() => {
-      const timer = setTimeout(() => setLoaded(true), 100);
+      const timer = setTimeout(() => setLoaded(true), reduceMotion ? 0 : 100);
       migrateLocalToIndexedDbV1().catch((error) => {
         console.warn('local->idb migration skipped', error);
       });
       return () => clearTimeout(timer);
-  }, []);
+  }, [reduceMotion]);
 
   const loadSaveSlots = async () => {
     const slots = await loadAllSaveSlots();
@@ -87,7 +90,7 @@ export const Home: React.FC<HomeProps> = ({ onStart, onNewGame }) => {
       <MagicCircleBackground />
 
       {/* 2. Main Content Layer */}
-      <div className={`relative z-10 w-full h-full min-h-[100dvh] flex flex-col items-center p-6 transition-all duration-1000 ${loaded ? 'scale-100 opacity-100' : 'scale-95 opacity-0'}`}>
+      <div className={`relative z-10 w-full h-full min-h-[100dvh] flex flex-col items-center p-6 ${reduceMotion ? '' : 'transition-all duration-1000'} ${loaded ? 'scale-100 opacity-100' : 'scale-95 opacity-0'}`}>
         
         {/* Title Section - Elevated */}
         <div className="flex-1 flex flex-col justify-center items-center -mt-20">

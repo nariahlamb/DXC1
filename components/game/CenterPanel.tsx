@@ -9,6 +9,7 @@ import { LogEntryItem } from './center/LogEntry';
 import { GameInput } from './center/GameInput';
 import { EditLogModal } from './center/EditLogModal';
 import { collectTaskRelatedLogs } from '../../utils/ui/logTaskLinking';
+import { usePerformanceMode } from '../../hooks/usePerformanceMode';
 
 interface CenterPanelProps {
   logs: LogEntry[];
@@ -154,6 +155,8 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
   const [viewStartIdx, setViewStartIdx] = useState<number | null>(null);
+  const { motionLevel } = usePerformanceMode();
+  const reduceMotion = motionLevel === 'minimal';
   
   // Refs for scrolling
   const endRef = useRef<HTMLDivElement>(null);
@@ -601,7 +604,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
 
       {/* Magic Circle Overlay - Static (Subtler) */}
       <div className="absolute inset-0 z-0 pointer-events-none opacity-[0.02] flex items-center justify-center overflow-hidden mix-blend-screen">
-        <div className="w-[800px] h-[800px] rounded-full border-[1px] border-hestia-blue-500/20 flex items-center justify-center animate-spin-slow" style={{ boxShadow: '0 0 150px rgba(56,189,248,0.05)' }}>
+        <div className={`w-[800px] h-[800px] rounded-full border-[1px] border-hestia-blue-500/20 flex items-center justify-center ${reduceMotion ? '' : 'animate-spin-slow'}`} style={{ boxShadow: '0 0 150px rgba(56,189,248,0.05)' }}>
             <div className="w-[600px] h-[600px] border border-hestia-blue-500/10 rotate-45" />
             <div className="absolute w-[500px] h-[500px] border border-hestia-blue-500/10 rounded-full" />
             <div className="absolute w-[300px] h-[300px] border-2 border-hestia-blue-500/5 rotate-12" />
@@ -618,12 +621,12 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
           <div className="absolute inset-0 z-50 bg-iron-900/50 backdrop-blur-sm flex items-center justify-center animate-in fade-in">
               <div className={`flex flex-col items-center gap-4 ${processingText}`}>
                   <div className="relative">
-                      <Loader2 size={48} className="animate-spin" />
+                      <Loader2 size={48} className={reduceMotion ? '' : 'animate-spin'} />
                       <div className="absolute inset-0 flex items-center justify-center">
-                          <Eye size={18} className="animate-pulse" />
+                          <Eye size={18} className={reduceMotion ? '' : 'animate-pulse'} />
                       </div>
                   </div>
-                  <span className="font-display text-xl uppercase tracking-widest animate-pulse">处理中...</span>
+                  <span className={`font-display text-xl uppercase tracking-widest ${reduceMotion ? '' : 'animate-pulse'}`}>处理中...</span>
               </div>
           </div>
       )}
