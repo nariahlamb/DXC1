@@ -135,9 +135,16 @@ export interface ContextConfig {
     modules: ContextModuleConfig[];
 }
 
+export interface ReadabilitySettings {
+  lineHeight: 'compact' | 'normal' | 'relaxed';
+  contrastMode: 'default' | 'high';
+  infoDensity: 'compact' | 'balanced' | 'comfortable';
+}
+
 export interface AppSettings {
   backgroundImage: string;
   fontSize: 'small' | 'medium' | 'large';
+  readability: ReadabilitySettings;
   enableActionOptions: boolean; // NEW: Toggle for Action Suggestions
   enableStreaming: boolean; // NEW: Toggle for AI Streaming
   enableCombatUI: boolean; // Toggle for combat panel UI

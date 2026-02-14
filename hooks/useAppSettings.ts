@@ -60,6 +60,12 @@ const DEFAULT_CONTEXT_CONFIG: ContextConfig = {
     modules: DEFAULT_CONTEXT_MODULES
 };
 
+export const DEFAULT_READABILITY_SETTINGS: AppSettings['readability'] = {
+    lineHeight: 'normal',
+    contrastMode: 'default',
+    infoDensity: 'balanced'
+};
+
 const normalizeTriadAiConfig = (rawAiConfig: any, defaults: AppSettings['aiConfig']) => {
     const rawServices = rawAiConfig?.services || {};
     // 兼容旧版存档：旧版支持 unified 模式，用户可能只配置了 rawAiConfig.unified，
@@ -128,6 +134,7 @@ const normalizeTriadAiConfig = (rawAiConfig: any, defaults: AppSettings['aiConfi
 export const DEFAULT_SETTINGS: AppSettings = {
     backgroundImage: '',
     fontSize: 'medium',
+    readability: DEFAULT_READABILITY_SETTINGS,
     enableActionOptions: true,
     enableStreaming: true,
     enableCombatUI: true,
@@ -161,6 +168,71 @@ export const DEFAULT_SETTINGS: AppSettings = {
     }
 };
 
+const normalizeReadability = (
+    rawReadability: any,
+    defaults: AppSettings['readability'] = DEFAULT_READABILITY_SETTINGS
+): AppSettings['readability'] => {
+    const lineHeight = ['compact', 'normal', 'relaxed'].includes(rawReadability?.lineHeight)
+        ? rawReadability.lineHeight
+        : defaults.lineHeight;
+    const contrastMode = ['default', 'high'].includes(rawReadability?.contrastMode)
+        ? rawReadability.contrastMode
+        : defaults.contrastMode;
+    const infoDensity = ['compact', 'balanced', 'comfortable'].includes(rawReadability?.infoDensity)
+        ? rawReadability.infoDensity
+        : defaults.infoDensity;
+    return { lineHeight, contrastMode, infoDensity };
+};
+
+const migratePromptModules = (parsed: any) => {
+    const renameMap: Record<string, string> = {
+        'Easy Mode': '难度-轻松',
+        'Normal Mode': '难度-普通',
+        'Hard Mode': '难度-困难',
+        'Hell Mode': '难度-地狱',
+        'Physiology Easy': '生理-轻松',
+        'Physiology Normal': '生理-普通',
+        'Physiology Hard': '生理-困难',
+        'Physiology Hell': '生理-地狱'
+    };
+    const savedModules = Array.isArray(parsed?.promptModules) ? parsed.promptModules : [];
+    const savedMap = new Map(savedModules.map((m: any) => [m.id, m]));
+    const mergedDefaults = DEFAULT_PROMPT_MODULES.map(def => {
+        const saved = savedMap.get(def.id);
+        if (!saved || typeof saved !== 'object' || typeof (saved as any).name !== 'string') return def;
+        const renamed = renameMap[(saved as any).name] ? def.name : (saved as any).name;
+        return { ...def, ...(saved as Record<string, unknown>), name: renamed };
+    });
+    const defaultIds = new Set(DEFAULT_PROMPT_MODULES.map(m => m.id));
+    const extraModules = savedModules.filter((m: any) => !defaultIds.has(m.id) && m.id !== 'world_if');
+    return [...mergedDefaults, ...extraModules];
+};
+
+const migrateContextConfig = (rawContextConfig: any): ContextConfig => {
+    if (!rawContextConfig || Array.isArray(rawContextConfig.order)) {
+        return DEFAULT_CONTEXT_CONFIG;
+    }
+    const mergedModules = DEFAULT_CONTEXT_CONFIG.modules.map(defMod => {
+        const savedMod = rawContextConfig.modules?.find((m: any) => m.id === defMod.id);
+        return savedMod
+            ? { ...defMod, ...savedMod, params: { ...(defMod.params || {}), ...(savedMod.params || {}) } }
+            : defMod;
+    });
+    return { modules: mergedModules };
+};
+
+export const migrateSettings = (parsed: any): AppSettings => {
+    const mergedAiConfig = normalizeTriadAiConfig(parsed?.aiConfig, DEFAULT_SETTINGS.aiConfig);
+    return {
+        ...DEFAULT_SETTINGS,
+        ...(parsed || {}),
+        readability: normalizeReadability(parsed?.readability, DEFAULT_SETTINGS.readability),
+        promptModules: migratePromptModules(parsed),
+        contextConfig: migrateContextConfig(parsed?.contextConfig),
+        aiConfig: mergedAiConfig
+    };
+};
+
 export const useAppSettings = () => {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
 
@@ -168,50 +240,7 @@ export const useAppSettings = () => {
       loadSettingsFromStorage<any>()
           .then((parsed) => {
               if (!parsed) return;
-              let contextConfig = parsed.contextConfig;
-              const renameMap: Record<string, string> = {
-                  'Easy Mode': '难度-轻松',
-                  'Normal Mode': '难度-普通',
-                  'Hard Mode': '难度-困难',
-                  'Hell Mode': '难度-地狱',
-                  'Physiology Easy': '生理-轻松',
-                  'Physiology Normal': '生理-普通',
-                  'Physiology Hard': '生理-困难',
-                  'Physiology Hell': '生理-地狱'
-              };
-              const savedModules = Array.isArray(parsed.promptModules) ? parsed.promptModules : [];
-              const savedMap = new Map(savedModules.map((m: any) => [m.id, m]));
-              const mergedDefaults = DEFAULT_PROMPT_MODULES.map(def => {
-                  const saved = savedMap.get(def.id);
-                  if (!saved || typeof saved !== 'object' || typeof (saved as any).name !== 'string') return def;
-                  const renamed = renameMap[(saved as any).name] ? def.name : (saved as any).name;
-                  return { ...def, ...(saved as Record<string, unknown>), name: renamed };
-              });
-              const defaultIds = new Set(DEFAULT_PROMPT_MODULES.map(m => m.id));
-              const extraModules = savedModules.filter((m: any) => !defaultIds.has(m.id) && m.id !== 'world_if');
-              const mergedPromptModules = [...mergedDefaults, ...extraModules];
-
-              if (!contextConfig || Array.isArray(contextConfig.order)) {
-                  contextConfig = DEFAULT_CONTEXT_CONFIG;
-              } else {
-                  const mergedModules = DEFAULT_CONTEXT_CONFIG.modules.map(defMod => {
-                      const savedMod = contextConfig.modules?.find((m: any) => m.id === defMod.id);
-                      return savedMod
-                        ? { ...defMod, ...savedMod, params: { ...(defMod.params || {}), ...(savedMod.params || {}) } }
-                        : defMod;
-                  });
-                  contextConfig = { modules: mergedModules };
-              }
-
-              const mergedAiConfig = normalizeTriadAiConfig(parsed.aiConfig, DEFAULT_SETTINGS.aiConfig);
-
-              setSettings({
-                  ...DEFAULT_SETTINGS,
-                  ...parsed,
-                  promptModules: mergedPromptModules,
-                  contextConfig,
-                  aiConfig: mergedAiConfig
-              });
+              setSettings(migrateSettings(parsed));
           })
           .catch((error) => {
               console.error('Failed to load settings', error);
@@ -219,10 +248,7 @@ export const useAppSettings = () => {
   }, []);
 
   const saveSettings = (newSettings: AppSettings) => {
-      const normalizedSettings: AppSettings = {
-          ...newSettings,
-          aiConfig: normalizeTriadAiConfig(newSettings.aiConfig, DEFAULT_SETTINGS.aiConfig)
-      };
+      const normalizedSettings = migrateSettings(newSettings);
       setSettings(normalizedSettings);
       saveSettingsToStorage(normalizedSettings).catch((error) => {
           console.error('Failed to save settings', error);

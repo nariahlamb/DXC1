@@ -589,6 +589,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const renderVisualsView = () => (
       <div className="space-y-6 animate-in fade-in duration-300 pb-10">
+          {(() => {
+              const readability = formData.readability || DEFAULT_SETTINGS.readability;
+              return (
+                  <>
           <SectionHeader title="视觉与交互" icon={<Eye />} description="自定义游戏界面的显示效果" />
 
           {/* Core Visual Settings */}
@@ -684,6 +688,101 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
           </div>
 
+          <div className="bg-surface-overlay border border-white/5 rounded-xl p-6 space-y-5">
+              <h4 className="font-bold text-content-secondary uppercase text-xs flex items-center gap-2">
+                  <Eye size={14} /> 阅读体验
+              </h4>
+
+              <div>
+                  <div className="text-xs text-content-secondary mb-2">行高</div>
+                  <div className="flex gap-2">
+                      {[
+                          { key: 'compact', label: '紧凑' },
+                          { key: 'normal', label: '标准' },
+                          { key: 'relaxed', label: '宽松' }
+                      ].map((item) => (
+                          <button
+                              key={item.key}
+                              type="button"
+                              onClick={() => {
+                                  setFormData(prev => ({
+                                      ...prev,
+                                      readability: { ...(prev.readability || DEFAULT_SETTINGS.readability), lineHeight: item.key as any }
+                                  }));
+                                  markDirty();
+                              }}
+                              className={`flex-1 py-2 border rounded text-xs transition-colors ${
+                                  readability.lineHeight === item.key
+                                      ? 'bg-accent-blue/20 text-accent-blue border-accent-blue/50'
+                                      : 'bg-transparent text-content-muted border-white/10 hover:border-white/30'
+                              }`}
+                          >
+                              {item.label}
+                          </button>
+                      ))}
+                  </div>
+              </div>
+
+              <div>
+                  <div className="text-xs text-content-secondary mb-2">对比度模式</div>
+                  <div className="flex gap-2">
+                      {[
+                          { key: 'default', label: '默认' },
+                          { key: 'high', label: '高对比' }
+                      ].map((item) => (
+                          <button
+                              key={item.key}
+                              type="button"
+                              onClick={() => {
+                                  setFormData(prev => ({
+                                      ...prev,
+                                      readability: { ...(prev.readability || DEFAULT_SETTINGS.readability), contrastMode: item.key as any }
+                                  }));
+                                  markDirty();
+                              }}
+                              className={`flex-1 py-2 border rounded text-xs transition-colors ${
+                                  readability.contrastMode === item.key
+                                      ? 'bg-accent-blue/20 text-accent-blue border-accent-blue/50'
+                                      : 'bg-transparent text-content-muted border-white/10 hover:border-white/30'
+                              }`}
+                          >
+                              {item.label}
+                          </button>
+                      ))}
+                  </div>
+              </div>
+
+              <div>
+                  <div className="text-xs text-content-secondary mb-2">信息密度</div>
+                  <div className="flex gap-2">
+                      {[
+                          { key: 'compact', label: '高密度' },
+                          { key: 'balanced', label: '均衡' },
+                          { key: 'comfortable', label: '舒适' }
+                      ].map((item) => (
+                          <button
+                              key={item.key}
+                              type="button"
+                              onClick={() => {
+                                  setFormData(prev => ({
+                                      ...prev,
+                                      readability: { ...(prev.readability || DEFAULT_SETTINGS.readability), infoDensity: item.key as any }
+                                  }));
+                                  markDirty();
+                              }}
+                              className={`flex-1 py-2 border rounded text-xs transition-colors ${
+                                  readability.infoDensity === item.key
+                                      ? 'bg-accent-blue/20 text-accent-blue border-accent-blue/50'
+                                      : 'bg-transparent text-content-muted border-white/10 hover:border-white/30'
+                              }`}
+                          >
+                              {item.label}
+                          </button>
+                      ))}
+                  </div>
+              </div>
+          </div>
+
           {/* Avatar & BG */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="bg-surface-overlay border border-white/5 rounded-xl p-6 flex flex-col items-center">
@@ -723,6 +822,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   )}
               </div>
           </div>
+                  </>
+              );
+          })()}
       </div>
   );
 

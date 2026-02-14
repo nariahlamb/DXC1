@@ -1,7 +1,7 @@
 
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { compressImage } from '../../utils/imageCompression';
-import { LogEntry, CombatState, CharacterStats, Skill, MagicSpell, InventoryItem, Confidant, ActionOption, Task } from '../../types';
+import { LogEntry, CombatState, CharacterStats, Skill, MagicSpell, InventoryItem, Confidant, ActionOption, Task, ReadabilitySettings } from '../../types';
 import { DicePool, EncounterRow, LogSummary, LogOutline, TavernActionOption } from '../../types/extended';
 import { MessageSquare, Sword, Eye, Loader2, ChevronRight, MousePointer2, Terminal, Layers, ChevronUp, Info, Search, Grid } from 'lucide-react';
 import { CombatPanel } from './CombatPanel';
@@ -47,6 +47,7 @@ interface CenterPanelProps {
   selectedTaskId?: string | null;
   onTaskFocus?: (taskId: string | null) => void;
   fontSize?: 'small' | 'medium' | 'large';
+  readability?: ReadabilitySettings;
   chatLogLimit?: number | null;
   className?: string;
   enableCombatUI?: boolean;
@@ -93,6 +94,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
     selectedTaskId = null,
     onTaskFocus,
     fontSize = 'medium',
+    readability = { lineHeight: 'normal', contrastMode: 'default', infoDensity: 'balanced' },
 
     chatLogLimit = 10,
     className = '',
@@ -252,6 +254,14 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
       ? (hasCommandQueue ? 'pb-24 md:pb-52' : 'pb-16 md:pb-40')
       : (hasCommandQueue ? 'pb-20 md:pb-32' : 'pb-6 md:pb-16');
   const actionDockOffset = hasCommandQueue ? 'bottom-[8rem] md:bottom-[130px]' : 'bottom-[4.5rem] md:bottom-[80px]';
+  const readabilityPaddingClass = readability.infoDensity === 'compact'
+      ? 'p-3 md:p-8'
+      : readability.infoDensity === 'comfortable'
+          ? 'p-5 md:p-14'
+          : 'p-4 md:p-12';
+  const readabilityContrastClass = readability.contrastMode === 'high'
+      ? 'text-slate-100'
+      : 'text-slate-200';
   const turnIndices = logs
       .map(l => (typeof l.turnIndex === 'number' ? l.turnIndex : null))
       .filter((t): t is number => t !== null);
@@ -739,7 +749,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
       {/* Logs Scroll Area */}
       <div
         ref={containerRef}
-        className={`flex-1 overflow-y-auto p-4 md:p-12 z-10 custom-scrollbar scroll-smooth ${logPaddingClass}`}
+        className={`flex-1 overflow-y-auto z-10 custom-scrollbar scroll-smooth ${readabilityPaddingClass} ${readabilityContrastClass} ${logPaddingClass}`}
         style={{
             maskImage: 'linear-gradient(to bottom, transparent, black 20px, black 95%, transparent)',
             WebkitMaskImage: 'linear-gradient(to bottom, transparent, black 20px, black 95%, transparent)',
@@ -821,6 +831,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                         onEditUserLog={handleEditUserClick}
                         aiActionAnchor={aiActionAnchor}
                         fontSize={fontSize} 
+                        readability={readability}
                         showAiToolbar={showAiToolbar}
                         isHellMode={isHellMode}
                         onAvatarClick={handleAvatarClick}

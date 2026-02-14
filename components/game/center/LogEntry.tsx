@@ -1,6 +1,6 @@
 
 import React from 'react';
-import { LogEntry, CharacterStats, Confidant } from '../../../types';
+import { LogEntry, CharacterStats, Confidant, ReadabilitySettings } from '../../../types';
 import { Edit2, Terminal, Trash2, Sparkles } from 'lucide-react';
 import { getAvatarColor } from '../../../utils/uiUtils';
 import { replaceUserPlaceholders } from '../../../utils/userPlaceholder';
@@ -16,6 +16,7 @@ interface LogEntryProps {
   onEditUserLog?: (logId: string) => void;
   aiActionAnchor?: boolean;
   fontSize?: 'small' | 'medium' | 'large';
+  readability?: ReadabilitySettings;
   showAiToolbar?: boolean; 
   isHellMode?: boolean;
   onAvatarClick?: (target: { type: 'PLAYER' | 'NPC', name?: string }) => void;
@@ -74,13 +75,13 @@ const NarrativeNode = ({ content, children, renderDecoratedText }: any) => (
     </div>
 );
 
-const PlayerNode = ({ content, children, playerStats, textSizeClass, renderDecoratedText, onAvatarClick }: any) => (
+const PlayerNode = ({ content, children, playerStats, textSizeClass, textToneClass, renderDecoratedText, onAvatarClick }: any) => (
     <div className="group relative flex w-full justify-end my-6 pl-10 animate-in slide-in-from-right-4 fade-in duration-300">
         <div className="flex items-end gap-4 max-w-full">
             <div className="flex flex-col items-end">
                 <div className="bubble-dialogue bg-black/20 backdrop-blur-sm border-r-2 border-l-0 border-hestia-blue-500/30 rounded-l-lg rounded-r-none text-right">
                     <div className="text-[10px] text-hestia-blue-300 font-bold uppercase tracking-widest mb-1 opacity-70">YOU</div>
-                    {renderDecoratedText(content, `font-ui tracking-wide text-slate-100 ${textSizeClass}`)}
+                    {renderDecoratedText(content, `font-ui tracking-wide ${textToneClass} ${textSizeClass}`)}
                 </div>
                 {children}
             </div>
@@ -95,7 +96,7 @@ const PlayerNode = ({ content, children, playerStats, textSizeClass, renderDecor
     </div>
 );
 
-const NpcNode = ({ content, children, senderName, confidants, textSizeClass, renderDecoratedText, onAvatarClick, getAvatarColor }: any) => {
+const NpcNode = ({ content, children, senderName, confidants, textSizeClass, textToneClass, renderDecoratedText, onAvatarClick, getAvatarColor }: any) => {
     const npc = confidants.find((c: any) => c.姓名 === senderName);
     const avatarUrl = npc?.头像;
     const initial = senderName[0] || "?";
@@ -130,7 +131,7 @@ const NpcNode = ({ content, children, senderName, confidants, textSizeClass, ren
                              {senderName}
                              <div className="h-px w-8 bg-hestia-blue-500/30"></div>
                         </div>
-                        {renderDecoratedText(content, `font-ui text-slate-100 ${textSizeClass}`)}
+                        {renderDecoratedText(content, `font-ui ${textToneClass} ${textSizeClass}`)}
                     </div>
                 </div>
             </div>
@@ -148,6 +149,7 @@ export const LogEntryItem = React.memo<LogEntryProps>(({
     onEditUserLog,
     aiActionAnchor = false,
     fontSize = 'medium',
+    readability = { lineHeight: 'normal', contrastMode: 'default', infoDensity: 'balanced' },
     showAiToolbar = false,
     isHellMode = false,
     onAvatarClick,
@@ -179,12 +181,18 @@ export const LogEntryItem = React.memo<LogEntryProps>(({
     const canEditUser = isPlayer && !!onEditUserLog;
     const canDeleteUser = isPlayer && !!onDelete;
     const hasInlineActions = canEditUser || canDeleteUser;
+    const lineHeightClass = readability.lineHeight === 'compact'
+        ? 'leading-snug'
+        : readability.lineHeight === 'relaxed'
+            ? 'leading-loose'
+            : 'leading-relaxed';
+    const contrastTextClass = readability.contrastMode === 'high' ? 'text-white' : 'text-slate-100';
 
     const getTextSize = () => {
         switch(fontSize) {
-            case 'small': return 'text-xs leading-relaxed break-words';
-            case 'large': return 'text-base md:text-xl leading-relaxed break-words';
-            case 'medium': default: return 'text-sm md:text-base leading-relaxed break-words';
+            case 'small': return `text-xs ${lineHeightClass} break-words`;
+            case 'large': return `text-base md:text-xl ${lineHeightClass} break-words`;
+            case 'medium': default: return `text-sm md:text-base ${lineHeightClass} break-words`;
         }
     };
     const textSizeClass = getTextSize();
@@ -339,7 +347,7 @@ export const LogEntryItem = React.memo<LogEntryProps>(({
         return (
             <>
                 <ActionMenu />
-                <PlayerNode content={content} playerStats={playerStats} textSizeClass={textSizeClass} renderDecoratedText={renderDecoratedText} onAvatarClick={onAvatarClick}>
+                <PlayerNode content={content} playerStats={playerStats} textSizeClass={textSizeClass} textToneClass={contrastTextClass} renderDecoratedText={renderDecoratedText} onAvatarClick={onAvatarClick}>
                     <MobileActions align="right" />
                     <RepairHint align="right" />
                 </PlayerNode>
@@ -353,7 +361,7 @@ export const LogEntryItem = React.memo<LogEntryProps>(({
             <div className="absolute right-0 top-0">
                 <ActionMenu />
             </div>
-            <NpcNode content={content} senderName={senderName} confidants={confidants} textSizeClass={textSizeClass} renderDecoratedText={renderDecoratedText} onAvatarClick={onAvatarClick} getAvatarColor={getAvatarColor}>
+            <NpcNode content={content} senderName={senderName} confidants={confidants} textSizeClass={textSizeClass} textToneClass={contrastTextClass} renderDecoratedText={renderDecoratedText} onAvatarClick={onAvatarClick} getAvatarColor={getAvatarColor}>
                  <AiActionHeader align="left" />
                  <MobileActions align="left" />
                  <RepairHint align="left" />
