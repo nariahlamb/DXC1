@@ -4,6 +4,7 @@ import { LogEntry, CharacterStats, Confidant } from '../../../types';
 import { Edit2, Terminal, Trash2, Sparkles } from 'lucide-react';
 import { getAvatarColor } from '../../../utils/uiUtils';
 import { replaceUserPlaceholders } from '../../../utils/userPlaceholder';
+import { sanitizeLogText, splitLogTextIntoParagraphs } from '../../../utils/logTextFormat';
 
 interface LogEntryProps {
   log: LogEntry;
@@ -138,13 +139,23 @@ export const LogEntryItem = React.memo<LogEntryProps>(({
     onAvatarClick,
     playerName
 }) => {
-    const senderName = log.sender || "System";
-    const isNarrator = ['旁白', 'narrator', 'narrative', 'scene', '环境'].includes(senderName.toLowerCase());
-    const isSystem = ['system', '系统', 'hint', 'guide'].includes(senderName.toLowerCase());
-    const isPlayer = senderName === 'player';
+    const rawSenderName = String(log.sender ?? '').trim();
+    const senderKey = rawSenderName.toLowerCase();
+    const npcNameExactSet = new Set((confidants || []).map((c: any) => String(c?.姓名 || '').trim()).filter(Boolean));
+    const npcNameLowerSet = new Set((confidants || []).map((c: any) => String(c?.姓名 || '').trim().toLowerCase()).filter(Boolean));
+    const systemAliases = ['system', '系统', 'hint', 'guide'];
+    const narratorAliases = ['旁白', 'narrator', 'narrative', 'scene', '环境'];
+    const isReservedAlias = senderKey === 'player' || systemAliases.includes(senderKey) || narratorAliases.includes(senderKey);
+    const matchesNpc = !!rawSenderName && (npcNameExactSet.has(rawSenderName) || (!isReservedAlias && npcNameLowerSet.has(senderKey)));
+
+    // sender 为空时不应回落到 system 样式（避免 NPC 台词被误判为系统消息）。
+    const senderName = rawSenderName || '未知';
+    const isPlayer = senderKey === 'player';
+    const isSystem = !matchesNpc && systemAliases.includes(senderKey);
+    const isNarrator = !matchesNpc && narratorAliases.includes(senderKey);
     
     const resolvedPlayerName = String(playerName || playerStats?.姓名 || '').trim() || '玩家';
-    const content = replaceUserPlaceholders(log.text || "", resolvedPlayerName);
+    const content = sanitizeLogText(replaceUserPlaceholders(log.text || "", resolvedPlayerName));
     const isPrimaryAiLog = !!log.rawResponse;
     const isAiLog = !isPlayer && isPrimaryAiLog;
     const showAiActions = isAiLog && aiActionAnchor;
@@ -157,28 +168,45 @@ export const LogEntryItem = React.memo<LogEntryProps>(({
     const getTextSize = () => {
         switch(fontSize) {
             case 'small': return 'text-xs leading-relaxed break-words';
-            case 'large': return 'text-lg md:text-xl leading-relaxed break-words'; // Increased mobile size
-            case 'medium': default: return 'text-base md:text-base leading-relaxed break-words'; // Increased from text-sm
+            case 'large': return 'text-base md:text-xl leading-relaxed break-words';
+            case 'medium': default: return 'text-sm md:text-base leading-relaxed break-words';
         }
     };
     const textSizeClass = getTextSize();
 
     const renderDecoratedText = (text: string, className: string) => {
-        const lines = text.split('\n');
+        const formatLine = (line: string): React.ReactNode => {
+            const parts: React.ReactNode[] = [];
+            const regex = /\*\*(.*?)\*\*/g;
+            let lastIndex = 0;
+            let match;
+            while ((match = regex.exec(line)) !== null) {
+                if (match.index > lastIndex) {
+                    parts.push(<span key={lastIndex}>{line.substring(lastIndex, match.index)}</span>);
+                }
+                parts.push(<i key={match.index} className="italic text-red-500 mx-2">{match[1]}</i>);
+                lastIndex = regex.lastIndex;
+            }
+            if (lastIndex < line.length) {
+                parts.push(<span key={lastIndex}>{line.substring(lastIndex)}</span>);
+            }
+            return parts.length > 0 ? parts : line;
+        };
+        const paragraphs = splitLogTextIntoParagraphs(text, { mode: isNarrator ? 'narrative' : 'dialogue' });
         return (
             <div className={`${className} whitespace-pre-wrap space-y-2 md:space-y-1`} style={{ textShadow: '0 0 5px rgba(100, 200, 255, 0.2)' }}>
-                {lines.map((line, idx) => {
-                    const trimmed = line.trim();
+                {paragraphs.map((paragraph, idx) => {
+                    const trimmed = paragraph.trim();
                     if (!trimmed) return <div key={idx} className={isNarrator ? "h-1 md:h-0.5" : "h-4 md:h-3"} />;
                     const isJudge = trimmed.startsWith('【判定】');
                     if (isJudge) {
                         return (
                             <div key={idx} className="px-2 py-1 border border-blue-600/50 bg-blue-950/40 text-blue-200 font-mono tracking-widest text-[11px] uppercase">
-                                {line}
+                                {trimmed}
                             </div>
                         );
                     }
-                    return <div key={idx}>{line}</div>;
+                    return <div key={idx}>{formatLine(paragraph)}</div>;
                 })}
             </div>
         );
