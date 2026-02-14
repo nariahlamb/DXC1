@@ -1,13 +1,14 @@
 
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { compressImage } from '../../utils/imageCompression';
-import { LogEntry, CombatState, CharacterStats, Skill, MagicSpell, InventoryItem, Confidant, ActionOption } from '../../types';
+import { LogEntry, CombatState, CharacterStats, Skill, MagicSpell, InventoryItem, Confidant, ActionOption, Task } from '../../types';
 import { DicePool, EncounterRow, LogSummary, LogOutline, TavernActionOption } from '../../types/extended';
 import { MessageSquare, Sword, Eye, Loader2, ChevronRight, MousePointer2, Terminal, Layers, ChevronUp, Info, Search, Grid } from 'lucide-react';
 import { CombatPanel } from './CombatPanel';
 import { LogEntryItem } from './center/LogEntry';
 import { GameInput } from './center/GameInput';
 import { EditLogModal } from './center/EditLogModal';
+import { collectTaskRelatedLogs } from '../../utils/ui/logTaskLinking';
 
 interface CenterPanelProps {
   logs: LogEntry[];
@@ -42,6 +43,9 @@ interface CenterPanelProps {
   encounters?: EncounterRow[];
   logSummaries?: LogSummary[];
   logOutlines?: LogOutline[];
+  tasks?: Task[];
+  selectedTaskId?: string | null;
+  onTaskFocus?: (taskId: string | null) => void;
   fontSize?: 'small' | 'medium' | 'large';
   chatLogLimit?: number | null;
   className?: string;
@@ -85,6 +89,9 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
     encounters,
     logSummaries,
     logOutlines,
+    tasks = [],
+    selectedTaskId = null,
+    onTaskFocus,
     fontSize = 'medium',
 
     chatLogLimit = 10,
@@ -140,6 +147,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
   const [filterQuery, setFilterQuery] = useState('');
   const [showCurrentTurnOnly, setShowCurrentTurnOnly] = useState(false);
   const [selectedPrimaryAction, setSelectedPrimaryAction] = useState('');
+  const [focusedTaskId, setFocusedTaskId] = useState<string | null>(selectedTaskId);
   const jumpHideTimer = useRef<number | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
@@ -294,6 +302,12 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
             return t === currentTurn;
         })
       : filteredLogs;
+  const sortedTasks = tasks.slice().sort((a, b) => {
+      const score = (task: Task) => task.状态 === 'active' ? 0 : task.状态 === 'completed' ? 1 : 2;
+      return score(a) - score(b);
+  });
+  const focusedTask = sortedTasks.find((task) => task.id === focusedTaskId) || null;
+  const relatedTaskLogs = collectTaskRelatedLogs(focusedTask, logs).slice(-6);
   const aiActionSeen = new Set<string>();
   const logIndexMap = new Map<string, number>();
   logs.forEach((log, idx) => logIndexMap.set(log.id, idx));
@@ -413,6 +427,10 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
           document.removeEventListener('mousedown', handleClickOutside);
       };
   }, [isToolsOpen]);
+
+  useEffect(() => {
+      setFocusedTaskId(selectedTaskId ?? null);
+  }, [selectedTaskId]);
 
   // Fix: Scroll to bottom when exiting combat UI
   useEffect(() => {
@@ -731,6 +749,47 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
         aria-atomic="false"
         aria-label="Game log feed"
       >
+        {sortedTasks.length > 0 && (
+            <div className="mb-6 p-3 border border-cyan-900/40 bg-cyan-950/20 rounded-lg">
+                <div className="text-[10px] uppercase tracking-widest text-cyan-300 mb-2">任务时间轴</div>
+                <div className="flex flex-wrap gap-2">
+                    {sortedTasks.map((task) => (
+                        <button
+                            key={task.id}
+                            type="button"
+                            onClick={() => {
+                                setFocusedTaskId(task.id);
+                                onTaskFocus?.(task.id);
+                            }}
+                            className={`px-2 py-1 text-[11px] border rounded transition-colors ${
+                                focusedTaskId === task.id
+                                    ? 'border-cyan-300/60 bg-cyan-800/30 text-cyan-100'
+                                    : 'border-slate-700/60 bg-black/30 text-slate-300 hover:border-cyan-500/50'
+                            }`}
+                        >
+                            {`任务: ${task.标题}`}
+                        </button>
+                    ))}
+                </div>
+                {focusedTask && (
+                    <div className="mt-3 border-t border-cyan-900/40 pt-3">
+                        <div className="text-[11px] text-cyan-200 font-semibold mb-2">相关日志</div>
+                        {relatedTaskLogs.length > 0 ? (
+                            <div className="space-y-1">
+                                {relatedTaskLogs.map((log) => (
+                                    <div key={`task-link-${log.id}`} className="text-[11px] text-slate-300">
+                                        {log.text}
+                                    </div>
+                                ))}
+                            </div>
+                        ) : (
+                            <div className="text-[11px] text-slate-500">暂无匹配日志</div>
+                        )}
+                    </div>
+                )}
+            </div>
+        )}
+
         {filterQuery && (
             <div className="mb-6 text-center text-[10px] text-hestia-blue-400/70 font-display tracking-widest border-b border-hestia-blue-900/30 pb-2 mx-auto max-w-xs">
                 — 搜索结果: {renderedLogs.length} 条 —

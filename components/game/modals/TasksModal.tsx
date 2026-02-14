@@ -16,6 +16,7 @@ interface TasksModalProps {
   onClose: () => void;
   tasks: Task[];
   onDeleteTask?: (id: string) => void;
+  onSelectTask?: (id: string) => void;
 }
 
 type TaskFilter = 'ACTIVE' | 'COMPLETED' | 'FAILED';
@@ -81,7 +82,7 @@ const StatusBadge = ({ status }: { status: Task['状态'] }) => {
 
 // --- Main Component ---
 
-export const TasksModal: React.FC<TasksModalProps> = ({ isOpen, onClose, tasks = [], onDeleteTask }) => {
+export const TasksModal: React.FC<TasksModalProps> = ({ isOpen, onClose, tasks = [], onDeleteTask, onSelectTask }) => {
   const [filter, setFilter] = useState<TaskFilter>('ACTIVE');
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [isMobileView, setIsMobileView] = useState(false);
@@ -173,7 +174,10 @@ export const TasksModal: React.FC<TasksModalProps> = ({ isOpen, onClose, tasks =
                                 animate={{ opacity: 1, y: 0 }}
                                 exit={{ opacity: 0, scale: 0.95 }}
                                 transition={{ delay: i * 0.05 }}
-                                onClick={() => setSelectedTaskId(task.id)}
+                                onClick={() => {
+                                    setSelectedTaskId(task.id);
+                                    onSelectTask?.(task.id);
+                                }}
                                 className={clsx(
                                     "relative group cursor-pointer border rounded-sm p-4 transition-all duration-300 overflow-hidden",
                                     selectedTaskId === task.id 
