@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { 
   X, Settings as SettingsIcon, Save, ArrowLeft, HardDrive, Eye, Cpu, 
   User, Brain, LayoutList, FileJson, List, Server, AlertTriangle, Check, 
@@ -39,22 +39,47 @@ type SettingsView = 'MAIN' | 'PROMPTS' | 'VISUALS' | 'DATA' | 'AI_SERVICES' | 'V
  * Auto-save hook with debounce
  */
 const useAutoSave = (data: AppSettings, onSave: (data: AppSettings) => void, delay = 1000) => {
-    const [dirty, setDirty] = useState(false);
     const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const pendingRef = useRef(false);
+    const latestDataRef = useRef(data);
+    const onSaveRef = useRef(onSave);
 
     useEffect(() => {
-        if (dirty) {
-            timeoutRef.current = setTimeout(() => {
-                onSave(data);
-                setDirty(false);
-            }, delay);
-        }
-        return () => {
-            if (timeoutRef.current) clearTimeout(timeoutRef.current);
-        };
-    }, [data, dirty, delay, onSave]);
+        latestDataRef.current = data;
+    }, [data]);
 
-    return () => setDirty(true);
+    useEffect(() => {
+        onSaveRef.current = onSave;
+    }, [onSave]);
+
+    const flushPending = useCallback(() => {
+        if (timeoutRef.current) {
+            clearTimeout(timeoutRef.current);
+            timeoutRef.current = null;
+        }
+        if (pendingRef.current) {
+            onSaveRef.current(latestDataRef.current);
+            pendingRef.current = false;
+        }
+    }, []);
+
+    useEffect(() => {
+        return () => {
+            flushPending();
+        };
+    }, [flushPending]);
+
+    const markDirty = useCallback(() => {
+        pendingRef.current = true;
+        if (timeoutRef.current) clearTimeout(timeoutRef.current);
+        timeoutRef.current = setTimeout(() => {
+            onSaveRef.current(latestDataRef.current);
+            pendingRef.current = false;
+            timeoutRef.current = null;
+        }, delay);
+    }, [delay]);
+
+    return { markDirty, flushPending };
 };
 
 const normalizeImageSrc = (value: unknown): string => {
@@ -202,7 +227,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const promptFileInputRef = useRef<HTMLInputElement>(null);
 
   // Auto-save
-  const markDirty = useAutoSave(formData, onSaveSettings);
+  const { markDirty, flushPending } = useAutoSave(formData, onSaveSettings);
+  const handleModalClose = useCallback(() => {
+      flushPending();
+      onClose();
+  }, [flushPending, onClose]);
 
   // Init Data
   useEffect(() => {
@@ -387,7 +416,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               if (window.confirm(`确认导入存档？\n\n信息: ${summary}\n时间: ${timeStr}\n\n警告：这将覆盖当前的未保存进度！`)) {
                   onUpdateGameState(stateToLoad);
                   alert("存档导入成功！");
-                  onClose();
+                  handleModalClose();
               }
           } catch(err: any) {
               console.error("Import Error:", err);
@@ -838,7 +867,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <Clock size={12} /> 自动存档
                  </div>
                  {autoSlots.length > 0 ? autoSlots.map(slot => (
-                     <div key={slot.id} className="group bg-surface-overlay border border-white/5 p-3 rounded-lg hover:border-accent-blue/30 transition-all cursor-pointer relative overflow-hidden" onClick={() => { onLoadGame(slot.id); onClose(); }}>
+                     <div key={slot.id} className="group bg-surface-overlay border border-white/5 p-3 rounded-lg hover:border-accent-blue/30 transition-all cursor-pointer relative overflow-hidden" onClick={() => { onLoadGame(slot.id); handleModalClose(); }}>
                          <div className="flex justify-between items-start relative z-10">
                             <div>
                                 <div className="font-bold text-content-primary text-sm">{slot.summary}</div>
@@ -894,7 +923,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                      保存
                                  </button>
                                  {slot && (
-                                     <button onClick={() => { onLoadGame(id); onClose(); }} className="px-3 py-1.5 text-xs font-bold uppercase bg-white/5 hover:bg-accent-blue/20 text-content-secondary hover:text-accent-blue rounded border border-white/5 transition-colors">
+                                     <button onClick={() => { onLoadGame(id); handleModalClose(); }} className="px-3 py-1.5 text-xs font-bold uppercase bg-white/5 hover:bg-accent-blue/20 text-content-secondary hover:text-accent-blue rounded border border-white/5 transition-colors">
                                          读取
                                      </button>
                                  )}
@@ -1308,7 +1337,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   return (
     <BaseModal 
         isOpen={isOpen} 
-        onClose={onClose} 
+        onClose={handleModalClose} 
         title="系统配置 SYSTEM_CONFIG" 
         size="xl"
         className="h-[85vh] flex flex-col"

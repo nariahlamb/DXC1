@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Clock, MapPin, Grid, CloudRain, Layers, Sun, Maximize2, Minimize2, Swords, RefreshCw, CloudFog, CloudLightning, Snowflake, Moon, Cloud, Signal, Radio } from 'lucide-react';
+import { MapPin, CloudRain, Sun, Maximize2, Minimize2, Swords, RefreshCw, CloudFog, CloudLightning, Snowflake, Moon, Cloud, Radio } from 'lucide-react';
 import { GeoPoint } from '../../types';
 import { BaseButton } from '../ui/base/BaseButton';
 
@@ -21,7 +21,6 @@ interface TopNavProps {
   onToggleCombatUI?: () => void;
   onManualMapUpdate?: () => void;
   isMapUpdating?: boolean;
-  onOpenDashboard?: () => void;
 }
 
 const getWeatherIcon = (weather: string) => {
@@ -36,7 +35,7 @@ const getWeatherIcon = (weather: string) => {
 
 export const TopNav: React.FC<TopNavProps> = ({
     time, location, locationHierarchy, floor, weather, coords,
-    enableCombatUI = true, onToggleCombatUI, onManualMapUpdate, isMapUpdating, onOpenDashboard
+    enableCombatUI = true, onToggleCombatUI, onManualMapUpdate, isMapUpdating
 }) => {
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -154,19 +153,6 @@ export const TopNav: React.FC<TopNavProps> = ({
                         className={`w-9 h-9 rounded-full hover:bg-white/10 text-white/70 hover:text-white transition-all ${isMapUpdating ? "animate-spin text-amber-500" : ""}`}
                     >
                         <RefreshCw size={16} />
-                    </BaseButton>
-
-                    <div className="w-px h-5 bg-white/10 mx-1"></div>
-
-                    <BaseButton
-                        variant="ghost"
-                        size="icon"
-                        onClick={onOpenDashboard}
-                        aria-label="仪表盘"
-                        title="仪表盘"
-                        className="w-9 h-9 rounded-full hover:bg-white/10 text-white/70 hover:text-white transition-all"
-                    >
-                        <Grid size={16} />
                     </BaseButton>
 
                     <BaseButton

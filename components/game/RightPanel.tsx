@@ -103,7 +103,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
       </button>
   );
 
-  const coreItemMap: Record<NavigationKey, React.ReactNode> = {
+  const coreItemMap: Record<NavigationKey, React.ReactNode | null> = {
       PHONE: (
           <NavItem
               label="智能终端"
@@ -142,14 +142,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               onClick={onOpenInventory}
           />
       ),
-      SETTINGS: (
-          <NavItem
-              label="系统设置"
-              icon={<Library size={18}/>}
-              active={activeModal === 'SETTINGS'}
-              onClick={onOpenSettings}
-          />
-      )
+      SETTINGS: null
   };
   const coreNavOrder = navigationPriority.filter((key): key is NavigationKey =>
       ['PHONE', 'TASKS', 'MAP', 'INVENTORY', 'SETTINGS'].includes(key)
@@ -230,9 +223,11 @@ export const RightPanel: React.FC<RightPanelProps> = ({
         {/* Navigation Menu */}
         <div className="flex-1 py-2 pb-28 overflow-hidden" data-priority-order={coreNavOrder.join('>')}>
             <div className="space-y-0.5">
-                {coreNavOrder.map((key) => (
-                    <React.Fragment key={key}>{coreItemMap[key]}</React.Fragment>
-                ))}
+                {coreNavOrder.map((key) => {
+                    const item = coreItemMap[key];
+                    if (!item) return null;
+                    return <React.Fragment key={key}>{item}</React.Fragment>;
+                })}
                 {/* Character Panel Entry Hidden - Redundant with Left Panel
                 <NavItem
                     label="角色面板"

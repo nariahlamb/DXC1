@@ -24,13 +24,6 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
 }) => {
     const accentColor = isHellMode ? 'text-red-300' : 'text-guild-gold';
     const accentBg = isHellMode ? 'bg-red-500/15' : 'bg-guild-gold/15';
-    const fabGradient = isHellMode
-        ? 'from-red-600 to-red-800'
-        : 'from-amber-500 to-amber-700';
-    const fabShadow = isHellMode
-        ? 'shadow-[0_4px_14px_rgba(239,68,68,0.4)]'
-        : 'shadow-[0_4px_14px_rgba(245,158,11,0.4)]';
-    const fabRing = isHellMode ? 'ring-red-500/50' : 'ring-amber-500/50';
 
     const NavItem = ({
         id,
@@ -78,9 +71,6 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         );
     };
 
-    /* --- Central FAB for Backpack --- */
-    const isBackpackActive = activeTab === 'BACKPACK';
-
     const coreOrder = navigationPriority.filter((key): key is NavigationKey =>
         ['PHONE', 'TASKS', 'MAP', 'INVENTORY', 'SETTINGS'].includes(key)
     );
@@ -97,26 +87,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             {/* Use unified priority schema to decide which two core entries appear left/right. */}
             {(coreMap[coreOrder[0] || 'PHONE'] as any) || <NavItem id="CHAT" icon={Icons.Chat} label="对话" badge={unreadMessages} />}
             {(coreMap[coreOrder[2] || 'MAP'] as any) || <NavItem id="MAP" icon={Icons.LocUnknown} label="地图" />}
-
-            {/* Backpack FAB */}
-            <div className="flex-1 flex items-center justify-center relative">
-                <button
-                    onClick={() => onTabSelect('BACKPACK')}
-                    className={`absolute -top-5 w-14 h-14 rounded-full bg-gradient-to-br ${fabGradient} ${fabShadow}
-                        flex items-center justify-center border-4 border-[#0a0c10] text-white
-                        active:scale-95 transition-transform touch-manipulation [-webkit-tap-highlight-color:transparent]
-                        ${isBackpackActive ? `ring-2 ${fabRing}` : ''}`}
-                    title="背包"
-                >
-                    <Icons.Backpack size={24} />
-                </button>
-                {/* Ghost label below */}
-                <span className={`absolute bottom-1.5 text-[10px] font-bold tracking-wide transition-colors duration-200
-                    ${isBackpackActive ? accentColor : 'text-slate-600 opacity-80'}`}
-                >
-                    背包
-                </span>
-            </div>
+            <NavItem id="BACKPACK" icon={Icons.Backpack} label="背包" />
 
             <NavItem id="CHAR" icon={Icons.User} label="角色" />
             <NavItem id="MORE" icon={Icons.Grid} label="更多" badge={activeTasks} />
