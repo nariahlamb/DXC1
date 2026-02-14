@@ -2,6 +2,7 @@
 import React from 'react';
 import { User, Library, ChevronRight, LayoutGrid } from 'lucide-react';
 import { Icons } from '../../utils/iconMapper';
+import { NavigationKey } from '../../utils/ui/navigationPriority';
 
 interface RightPanelProps {
     viewMode?: 'ADVENTURE' | 'INVENTORY' | 'CHARACTER' | 'WORLD';
@@ -29,6 +30,7 @@ interface RightPanelProps {
         maxCarry?: number;
         lootCount?: number;
     };
+    navigationPriority?: readonly NavigationKey[];
 }
 
 export const RightPanel: React.FC<RightPanelProps> = ({
@@ -46,7 +48,8 @@ export const RightPanel: React.FC<RightPanelProps> = ({
     isHellMode,
     hasPhone,
     phoneProcessing,
-    summary
+    summary,
+    navigationPriority = ['PHONE', 'TASKS', 'MAP', 'INVENTORY', 'SETTINGS']
 }) => {
   const accentColor = isHellMode ? 'text-red-400' : 'text-amber-400';
   const activeBorder = isHellMode ? 'border-red-500' : 'border-amber-400';
@@ -98,6 +101,58 @@ export const RightPanel: React.FC<RightPanelProps> = ({
           
           {active && <div className="absolute inset-0 bg-gradient-to-r from-cyan-900/20 to-transparent z-0" />}
       </button>
+  );
+
+  const coreItemMap: Record<NavigationKey, React.ReactNode> = {
+      PHONE: (
+          <NavItem
+              label="智能终端"
+              icon={<Icons.SysPhone size={18}/>}
+              active={activeModal === 'PHONE'}
+              onClick={() => onOpenPhone && onOpenPhone('COMM')}
+              badge={summary?.unreadMessages}
+              disabled={!hasPhone}
+              processing={phoneProcessing}
+              dataTab="COMM"
+          />
+      ),
+      TASKS: (
+          <NavItem
+              label="委托任务"
+              icon={<Icons.Quest size={18}/>}
+              active={activeModal === 'TASKS'}
+              onClick={onOpenTasks}
+              badge={summary?.activeTasks}
+          />
+      ),
+      MAP: (
+          <NavItem
+              label="地图中心"
+              icon={<Icons.LocUnknown size={18}/>}
+              active={activeModal === 'MAP' || activeModal === 'WORLD' || viewMode === 'WORLD'}
+              onClick={onOpenMap}
+              badge={summary?.unreadNews}
+          />
+      ),
+      INVENTORY: (
+          <NavItem
+              label="背包"
+              icon={<Icons.Backpack size={18}/>}
+              active={viewMode === 'INVENTORY'}
+              onClick={onOpenInventory}
+          />
+      ),
+      SETTINGS: (
+          <NavItem
+              label="系统设置"
+              icon={<Library size={18}/>}
+              active={activeModal === 'SETTINGS'}
+              onClick={onOpenSettings}
+          />
+      )
+  };
+  const coreNavOrder = navigationPriority.filter((key): key is NavigationKey =>
+      ['PHONE', 'TASKS', 'MAP', 'INVENTORY', 'SETTINGS'].includes(key)
   );
 
   return (
@@ -173,21 +228,11 @@ export const RightPanel: React.FC<RightPanelProps> = ({
         </div>
 
         {/* Navigation Menu */}
-        <div className="flex-1 py-2 pb-28 overflow-hidden">
+        <div className="flex-1 py-2 pb-28 overflow-hidden" data-priority-order={coreNavOrder.join('>')}>
             <div className="space-y-0.5">
-                <NavItem
-                    label="背包"
-                    icon={<Icons.Backpack size={18}/>}
-                    active={viewMode === 'INVENTORY'}
-                    onClick={onOpenInventory}
-                />
-                <NavItem
-                    label="地图中心"
-                    icon={<Icons.LocUnknown size={18}/>}
-                    active={activeModal === 'MAP' || activeModal === 'WORLD' || viewMode === 'WORLD'}
-                    onClick={onOpenMap}
-                    badge={summary?.unreadNews}
-                />
+                {coreNavOrder.map((key) => (
+                    <React.Fragment key={key}>{coreItemMap[key]}</React.Fragment>
+                ))}
                 {/* Character Panel Entry Hidden - Redundant with Left Panel
                 <NavItem
                     label="角色面板"
@@ -196,23 +241,6 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                     onClick={() => onOpenCharacter && onOpenCharacter()}
                 />
                 */}
-                <NavItem
-                    label="委托任务"
-                    icon={<Icons.Quest size={18}/>}
-                    active={activeModal === 'TASKS'}
-                    onClick={onOpenTasks}
-                    badge={summary?.activeTasks}
-                />
-                <NavItem
-                    label="智能终端"
-                    icon={<Icons.SysPhone size={18}/>}
-                    active={activeModal === 'PHONE'}
-                    onClick={() => onOpenPhone && onOpenPhone('COMM')}
-                    badge={summary?.unreadMessages}
-                    disabled={!hasPhone}
-                    processing={phoneProcessing}
-                    dataTab="COMM"
-                />
                 <NavItem
                     label="百科档案"
                     icon={<Icons.Book size={18}/>}

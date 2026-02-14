@@ -2,6 +2,7 @@
 import React, { useRef, useCallback, useState } from 'react';
 import { Icons } from '../../utils/iconMapper';
 import { ChevronRight } from 'lucide-react';
+import { NavigationKey } from '../../utils/ui/navigationPriority';
 
 interface MobileMenuOverlayProps {
     isOpen: boolean;
@@ -14,6 +15,7 @@ interface MobileMenuOverlayProps {
         partySize?: number;
         lootCount?: number;
     };
+    navigationPriority?: readonly NavigationKey[];
     actions: {
         onOpenSettings: () => void;
         onOpenCharacterPanel: (tab?: 'STATUS' | 'EQUIP' | 'SKILLS') => void;
@@ -30,7 +32,14 @@ interface MobileMenuOverlayProps {
 const SWIPE_THRESHOLD = 100;
 const SWIPE_VELOCITY_THRESHOLD = 0.5;
 
-export const MobileMenuOverlay: React.FC<MobileMenuOverlayProps> = ({ isOpen, onClose, actions, hasPhone = true, summary }) => {
+export const MobileMenuOverlay: React.FC<MobileMenuOverlayProps> = ({
+    isOpen,
+    onClose,
+    actions,
+    hasPhone = true,
+    summary,
+    navigationPriority = ['PHONE', 'TASKS', 'MAP', 'INVENTORY', 'SETTINGS']
+}) => {
     if (!isOpen) return null;
 
     const [swipeOffset, setSwipeOffset] = useState(0);
@@ -157,6 +166,9 @@ export const MobileMenuOverlay: React.FC<MobileMenuOverlayProps> = ({ isOpen, on
 
                     {/* ===== Status Chips ===== */}
                     <div className="mb-4 bg-[#0e1217] rounded-2xl border border-white/5 px-3 py-2.5">
+                        <div className="mb-2 text-[10px] text-slate-500 uppercase tracking-widest" data-priority-order={navigationPriority.join('>')}>
+                            优先级：{navigationPriority.join(' > ')}
+                        </div>
                         <div className="grid grid-cols-3 gap-2 text-[11px]">
                             <div className="rounded-lg bg-white/[0.03] px-2 py-1.5 text-slate-300 flex items-center justify-between">
                                 <span className="text-slate-500">任务</span>

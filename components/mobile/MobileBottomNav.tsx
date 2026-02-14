@@ -1,6 +1,7 @@
 
 import React from 'react';
 import { Icons } from '../../utils/iconMapper';
+import { NavigationKey } from '../../utils/ui/navigationPriority';
 
 export type MobileTab = 'CHAT' | 'MAP' | 'BACKPACK' | 'CHAR' | 'MORE';
 
@@ -10,6 +11,7 @@ interface MobileBottomNavProps {
     isHellMode?: boolean;
     unreadMessages?: number;
     activeTasks?: number;
+    navigationPriority?: readonly NavigationKey[];
 }
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
@@ -18,6 +20,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     isHellMode,
     unreadMessages = 0,
     activeTasks = 0,
+    navigationPriority = ['PHONE', 'TASKS', 'MAP', 'INVENTORY', 'SETTINGS'],
 }) => {
     const accentColor = isHellMode ? 'text-red-300' : 'text-guild-gold';
     const accentBg = isHellMode ? 'bg-red-500/15' : 'bg-guild-gold/15';
@@ -78,10 +81,22 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     /* --- Central FAB for Backpack --- */
     const isBackpackActive = activeTab === 'BACKPACK';
 
+    const coreOrder = navigationPriority.filter((key): key is NavigationKey =>
+        ['PHONE', 'TASKS', 'MAP', 'INVENTORY', 'SETTINGS'].includes(key)
+    );
+    const coreMap: Record<NavigationKey, React.ReactNode> = {
+        PHONE: <NavItem id="CHAT" icon={Icons.Chat} label="对话" badge={unreadMessages} />,
+        MAP: <NavItem id="MAP" icon={Icons.LocUnknown} label="地图" />,
+        INVENTORY: null,
+        TASKS: <NavItem id="MORE" icon={Icons.Grid} label="更多" badge={activeTasks} />,
+        SETTINGS: <NavItem id="MORE" icon={Icons.Grid} label="更多" badge={activeTasks} />,
+    };
+
     return (
         <div className="h-[calc(3.5rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-[#0a0c10]/95 backdrop-blur-xl border-t border-white/5 flex items-stretch shrink-0 z-50 px-safe-0 shadow-[0_-4px_16px_rgba(0,0,0,0.5)]">
-            <NavItem id="CHAT" icon={Icons.Chat} label="对话" badge={unreadMessages} />
-            <NavItem id="MAP" icon={Icons.LocUnknown} label="地图" />
+            {/* Use unified priority schema to decide which two core entries appear left/right. */}
+            {(coreMap[coreOrder[0] || 'PHONE'] as any) || <NavItem id="CHAT" icon={Icons.Chat} label="对话" badge={unreadMessages} />}
+            {(coreMap[coreOrder[2] || 'MAP'] as any) || <NavItem id="MAP" icon={Icons.LocUnknown} label="地图" />}
 
             {/* Backpack FAB */}
             <div className="flex-1 flex items-center justify-center relative">

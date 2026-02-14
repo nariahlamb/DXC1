@@ -41,6 +41,7 @@ import { resolveLocationHierarchy } from '../utils/mapSystem';
 import { getDefaultEquipSlot } from '../utils/itemUtils';
 import { computeInventoryWeight, computeMaxCarry } from '../utils/characterMath';
 import { buildPhoneStateFromTables } from '../utils/taverndb/phoneTableAdapter';
+import { getNavigationPriority } from '../utils/ui/navigationPriority';
 
 interface GameInterfaceProps {
     onExit: () => void;
@@ -262,6 +263,11 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
   const inventoryWeight = computeInventoryWeight(previewState.背包 || []);
   const maxCarry = computeMaxCarry(previewState.角色);
   const lootCount = (gameState.公共战利品?.length || 0) + (gameState.战利品?.length || 0);
+  const navigationPriority = getNavigationPriority({
+      unreadPhoneCount,
+      activeTaskCount,
+      hasUrgentNews: (gameState.世界?.头条新闻 || []).some(n => n.重要度 === 'urgent')
+  });
 
   const MobileQuickButton = ({ label, icon, onClick, badge, disabled }: { label: string; icon: React.ReactNode; onClick: () => void; badge?: number; disabled?: boolean }) => (
       <button
@@ -493,6 +499,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                             maxCarry: Math.round(maxCarry * 10) / 10,
                             lootCount
                         }}
+                        navigationPriority={navigationPriority}
                         onOpenNotes={() => setActiveModal('NOTES')}
                     />
                 </div>
@@ -585,6 +592,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                             onOpenSaveManager: () => setActiveModal('SAVE_MANAGER'),
                             onOpenNotes: () => setActiveModal('NOTES'),
                         }}
+                        navigationPriority={navigationPriority}
                      />
                  )}
             </div>
@@ -594,6 +602,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                 isHellMode={isHellMode}
                 unreadMessages={unreadPhoneCount}
                 activeTasks={activeTaskCount}
+                navigationPriority={navigationPriority}
             />
         </div>
 
