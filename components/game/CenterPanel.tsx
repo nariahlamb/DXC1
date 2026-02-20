@@ -763,7 +763,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
       {/* Logs Scroll Area */}
       <div
         ref={containerRef}
-        className={`flex-1 overflow-y-auto z-10 custom-scrollbar scroll-smooth ${readabilityPaddingClass} ${readabilityContrastClass} ${logPaddingClass}`}
+        className={`flex-1 overflow-y-auto overflow-x-hidden overscroll-x-contain touch-pan-y z-10 custom-scrollbar scroll-smooth ${readabilityPaddingClass} ${readabilityContrastClass} ${logPaddingClass}`}
         style={{
             maskImage: 'linear-gradient(to bottom, transparent, black 20px, black 95%, transparent)',
             WebkitMaskImage: 'linear-gradient(to bottom, transparent, black 20px, black 95%, transparent)',
@@ -1031,7 +1031,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                           )}
                           <div
                               ref={actionScrollRef}
-                              className="flex gap-3 overflow-x-auto px-4 pb-3 custom-scrollbar snap-x touch-pan-x items-end w-full max-w-full"
+                              className="flex flex-wrap md:flex-nowrap gap-3 overflow-x-hidden md:overflow-x-auto overscroll-x-contain px-4 pb-3 custom-scrollbar snap-x touch-pan-y md:touch-pan-x items-end w-full max-w-full"
                           >
                               {(enableActionLoop
                                   ? [...primaryQuickActions, ...secondaryQuickActions]
@@ -1071,7 +1071,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                                       <ChevronRight size={14} className={`absolute bottom-1 right-1 opacity-0 group-hover:opacity-100 transition-all text-hestia-blue-400`} />
                                   </button>
                               )})}
-                              <div className="w-4 flex-shrink-0" />
+                              <div className="hidden md:block w-4 flex-shrink-0" />
                           </div>
                       </>
                   )}

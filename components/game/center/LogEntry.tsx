@@ -41,7 +41,7 @@ const inferSpeakerFromText = (content: string): string => {
 // --- Sub-Components ---
 
 const SystemNode = ({ content, children, align = 'center', onAvatarClick }: any) => (
-    <div className="group relative flex w-full justify-center my-6 animate-in fade-in duration-300">
+    <div className="group relative flex w-full max-w-full justify-center my-6 animate-in fade-in duration-300 overflow-x-hidden md:overflow-x-visible">
         <div className="flex flex-col items-center max-w-[85%]">
             {children} {/* Action Header */}
             <div className="bubble-system flex items-center gap-3 shadow-lg bg-black/20 border border-slate-700/30">
@@ -59,7 +59,7 @@ const SystemNode = ({ content, children, align = 'center', onAvatarClick }: any)
 );
 
 const NarrativeNode = ({ content, children, renderDecoratedText }: any) => (
-    <div className="group relative w-full my-8 animate-in fade-in duration-1000">
+    <div className="group relative w-full max-w-full my-8 animate-in fade-in duration-1000 overflow-x-hidden md:overflow-x-visible">
         <div className="absolute top-0 right-4 z-30 opacity-0 group-hover:opacity-100 transition-opacity">
            {/* Actions are passed via children/context if needed, but usually ActionMenu is outside */}
         </div>
@@ -76,7 +76,7 @@ const NarrativeNode = ({ content, children, renderDecoratedText }: any) => (
 );
 
 const PlayerNode = ({ content, children, playerStats, textSizeClass, textToneClass, renderDecoratedText, onAvatarClick }: any) => (
-    <div className="group relative flex w-full justify-end my-6 pl-10 animate-in slide-in-from-right-4 fade-in duration-300">
+    <div className="group relative flex w-full max-w-full justify-end my-6 pl-10 animate-in slide-in-from-right-4 fade-in duration-300 overflow-x-hidden md:overflow-x-visible">
         <div className="flex items-end gap-4 max-w-full">
             <div className="flex flex-col items-end">
                 <div className="bubble-dialogue bg-black/20 backdrop-blur-sm border-r-2 border-l-0 border-hestia-blue-500/30 rounded-l-lg rounded-r-none text-right">
@@ -103,7 +103,7 @@ const NpcNode = ({ content, children, senderName, confidants, textSizeClass, tex
     const bgColor = getAvatarColor(senderName);
 
     return (
-        <div className="group relative flex w-full justify-start my-6 pr-10 animate-in slide-in-from-left-4 fade-in duration-300">
+        <div className="group relative flex w-full max-w-full justify-start my-6 pr-10 animate-in slide-in-from-left-4 fade-in duration-300 overflow-x-hidden md:overflow-x-visible">
             <div className="absolute right-0 top-0">
                 {/* ActionMenu placeholder if needed */}
             </div>
