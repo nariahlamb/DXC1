@@ -3131,7 +3131,7 @@ const normalizePlayerCharacterRows = (rows: Array<Record<string, unknown>>) => {
                 CHAR_ID: 'PC_MAIN'
             };
         })
-        .filter((row): row is Record<string, unknown> => !!row);
+        .filter((row): row is ({ CHAR_ID: string } & Record<string, unknown>) => !!row);
     if (normalized.length === 0) return normalized;
     return [normalized[normalized.length - 1]];
 };
@@ -4469,7 +4469,7 @@ export function handleUpsertSheetRows(
                         name
                     };
                 })
-                .filter((row): row is Record<string, unknown> => !!row);
+                .filter((row): row is ({ contact_id: string; name: string } & Record<string, unknown>) => !!row);
             applyPhoneContactsFromSheetRows(state, shadowRows);
             keyField = 'contact_id';
             break;

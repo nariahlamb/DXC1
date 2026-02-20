@@ -50,7 +50,6 @@ import {
   GiDragonHead,
   GiSkeleton,
   GiTrophyCup,
-  GiNotebook,
   GiSmartphone,
   GiTeamUpgrade,
   GiTavernSign,
@@ -142,7 +141,8 @@ const extractColor = (className?: string): string | undefined => {
 const wrapGi = (Icon: React.ElementType) => (props: IconProps) => {
   const { size = 24, className, ...rest } = props;
   const color = extractColor(className);
-  const style = color ? { color, ...rest.style } : rest.style;
+  const restWithStyle = rest as typeof rest & { style?: React.CSSProperties };
+  const style = color ? { color, ...(restWithStyle.style || {}) } : restWithStyle.style;
   return <Icon size={size} className={className} style={style} {...rest} />;
 };
 
@@ -244,7 +244,6 @@ export const Icons = {
   SysLoad: wrapGi(GiLoad),
   SysExit: wrapGi(GiExitDoor),
   SysPhone: wrapGi(GiSmartphone),
-  SysNote: wrapGi(GiNotebook),
   Familia: Crown,
 };
 

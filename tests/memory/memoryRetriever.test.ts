@@ -90,4 +90,23 @@ describe('memory retriever', () => {
     expect(hits.length).toBeGreaterThan(0);
     expect(hits.every((hit) => hit.entry.source === 'outline')).toBe(true);
   });
+
+  it('normalizes short AM tokens in query before retrieval', () => {
+    const indexEntries = buildMemoryIndexProjection(
+      [
+        {
+          回合: 8,
+          时间: '第2日 11:00',
+          地点: '公会大厅',
+          摘要: '确认远征补给单',
+          编码索引: 'AM0012'
+        }
+      ],
+      []
+    );
+
+    const hits = retrieveMemoryByQuery(indexEntries, 'AM12 补给', { topK: 3 });
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits[0].entry.amIndex).toBe('AM0012');
+  });
 });

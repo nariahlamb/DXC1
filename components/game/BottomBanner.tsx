@@ -23,7 +23,7 @@ export const BottomBanner: React.FC<BottomBannerProps> = ({ isHellMode, announce
 
   return (
     <div className="w-full h-auto min-h-[32px] relative z-40 shrink-0 bg-[#0a0c10]">
-        <div className="relative w-full h-8 flex items-center bg-surface-glass backdrop-blur-md border-t border-white/5 overflow-hidden">
+        <div className="relative w-full h-8 flex items-center bg-[#050508]/90 shadow-[0_-10px_30px_rgba(0,0,0,0.5)] backdrop-blur-xl border-t border-white/[0.03] overflow-hidden">
 
             {/* Left Label */}
             <div className="hidden md:flex items-center gap-2 px-4 h-full bg-surface-base/50 border-r border-white/5 text-[10px] font-bold uppercase tracking-widest text-accent-gold z-10">

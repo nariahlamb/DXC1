@@ -9,7 +9,7 @@ Verify that the Menu Panel Optimization (PC & Mobile) has been implemented corre
 ### PC Platform
 
 - **RightPanel.tsx**:
-  - **Fixed Active State**: all right-panel entries now reflect active modal/view state correctly (`TASKS` / `EQUIPMENT` / `SKILLS` / `PHONE` / `PARTY` / `WORLD` / `MEMORY` / `SAVE_MANAGER` / `NOTES` / `SETTINGS`).
+  - **Fixed Active State**: all right-panel entries now reflect active modal/view state correctly (`TASKS` / `EQUIPMENT` / `SKILLS` / `PHONE` / `PARTY` / `WORLD` / `MEMORY` / `SAVE_MANAGER` / `SETTINGS`).
   - **Removed Dead Props**: deleted unused `onOpenSocial`, `onOpenPresent`, `phoneProcessingScope` props to reduce maintenance ambiguity.
   - **Merged Entry Semantics**: settings entries are unified into single `设置中心` (inside modal by tab), avoiding duplicated “settings-like”入口。
   - **Reduced Entry Duplication**: removed standalone `战利品仓库` menu item; loot management is unified under `背包` multi-tab flow.
@@ -37,7 +37,7 @@ Verify that the Menu Panel Optimization (PC & Mobile) has been implemented corre
 - **RightPanel.tsx**:
   - **Standardized Icons**: Used `Icons` mapper for consistency (`GiBackpack`, `GiCompass`, `GiQuest`, `GiSmartphone`).
   - **Reorganized Layout**: Split into 4 logical sections: Exploration (`探索`), Adventure (`冒险`), Archives (`档案`), System (`系统`).
-  - **Added Missing Entries**: Equipment (`装备`), Skills (`技能`), Story (`剧情`), Party (`队友` - via new button), Notes (`笔记`).
+  - **Added Missing Entries**: Equipment (`装备`), Skills (`技能`), Story (`剧情`), Party (`队友` - via new button).
   - **Removed**: Daily Dashboard (`日常仪表盘`).
   - **Gamification**: Added summary bars for Load/Weight.
 - **TopNav.tsx**:
@@ -71,7 +71,6 @@ Verify that the Menu Panel Optimization (PC & Mobile) has been implemented corre
     - Check Icons: Are they using the new Game/Fantasy style icons (e.g. Backpack is a bag, not a briefcase)?
     - Verify `地图中心` is the only map knowledge入口，并进入地图枢纽（不再保留独立`世界百科`按钮）。
     - Verify "Teams/Party" (`队友`) opens the Party Modal (newly added button).
-    - Verify "Notes" (`笔记`) opens Notes Modal.
     - Verify `设置中心` is single settings入口，并可在设置内切换到 AI 服务页。
     - Verify active highlight follows actual modal state (e.g., open `任务` then `任务` item is highlighted).
     - Verify right panel does not contain split settings entries (`AI 配置`/`系统设置`) anymore.

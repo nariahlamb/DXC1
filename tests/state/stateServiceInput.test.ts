@@ -44,8 +44,7 @@ describe('buildStateServiceInputPayload', () => {
       socialBrief: [{ 姓名: '艾丝', 好感度: 80, 内部计划: 'secret' }],
       requiredSheets: ['WORLD_News'],
       stateSheetGuide: [{ sheetId: 'WORLD_News', label: '新闻' }],
-      maxConcurrentSheets: 10,
-      maxConcurrentBatches: 5
+      maxConcurrentGroups: 3
     }) as any;
 
     expect(payload.角色.姓名).toBe('Tester');
@@ -68,8 +67,7 @@ describe('buildStateServiceInputPayload', () => {
       socialBrief,
       requiredSheets: ['WORLD_News'],
       stateSheetGuide: [{ sheetId: 'WORLD_News', label: '新闻' }],
-      maxConcurrentSheets: 10,
-      maxConcurrentBatches: 5
+      maxConcurrentGroups: 3
     }) as any;
 
     expect(payload.社交).toHaveLength(24);
@@ -92,14 +90,13 @@ describe('buildStateServiceInputPayload', () => {
       socialBrief: [],
       requiredSheets,
       stateSheetGuide,
-      maxConcurrentSheets: 10,
-      maxConcurrentBatches: 5
+      maxConcurrentGroups: 3
     }) as any;
 
     expect(payload.表结构约束.source).toBe('sheetRegistry');
     expect(payload.表结构约束.sheets).toEqual(stateSheetGuide);
     expect(payload.填表任务.requiredSheets).toEqual(requiredSheets);
-    expect(payload.填表任务.maxConcurrentSheets).toBe(10);
-    expect(payload.填表任务.maxConcurrentBatches).toBe(5);
+    expect(payload.填表任务.maxConcurrentGroups).toBe(3);
+    expect(payload.填表任务.mode).toBe('semantic-group');
   });
 });

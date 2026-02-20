@@ -184,9 +184,8 @@ export const BaseModal: React.FC<BaseModalProps> = ({
             }
             className={`
               relative w-full flex flex-col
-              bg-[#10141d]/90 backdrop-blur-xl
-              border border-white/10
-              shadow-[0_20px_50px_rgba(0,0,0,0.5)]
+              bg-[#10141d]/85 backdrop-blur-2xl
+              shadow-panel
               rounded-none md:rounded-xl overflow-hidden
               ${isMobile ? 'h-full' : ''}
           ${sizeClasses[size]}
@@ -198,9 +197,13 @@ export const BaseModal: React.FC<BaseModalProps> = ({
             tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
           >
+            {/* Volumetric ambient light orb */}
+            <div className="absolute top-[-20%] right-[-10%] w-[50%] h-[50%] bg-hestia-blue-500/10 rounded-full blur-[100px] pointer-events-none mix-blend-screen" />
+            <div className="absolute bottom-[-20%] left-[-10%] w-[40%] h-[40%] bg-guild-gold-500/5 rounded-full blur-[80px] pointer-events-none mix-blend-screen" />
+
             {/* Header */}
             {(title || showCloseButton) && (
-              <div className="flex items-center justify-between px-6 py-4 border-b border-white/5 bg-white/[0.02]">
+              <div className="relative flex items-center justify-between px-6 py-4 border-b border-white/[0.04] bg-gradient-to-b from-white/[0.04] to-transparent z-10">
                 <div
                   id="modal-title"
                   className="text-lg font-display font-bold tracking-wider text-content-primary flex items-center gap-3"
@@ -218,22 +221,22 @@ export const BaseModal: React.FC<BaseModalProps> = ({
                     onClick={onClose}
                     className="
                       p-2 rounded-full
-                      text-content-muted hover:text-content-primary
-                      hover:bg-white/10
+                      text-yorha-300 hover:text-parchment-50
+                      hover:bg-white/10 active:bg-white/5 active:scale-90
                       transition-all duration-200
                       group
-                      focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-[#10141d]
+                      focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:ring-offset-2 focus:ring-offset-[#10141d]
                     "
                     aria-label="Close modal"
                   >
-                    <X size={20} className="group-hover:rotate-90 transition-transform duration-300" />
+                    <X size={20} className="group-hover:rotate-90 transition-transform duration-300 drop-shadow-md" />
                   </button>
                 )}
               </div>
             )}
 
             {/* Scrollable Content Area */}
-            <div className="flex-1 overflow-y-auto custom-scrollbar relative">
+            <div className="flex-1 overflow-y-auto custom-scrollbar relative z-10">
               {children}
             </div>
           </motion.div>

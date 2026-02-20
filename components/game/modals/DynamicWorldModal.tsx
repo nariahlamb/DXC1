@@ -497,7 +497,9 @@ const GuildPanel = ({ world, rumorIndex, onNavigateToRumor }: { world: WorldStat
                 {filteredNews.length > 0 ? (
                     <div className="columns-1 md:columns-2 gap-3 space-y-3 pb-4">
                         {filteredNews.map((item) => (
-                            <NewsCard key={item.id} item={item} linkedRumor={item.关联传闻 ? rumorIndex.get(item.关联传闻) : undefined} onNavigateToRumor={onNavigateToRumor} />
+                            <React.Fragment key={item.id}>
+                                <NewsCard item={item} linkedRumor={item.关联传闻 ? rumorIndex.get(item.关联传闻) : undefined} onNavigateToRumor={onNavigateToRumor} />
+                            </React.Fragment>
                         ))}
                     </div>
                 ) : (
@@ -661,7 +663,9 @@ const RumorsPanel = ({ world }: { world: WorldState }) => {
             
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 overflow-y-auto custom-scrollbar pb-4 pr-2">
                 {sortedRumors.length > 0 ? sortedRumors.map(r => (
-                    <RumorCard key={r.id} rumor={r} />
+                    <React.Fragment key={r.id}>
+                        <RumorCard rumor={r} />
+                    </React.Fragment>
                 )) : (
                      <div className="col-span-full py-20 flex flex-col items-center justify-center text-content-muted border border-dashed border-white/5 rounded-xl">
                         <span className="text-xs uppercase tracking-widest opacity-50">未检测到相关讨论</span>

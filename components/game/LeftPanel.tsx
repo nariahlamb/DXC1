@@ -40,13 +40,13 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
   };
 
   return (
-    <div className={`w-full lg:w-[22%] lg:min-w-[260px] lg:max-w-[320px] h-full relative flex flex-col p-0 overflow-hidden bg-[#0a0c10]/90 backdrop-blur-sm border-r border-white/5 ${className}`}>
+    <div className={`w-full lg:w-[22%] lg:min-w-[260px] lg:max-w-[320px] h-full relative flex flex-col p-0 overflow-hidden bg-[#0a0c10]/95 backdrop-blur-3xl shadow-[10px_0_30px_-10px_rgba(0,0,0,0.8)] z-20 ${className}`}>
       {/* Background Decor - Tech Grid */}
       <div className="absolute inset-0 opacity-5 pointer-events-none"
            style={{ backgroundImage: 'linear-gradient(rgba(37, 99, 235, 0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(37, 99, 235, 0.05) 1px, transparent 1px)', backgroundSize: '100px 100px' }} />
 
       {/* --- Top Card: Avatar & Familia --- */}
-      <div className="relative p-4 pb-5 bg-[#0e1217] border-b border-white/5 shrink-0">
+      <div className="relative p-4 pb-5 bg-gradient-to-b from-[#0e1217] to-transparent shrink-0">
          <div className="flex gap-4">
              {/* Portrait Frame - Tech Diamond */}
               <div className="w-16 h-16 md:w-20 md:h-20 shrink-0 relative group z-10">
@@ -55,7 +55,7 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
                       {stats.公会评级 || 'I'}
                   </div>
 
-                  <div className="w-full h-full relative overflow-hidden tech-clip-r border-2 border-slate-700 group-hover:border-cyan-500 transition-colors">
+                  <div className="w-full h-full relative overflow-hidden tech-clip-r bg-black/50 shadow-inner-glow group-hover:shadow-[inset_0_0_20px_rgba(34,211,238,0.4)] transition-all">
                       <img
                         src={stats.头像 || "https://picsum.photos/200/200"}
                         alt="Avatar"
@@ -85,7 +85,7 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
          </div>
 
          {/* Level Badge - Vertical on Right */}
-         <div className="absolute top-0 right-0 h-full w-8 flex flex-col items-center justify-center bg-slate-900/50 border-l border-white/5 hover:bg-slate-900/80 transition-colors">
+         <div className="absolute top-0 right-0 h-full w-8 flex flex-col items-center justify-center bg-gradient-to-l from-black/80 to-transparent hover:from-black transition-colors">
              <div className="text-[9px] font-mono text-slate-500 mb-2 flex flex-col items-center gap-0 leading-tight">
                  <span>等</span>
                  <span>级</span>
@@ -95,7 +95,7 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
       </div>
 
       {/* --- Tab Navigation (Triggers) --- */}
-      <div className="flex items-center justify-around border-b border-white/5 bg-black/20 p-1 shrink-0">
+      <div className="flex items-center justify-around bg-black/40 shadow-inner-glow p-1.5 shrink-0 mx-3 mt-1 rounded-lg">
           {tabs.map((tab) => {
               const isActive = activeTab === tab.id;
               return (
@@ -122,7 +122,7 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
               <CharacterStatsContent stats={stats} isHellMode={isHellMode} />
               
               {/* Extra: Basic Info */}
-              <div className="mt-4 pt-4 border-t border-white/5 space-y-2">
+              <div className="mt-4 pt-4 border-t border-white/[0.03] space-y-2">
                   <div className="flex justify-between text-[10px] text-zinc-500">
                       <span>种族</span>
                       <span className="text-zinc-300">{stats.种族}</span>

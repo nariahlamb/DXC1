@@ -31,7 +31,6 @@ const TasksModal = lazy(() => import('./game/modals/TasksModal').then(m => ({ de
 const LootVaultModal = lazy(() => import('./game/modals/LootVaultModal').then(m => ({ default: m.LootVaultModal })));
 const PresentCharactersModal = lazy(() => import('./game/modals/PresentCharactersModal').then(m => ({ default: m.PresentCharactersModal })));
 const MapModal = lazy(() => import('./game/modals/MapModal').then(m => ({ default: m.MapModal })));
-const NotesModal = lazy(() => import('./game/modals/NotesModal').then(m => ({ default: m.NotesModal })));
 const DailyDashboardModal = lazy(() => import('./game/modals/DailyDashboardModal').then(m => ({ default: m.DailyDashboardModal })));
 
 import { useGameLogic } from '../hooks/useGameLogic';
@@ -58,7 +57,6 @@ type ActiveModal =
     | 'LOOT_VAULT'
     | 'PRESENT'
     | 'MAP'
-    | 'NOTES'
     | 'DAILY_DASHBOARD'
     | 'SAVE_MANAGER'
     | null;
@@ -353,7 +351,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
   return (
     <div
         data-theme={isHellMode ? 'hell' : 'default'}
-        className="w-full fixed inset-0 flex flex-col bg-dungeon-black font-body text-hestia-blue-100 overflow-hidden h-[100dvh]"
+        className="fixed inset-0 w-full min-w-0 max-w-full h-[100dvh] flex flex-col bg-dungeon-black font-body text-hestia-blue-100 overflow-hidden overflow-x-hidden overscroll-x-none"
         style={settings.backgroundImage ? { backgroundImage: `url(${settings.backgroundImage})`, backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat' } : {}}
     >
         {/* Background Overlay Layer */}
@@ -449,6 +447,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                                 publicLoot={gameState.公共战利品}
                                 lootVault={gameState.战利品}
                                 initialTab={inventoryTab}
+                                money={previewState.角色?.法利 ?? 0}
                              />
                         </div>
                     ) : viewMode === 'CHARACTER' ? (
@@ -502,7 +501,6 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                             lootCount
                         }}
                         navigationPriority={navigationPriority}
-                        onOpenNotes={() => setActiveModal('NOTES')}
                     />
                 </div>
             </div>
@@ -510,7 +508,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
         </div>
 
         {/* Mobile View */}
-        <div className="lg:hidden flex flex-col h-full w-full overflow-x-hidden">
+        <div className="lg:hidden flex flex-col h-full w-full min-w-0 overflow-x-hidden overscroll-x-none touch-pan-y">
             <MobileTopNav
                 time={gameState.游戏时间} 
                 location={gameState.当前地点}
@@ -525,7 +523,7 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                 isMapUpdating={isMapUpdating}
             />
 
-            <div className="flex-1 relative overflow-hidden w-full">
+            <div className="flex-1 relative w-full min-w-0 overflow-hidden">
                  {mobileActiveTab === 'CHAT' && (
                      <CenterPanel {...centerPanelProps} className="border-none w-full" />
                  )}
@@ -592,7 +590,6 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
                             onOpenArchivePanel: openArchivePanel,
                             onOpenMap: () => setActiveModal('MAP'),
                             onOpenSaveManager: () => setActiveModal('SAVE_MANAGER'),
-                            onOpenNotes: () => setActiveModal('NOTES'),
                         }}
                         navigationPriority={navigationPriority}
                      />
@@ -706,13 +703,6 @@ export const GameInterface: React.FC<GameInterfaceProps> = ({ onExit, initialSta
             confidants={gameState.社交}
             onRequestMapUpdate={(locationName) => handleSilentWorldUpdate(locationName)}
             isMapUpdating={isMapUpdating}
-        />
-
-        <NotesModal
-            isOpen={activeModal === 'NOTES'}
-            onClose={closeModal}
-            notes={gameState.笔记}
-            onUpdateNotes={(notes) => setGameState(prev => ({ ...prev, 笔记: notes }))}
         />
 
         <DailyDashboardModal

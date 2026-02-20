@@ -61,8 +61,7 @@ export interface BuildStateServiceInputParams {
   socialBrief: RecordLike[];
   requiredSheets: string[];
   stateSheetGuide: RecordLike[];
-  maxConcurrentSheets: number;
-  maxConcurrentBatches: number;
+  maxConcurrentGroups: number;
 }
 
 const isRecord = (value: unknown): value is RecordLike => {
@@ -159,8 +158,7 @@ export const buildStateServiceInputPayload = ({
   socialBrief,
   requiredSheets,
   stateSheetGuide,
-  maxConcurrentSheets,
-  maxConcurrentBatches
+  maxConcurrentGroups
 }: BuildStateServiceInputParams): RecordLike => {
   return {
     社交: compactList(socialBrief, SOCIAL_ALLOWED_KEYS, MAX_SOCIAL_ROWS),
@@ -174,10 +172,9 @@ export const buildStateServiceInputPayload = ({
       sheets: Array.isArray(stateSheetGuide) ? stateSheetGuide : []
     },
     填表任务: {
-      mode: 'async-batch',
+      mode: 'semantic-group',
       requiredSheets,
-      maxConcurrentSheets,
-      maxConcurrentBatches,
+      maxConcurrentGroups,
       allowParallelGeneration: true,
       commitPolicy: 'serial',
       parallelBySheet: true

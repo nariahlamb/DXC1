@@ -31,37 +31,37 @@ export const BaseButton: React.FC<BaseButtonProps> = ({
 
   const variants = {
     solid: `
-      bg-surface-floating text-content-primary
-      hover:bg-[var(--color-hestia-blue-base)] hover:text-white
-      active:scale-95
-      shadow-lg
+      bg-surface-floating text-content-primary shadow-inner-glow shadow-panel-light
+      hover:bg-[var(--color-hestia-blue-base)] hover:text-parchment-50
+      hover:shadow-glow-blue active:scale-95
     `,
     outline: `
-      bg-transparent border border-white/20 text-content-primary
+      bg-transparent shadow-inner-glow text-content-primary
       hover:bg-white/5 hover:border-white/40
-      active:scale-95
+      active:scale-[0.98]
     `,
     ghost: `
       bg-transparent text-content-secondary
-      hover:text-content-primary hover:bg-white/5
+      hover:text-parchment-50 hover:bg-white/5
+      active:scale-95
     `,
     glass: `
-      bg-white/5 border border-white/10 text-content-primary
-      backdrop-blur-md
-      hover:bg-white/10 hover:border-white/20 hover:shadow-[0_0_15px_rgba(255,255,255,0.1)]
-      active:scale-95
+      bg-white/5 border border-white/[0.03] text-content-primary
+      backdrop-blur-md shadow-inner-glow
+      hover:bg-white/10 hover:border-white/20 hover:shadow-panel-light
+      active:scale-[0.98]
     `,
     danger: `
       bg-red-900/20 border border-red-500/30 text-red-400
-      hover:bg-red-500 hover:text-white hover:border-red-500
+      hover:bg-red-500/80 hover:text-parchment-50 hover:border-red-500 shadow-inner-glow
       active:scale-95
     `,
     gold: `
-      bg-gradient-to-b from-[var(--color-guild-gold)]/20 to-amber-600/10
+      bg-gradient-to-b from-[var(--color-guild-gold)]/20 to-amber-600/10 shadow-inner-glow
       border border-[var(--color-guild-gold)]/50 text-amber-200
-      hover:text-white hover:border-[var(--color-guild-gold)]
-      hover:shadow-[0_0_15px_rgba(251,191,36,0.3)]
-      active:scale-95
+      hover:text-parchment-50 hover:border-[var(--color-guild-gold)]
+      hover:shadow-glow-gold
+      active:scale-[0.98]
     `
   };
 

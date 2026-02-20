@@ -58,11 +58,14 @@ const parseEffects = (row: any): string[] => {
   return [];
 };
 
-const isBattleActorRow = (row: any): boolean => {
+type BattleActorLike = Record<string, any>;
+
+const isBattleActorRow = (row: unknown): row is BattleActorLike => {
   if (!row) return false;
-  if (row.类型 === '障碍物' || row.类型 === '地形') return false;
-  if (row.类型 === '玩家' || row.类型 === '敌人' || row.类型 === '友方') return true;
-  const hasCombatStats = !!row.生命值 || toNumberOrUndefined(row?.AC ?? row?.护甲等级 ?? row?.防御) !== undefined;
+  const candidate = row as BattleActorLike;
+  if (candidate.类型 === '障碍物' || candidate.类型 === '地形') return false;
+  if (candidate.类型 === '玩家' || candidate.类型 === '敌人' || candidate.类型 === '友方') return true;
+  const hasCombatStats = !!candidate.生命值 || toNumberOrUndefined(candidate?.AC ?? candidate?.护甲等级 ?? candidate?.防御) !== undefined;
   return hasCombatStats;
 };
 
@@ -285,8 +288,12 @@ export const CombatPanel: React.FC<CombatPanelProps> = ({
   const combatEntities = useMemo<CombatEntityVM[]>(() => {
     const allBattleRows = Array.isArray(combatState.地图) ? combatState.地图 : [];
     const battleRows = allBattleRows.filter(isBattleActorRow);
-    const enemyByName = new Map(enemies.map(enemy => [enemy.name, enemy]));
-    const enemyById = new Map(enemies.map(enemy => [enemy.id, enemy]));
+    const enemyByName = new Map<string, (typeof enemies)[number]>();
+    const enemyById = new Map<string, (typeof enemies)[number]>();
+    enemies.forEach((enemy) => {
+      enemyByName.set(enemy.name, enemy);
+      enemyById.set(enemy.id, enemy);
+    });
 
     if (battleRows.length > 0) {
       return battleRows.map((row, index) => {
@@ -360,8 +367,14 @@ export const CombatPanel: React.FC<CombatPanelProps> = ({
 
   const npcRows = useMemo(() => {
     const battleMapRows = (Array.isArray(combatState.地图) ? combatState.地图 : []).filter(isBattleActorRow);
-    const mapRowsById = new Map(battleMapRows.map(row => [row.UNIT_ID, row] as const));
-    const mapRowsByName = new Map(battleMapRows.map(row => [row.名称, row] as const));
+    const mapRowsById = new Map<string, BattleActorLike>();
+    const mapRowsByName = new Map<string, BattleActorLike>();
+    battleMapRows.forEach((row) => {
+      const id = String(row.UNIT_ID || '').trim();
+      const name = String(row.名称 || '').trim();
+      if (id) mapRowsById.set(id, row);
+      if (name) mapRowsByName.set(name, row);
+    });
     const normalizeStatus = (npc: Confidant): '在场' | '离场' | '死亡' | '失踪' => {
       const explicit = (npc as any).当前状态;
       if (explicit === '在场' || explicit === '离场' || explicit === '死亡' || explicit === '失踪') return explicit;

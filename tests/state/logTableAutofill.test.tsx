@@ -982,8 +982,8 @@ describe('memory service log table fill', () => {
       expect(requiredSheets.includes('EXPLORATION_Map_Data')).toBe(false);
       expect(requiredSheets.includes('COMBAT_Map_Visuals')).toBe(false);
       const stateTasks = stateInputs.map((payload: any) => payload?.填表任务 || {});
-      expect(stateTasks.some((task: any) => Number(task?.maxConcurrentSheets) === 10)).toBe(true);
-      expect(stateTasks.some((task: any) => Number(task?.maxConcurrentBatches) === 5)).toBe(true);
+      expect(stateTasks.some((task: any) => Number(task?.maxConcurrentGroups) === 3)).toBe(true);
+      expect(stateTasks.some((task: any) => task?.mode === 'semantic-group')).toBe(true);
     });
   });
 

@@ -201,7 +201,7 @@ export const MobileMapView: React.FC<MobileMapViewProps> = (props) => {
       ...(props.worldMap || {})
   };
   const macroLocations = mapData.macroLocations || [];
-  const midLocations = mapData.midLocations || [];
+  const midLocations: MapMidLocation[] = Array.isArray(mapData.midLocations) ? mapData.midLocations as MapMidLocation[] : [];
   const macroCandidates = useMemo(() => {
       const withChildren = macroLocations.filter(macro => midLocations.some(mid => mid.parentId === macro.id));
       return withChildren.length > 0 ? withChildren : macroLocations;

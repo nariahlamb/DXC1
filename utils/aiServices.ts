@@ -1,5 +1,5 @@
 import { AppSettings, GameState } from "../types";
-import { P_NPC_BACKLINE, P_WORLD_SERVICE, P_LOOT_SYSTEM, P_NPC_MEMORY, P_DYN_MAP } from "../prompts";
+import { P_NPC_BACKLINE, P_WORLD_SERVICE, P_LOOT_SYSTEM, P_STATE_FILL_GUIDE, P_NPC_MEMORY, P_DYN_MAP } from "../prompts";
 import { extractServiceCommands } from "./aiJson";
 import { dispatchAIRequest, resolveRequestTimeoutMs, resolveServiceConfig } from "./aiDispatch";
 import { executeWithRetry, isRetryableServiceError } from "./aiRetry";
@@ -22,7 +22,7 @@ export const SERVICE_ROLE_RULES: Record<string, string> = {
     world: '职责：世界动态更新（头条新闻、传闻、神会、世界事件、下次更新回合）+ 探索地图结构（upsert_exploration_map）。',
     memory: '职责：在主叙事完成后异步填写 LOG_Summary + LOG_Outline（必须成对）。禁止修改其他业务表。',
     phone: '职责：智能终端消息与通知生成。',
-    state: '职责：通用状态更新（地点/时间/任务/背包/剧情/NPC/手机/论坛/世界动态等）。必须使用表格命令写入，不允许 path 指令。经济变化必须使用 apply_econ_delta 或 append_econ_ledger。禁止输出叙事文本。',
+    state: '职责：通用状态更新填表服务——你的核心能力是语义推断。你必须通读叙事，主动识别所有隐含的游戏状态变化（新NPC出现、金钱交换、物品获得/消耗、地点/时间变化、任务进展等），并为每一项变化生成对应的表格命令。不允许因"不确定"而跳过——叙事中已发生的事实必须被记录。必须使用表格命令写入，不允许 path 指令。经济变化必须使用 apply_econ_delta。禁止输出叙事文本。',
     story: '职责：主叙事（仅供参考，微服务不应调用）。'
 };
 
@@ -50,8 +50,8 @@ const resolveServicePrompt = (serviceKey: string, settings: AppSettings): string
     }
     if (serviceKey === 'state') {
         const mod = modules.find(m => m.id === 'sys_loot');
-        if (mod) return mod.isActive === false ? '' : (mod.content || P_LOOT_SYSTEM);
-        return P_LOOT_SYSTEM;
+        const lootContent = mod ? (mod.isActive === false ? '' : (mod.content || P_LOOT_SYSTEM)) : P_LOOT_SYSTEM;
+        return [P_STATE_FILL_GUIDE, lootContent].filter(Boolean).join('\n\n');
     }
     return '';
 };
@@ -232,22 +232,56 @@ export const buildServicePrompt = (serviceKey: string, input: string, gameState:
         : '';
     const stateFillRule = serviceKey === 'state'
         ? [
-            '【State Fill Rules】',
+            '【State Fill Rules — 硬约束】',
+            '',
+            '## 基本职责',
             '1. 你的任务是根据 [服务输入].叙事 与 [服务输入].玩家输入，补齐本回合业务状态表写入。',
             '2. 必须严格遵守 [服务输入].表结构约束（sheetId/primaryKey/requiredColumns/columnsPreview），字段名以约束为准。',
             '2.1 若 [服务输入].填表任务.requiredSheets 存在，则只允许写这些表。',
             '2.2 若 [服务输入].填表任务.targetSheet 存在，则本次只允许输出该单表对应命令，禁止跨表。',
-            '3. 若叙事明确发生了交易、获得物品、任务完成、时间推进、位置变化，禁止返回空命令。',
-            '4. 经济变化一律使用 apply_econ_delta，不得把 delta 写成余额覆盖值。',
-            '5. 禁止输出 LOG_Summary/LOG_Outline 相关命令（该部分由 memory 服务负责）。',
-            '6. 系统审计/映射表（SYS_CommandAudit/SYS_TransactionAudit/SYS_ValidationIssue/SYS_MappingRegistry）禁止写入。',
-            '7. 若 [服务输入].已应用指令 已完整覆盖本回合事实变化，则可以返回空命令避免重复写入。',
-            '8. SYS_GlobalState 硬约束：本回合一旦发生时间/地点/天气/系统通知变化，必须实时写入，禁止延后到下一回合。',
-            '9. SYS_GlobalState 写入硬约束：每次仅允许一条 upsert_sheet_rows 命令，且 value.rows 必须且只能有 1 行（rows.length=1），禁止多行。',
-            '10. 同一行需合并本回合全部全局字段变化（如 当前回合/当前场景/游戏时间/天气状况/系统通知），禁止拆分成多次写入。',
-            '11. 若输出 COMBAT_BattleMap：必须保证地图尺寸可还原（Config 语义或视觉层尺寸），单位坐标为整数网格坐标，禁止像素坐标。',
-            '12. 若输出 COMBAT_Map_Visuals：建议包含 SceneName + VisualJSON + GridSize（如 20x20），并可还原为 set_map_visuals。',
-            '13. 若输出 CHARACTER_Attributes/CHARACTER_Resources：优先完整提供 AC/先攻/速度/属性值/豁免熟练/技能熟练/被动感知/法术位/生命骰/金币。'
+            '',
+            '## ⚠️ 禁止空命令（最高优先级）',
+            '3. 你必须逐条扫描叙事，检查以下事实变化。命中任一就**必须**输出对应命令：',
+            '   a. 叙事中是否有不在 [服务输入].社交 列表中的有名角色说话或互动？→ 必须 upsert_npc 新增',
+            '   b. 叙事中是否有金钱交换（付款/递铜币/放法利/掏钱/买东西 等任何形式）？→ 必须 apply_econ_delta',
+            '   c. 叙事中主角是否获得了物品（接过/收下/购得/拾取）？→ 必须 upsert_sheet_rows(ITEM_Inventory)',
+            '   d. 叙事中是否有时间推进或地点变化？→ 必须 upsert_sheet_rows(SYS_GlobalState)',
+            '   e. 叙事中是否发生了 NPC 互动？→ 必须更新 NPC 记忆/状态',
+            '   f. 叙事中是否有任务接受/进展/完成？→ 必须更新 QUEST_Active',
+            '   以上任一为"是"但你没有输出对应命令 = 严重失职。',
+            '',
+            '## 经济规则',
+            '4. 经济变化一律使用 apply_econ_delta（delta 值，非余额覆盖）。',
+            '4.1 隐式经济行为也要识别："递出铜币"/"把钱放在柜台"/"掏出金币" 等同于支付行为。',
+            '4.2 面额计算：N枚M面额的铜币 = N×M 法利。',
+            '',
+            '## 禁止区域',
+            '5. 禁止输出 LOG_Summary/LOG_Outline 相关命令（由 memory 服务负责）。',
+            '6. 系统审计/映射表(SYS_CommandAudit/SYS_TransactionAudit/SYS_ValidationIssue/SYS_MappingRegistry)禁止写入。',
+            '',
+            '## 重复写入防护',
+            '7. 若 [服务输入].已应用指令 已覆盖某一具体变化，该变化可跳过。',
+            '7.1 但若 已应用指令 为空([])，说明主叙事没有写入任何命令，你必须完整填写所有事实变化，禁止返回空命令。',
+            '7.2 跳过需精确到具体表+字段：已应用指令包含SYS_GlobalState的更新，不代表NPC_Registry也已处理。',
+            '',
+            '## SYS_GlobalState 硬约束',
+            '8. 时间/地点/天气变化必须实时写入，禁止延后。',
+            '9. 每次仅一条 upsert_sheet_rows，rows 只能有 1 行。',
+            '10. 同一行需合并全部全局字段变化。',
+            '',
+            '## NPC 新增硬约束',
+            '11. 叙事中有有名角色说话或互动，且姓名不在社交列表中 → 必须 upsert_npc 新增。',
+            '11.1 id 格式：Char_<英文名或拼音>。至少含 id/姓名/当前状态("在场")/所在位置。',
+            '',
+            '## 物品新增硬约束',
+            '12. 叙事中主角获得物品（接过/收下/买到/拾取）→ 必须 upsert_sheet_rows(ITEM_Inventory)。',
+            '',
+            '## 战斗相关',
+            '13. COMBAT_BattleMap 坐标为整数网格坐标。',
+            '14. CHARACTER_Attributes/Resources 优先完整提供核心属性。',
+            '',
+            '## 输出前强制自检',
+            '15. 在输出 tavern_commands 前，逐条对照第3条规则核验。若有遗漏，必须补全后再输出。'
         ].join('\n')
         : '';
     const socialCompatibilityRule = serviceKey === 'social'

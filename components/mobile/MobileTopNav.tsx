@@ -60,7 +60,7 @@ export const MobileTopNav: React.FC<MobileTopNavProps> = ({ time, location, loca
     const mainLocation = locationHierarchy?.mid || locationHierarchy?.macro || location;
 
     return (
-        <div className="h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] bg-black/90 backdrop-blur-xl border-b border-white/10 shadow-lg flex items-center justify-between px-4 shrink-0 z-50 overflow-hidden relative">
+        <div className="h-[calc(3.5rem+env(safe-area-inset-top))] w-full min-w-0 max-w-full pt-[env(safe-area-inset-top)] bg-[#050508]/90 backdrop-blur-3xl shadow-panel-light flex items-center justify-between px-4 shrink-0 z-50 overflow-hidden relative">
             
             {/* Background Tech Details */}
              <div className="absolute inset-0 z-0 opacity-10 pointer-events-none">
@@ -81,8 +81,8 @@ export const MobileTopNav: React.FC<MobileTopNavProps> = ({ time, location, loca
             </div>
 
             {/* Center: Location */}
-            <div className="flex-1 flex flex-col items-center justify-center px-2 overflow-hidden z-10">
-                <span className="text-sm md:text-base font-display font-bold text-white tracking-widest truncate max-w-full drop-shadow-[0_0_5px_rgba(251,191,36,0.3)]">
+            <div className="flex-1 min-w-0 flex flex-col items-center justify-center px-2 overflow-hidden z-10">
+                <span className="text-sm md:text-base font-display font-bold text-parchment-50 tracking-widest truncate max-w-full drop-shadow-[0_0_5px_rgba(251,191,36,0.3)]">
                     {mainLocation}
                 </span>
                 <div className="flex items-center gap-1 mt-0.5">

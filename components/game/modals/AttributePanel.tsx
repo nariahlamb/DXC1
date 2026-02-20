@@ -228,7 +228,9 @@ export const CharacterStatsContent = ({ stats, isHellMode }: { stats: CharacterS
                     </div>
                     <div className="grid grid-cols-2 gap-x-3 sm:gap-x-4 gap-y-1">
                         {Object.entries(stats.身体部位!).map(([part, data]) => (
-                            <BodyPartCompact key={part} label={part} data={data} />
+                            <React.Fragment key={part}>
+                                <BodyPartCompact label={part} data={data} />
+                            </React.Fragment>
                         ))}
                     </div>
                 </section>
@@ -243,8 +245,16 @@ export const CharacterStatsContent = ({ stats, isHellMode }: { stats: CharacterS
                 <div className="flex flex-wrap gap-1.5">
                     {(stats.状态 && stats.状态.length > 0) || (stats.诅咒 && stats.诅咒.length > 0) ? (
                         <>
-                            {stats.状态?.map((b, i) => <StatusEffectBadge key={`b-${i}`} entry={b} variant="buff" />)}
-                            {stats.诅咒?.map((c, i) => <StatusEffectBadge key={`c-${i}`} entry={c} variant="curse" />)}
+                            {stats.状态?.map((b, i) => (
+                                <React.Fragment key={`b-${i}`}>
+                                    <StatusEffectBadge entry={b} variant="buff" />
+                                </React.Fragment>
+                            ))}
+                            {stats.诅咒?.map((c, i) => (
+                                <React.Fragment key={`c-${i}`}>
+                                    <StatusEffectBadge entry={c} variant="curse" />
+                                </React.Fragment>
+                            ))}
                         </>
                     ) : (
                         <div className="w-full py-2 text-center text-[10px] text-zinc-600 italic border border-dashed border-zinc-800 rounded">

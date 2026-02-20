@@ -17,11 +17,12 @@ interface InventoryViewProps {
   publicLoot?: InventoryItem[];
   lootVault?: InventoryItem[];
   initialTab?: 'BACKPACK' | 'PUBLIC_LOOT' | 'LOOT_VAULT';
+  money?: number;
 }
 
 export const InventoryView: React.FC<InventoryViewProps> = ({
   items, equipment, onEquipItem, onUnequipItem, onUseItem, onClose,
-  publicLoot = [], lootVault = [], initialTab = 'BACKPACK'
+  publicLoot = [], lootVault = [], initialTab = 'BACKPACK', money = 0
 }) => {
   const [activeTab, setActiveTab] = useState<'BACKPACK' | 'PUBLIC_LOOT' | 'LOOT_VAULT'>(initialTab);
   const [selectedItem, setSelectedItem] = useState<InventoryItem | null>(null);
@@ -180,7 +181,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                      <div className="flex gap-6">
                         <span className="flex items-center gap-2">
                             <span className="w-1.5 h-1.5 rounded-full bg-accent-gold" />
-                            <span>法利: 0</span>
+                            <span>法利: {money.toLocaleString()}</span>
                         </span>
                         <span className="flex items-center gap-2">
                             <span className={clsx("w-1.5 h-1.5 rounded-full", filteredItems.length > 90 ? "bg-accent-red" : "bg-accent-green")} />

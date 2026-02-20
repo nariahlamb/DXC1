@@ -5,21 +5,19 @@ import type { TavernDBSheetId, TavernDBTableRow, TavernDBTransactionTrace } from
 import { ModalWrapper } from '../../ui/ModalWrapper';
 import { projectGameStateToTavernTables } from '../../../utils/taverndb/tableProjection';
 import { getDomainMappingRegistry } from '../../../utils/taverndb/sheetRegistry';
-import { handleUpsertSheetRows } from '../../../hooks/gameLogic/extendedCommands';
+import { handleDeleteSheetRows, handleUpsertSheetRows } from '../../../hooks/gameLogic/extendedCommands';
+import {
+  collectMemoryAmOrderGuard,
+  getNextAmIndexFromState,
+  normalizeAmIndex,
+  resequenceMemoryAmByRowOrder
+} from '../../../utils/memory/amIndex';
 
 type PairStatus = 'paired' | 'summary-only' | 'outline-only' | 'none';
 
 type LockStatus = {
   rowLocked: boolean;
   cellLockedFields: string[];
-};
-
-const normalizeAmIndex = (value: unknown): string | null => {
-  const text = String(value || '').trim().toUpperCase();
-  if (!text) return null;
-  const matched = text.match(/^AM(\d+)$/);
-  if (!matched) return null;
-  return `AM${Number(matched[1]).toString().padStart(4, '0')}`;
 };
 
 const PairStatusBadge: React.FC<{ status: PairStatus }> = ({ status }) => {
@@ -219,6 +217,12 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
 
     return { summaryStatus, outlineStatus, paired, total };
   }, [summaryTable, outlineTable]);
+  const amOrderGuard = useMemo(() => (
+    collectMemoryAmOrderGuard({
+      日志摘要: gameState.日志摘要,
+      日志大纲: gameState.日志大纲
+    })
+  ), [gameState.日志摘要, gameState.日志大纲]);
 
   const rowLockIndexMap = useMemo(() => {
     const map = new Map<string, LockStatus>();
@@ -308,6 +312,7 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
   const selectedRawIndex = selectedRowView?.rawIndex ?? -1;
 
   const showPairColumn = selectedTable?.id === 'LOG_Summary' || selectedTable?.id === 'LOG_Outline';
+  const isMemoryLogSheet = showPairColumn;
   const selectedSheetMappings = useMemo(() => (
     selectedTable ? (mappingBySheet.get(selectedTable.id) || []) : []
   ), [mappingBySheet, selectedTable]);
@@ -506,11 +511,75 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
     setEditDraft(draft);
   }, [selectedTable, selectedRow, selectedRawIndex]);
 
+  const applyMemoryAmGuard = (next: GameState) => {
+    const resequenceResult = resequenceMemoryAmByRowOrder(next);
+    const summaryIds = new Set(
+      (Array.isArray(next.日志摘要) ? next.日志摘要 : [])
+        .map((row) => normalizeAmIndex((row as any)?.编码索引))
+        .filter((item): item is string => !!item)
+    );
+    const outlineIds = new Set(
+      (Array.isArray(next.日志大纲) ? next.日志大纲 : [])
+        .map((row) => normalizeAmIndex((row as any)?.编码索引))
+        .filter((item): item is string => !!item)
+    );
+    const remapRowId = (sheetId: string, rowId: unknown): string | null => {
+      const normalized = normalizeAmIndex(rowId);
+      if (!normalized) return null;
+      if (sheetId === 'LOG_Summary') {
+        const remapped = resequenceResult.summaryRemap[normalized] || normalized;
+        return summaryIds.has(remapped) ? remapped : null;
+      }
+      if (sheetId === 'LOG_Outline') {
+        const remapped = resequenceResult.outlineRemap[normalized] || normalized;
+        return outlineIds.has(remapped) ? remapped : null;
+      }
+      return normalized;
+    };
+
+    const meta = (next as any)?.__tableMeta;
+    if (meta && typeof meta === 'object') {
+      if (Array.isArray(meta.rowLocks)) {
+        meta.rowLocks = meta.rowLocks
+          .map((lock: any) => {
+            const sheetId = String(lock?.sheetId || '');
+            const nextRowId = remapRowId(sheetId, lock?.rowId);
+            if (!nextRowId) return null;
+            return { ...lock, rowId: nextRowId };
+          })
+          .filter((item: any) => !!item);
+      }
+      if (Array.isArray(meta.cellLocks)) {
+        meta.cellLocks = meta.cellLocks
+          .map((lock: any) => {
+            const sheetId = String(lock?.sheetId || '');
+            const nextRowId = remapRowId(sheetId, lock?.rowId);
+            if (!nextRowId) return null;
+            return { ...lock, rowId: nextRowId };
+          })
+          .filter((item: any) => !!item);
+      }
+    }
+
+    const shadowRows = (next as any)?.__tableRows;
+    if (shadowRows && typeof shadowRows === 'object') {
+      shadowRows.LOG_Summary = Array.isArray(next.日志摘要)
+        ? next.日志摘要.map((row: any) => ({ ...row }))
+        : [];
+      shadowRows.LOG_Outline = Array.isArray(next.日志大纲)
+        ? next.日志大纲.map((row: any) => ({ ...row }))
+        : [];
+    }
+
+    return resequenceResult;
+  };
+
   const handleSaveRowEdit = () => {
     if (!selectedTable || !selectedRow || !onUpdateGameState) return;
     const keyField = sheetPrimaryKeyMap.get(selectedTable.id) || selectedTable.columns[0];
+    const isMemorySheet = selectedTable.id === 'LOG_Summary' || selectedTable.id === 'LOG_Outline';
     const keyRaw = editDraft[keyField];
-    if (String(keyRaw ?? '').trim() === '') {
+    if (!isMemorySheet && String(keyRaw ?? '').trim() === '') {
       setEditError(`主键字段不能为空: ${keyField}`);
       return;
     }
@@ -518,6 +587,9 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
     selectedTable.columns.forEach((column) => {
       rowPayload[column] = parseEditorValue(editDraft[column] ?? '');
     });
+    if (isMemorySheet && keyField) {
+      rowPayload[keyField] = selectedRow[keyField] ?? parseEditorValue(editDraft[keyField] ?? '');
+    }
 
     let writeError = '';
     onUpdateGameState((prev) => {
@@ -530,6 +602,9 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
         writeError = result.error || '保存失败';
         return prev;
       }
+      if (isMemorySheet) {
+        applyMemoryAmGuard(next);
+      }
       return next;
     });
 
@@ -539,6 +614,112 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
     }
     setEditError('');
     setEditing(false);
+  };
+
+  const handleCreateMemoryEntry = () => {
+    if (!onUpdateGameState) return;
+    let writeError = '';
+    onUpdateGameState((prev) => {
+      const next = structuredClone(prev);
+      const nextIndex = getNextAmIndexFromState(next);
+      const baseTurn = Math.max(0, Math.floor(Number(next.回合数 || 0)));
+      const baseDate = String(next.当前日期 || '1000-01-01').trim();
+      const baseTimeText = String(next.游戏时间 || '').trim();
+      const absoluteTime = /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}$/.test(baseTimeText)
+        ? baseTimeText
+        : `${baseDate} ${baseTimeText || '00:00'}`;
+      const timeSpan = `${absoluteTime}—${absoluteTime}`;
+
+      const summaryResult = handleUpsertSheetRows(next, {
+        sheetId: 'LOG_Summary',
+        rows: [{
+          回合: baseTurn,
+          时间: absoluteTime,
+          摘要: '待补充',
+          时间跨度: timeSpan,
+          地点: String(next.当前地点 || '未知地点'),
+          纪要: '待补充',
+          重要对话: '',
+          编码索引: nextIndex
+        }]
+      });
+      if (!summaryResult.success) {
+        writeError = summaryResult.error || '新增总结条目失败';
+        return prev;
+      }
+
+      const outlineResult = handleUpsertSheetRows(next, {
+        sheetId: 'LOG_Outline',
+        rows: [{
+          章节: `第${Math.max(1, baseTurn)}回`,
+          标题: '待补充',
+          开始回合: baseTurn,
+          结束回合: baseTurn,
+          编码索引: nextIndex,
+          时间跨度: timeSpan,
+          大纲: '待补充',
+          事件列表: ['待补充']
+        }]
+      });
+      if (!outlineResult.success) {
+        writeError = outlineResult.error || '新增大纲条目失败';
+        return prev;
+      }
+
+      applyMemoryAmGuard(next);
+      return next;
+    });
+
+    if (writeError) {
+      setEditError(writeError);
+      return;
+    }
+    setEditError('');
+    setEditing(false);
+  };
+
+  const handleDeleteMemoryEntry = () => {
+    if (!selectedAmRowId || !onUpdateGameState) return;
+    let writeError = '';
+    onUpdateGameState((prev) => {
+      const next = structuredClone(prev);
+      const summaryResult = handleDeleteSheetRows(next, {
+        sheetId: 'LOG_Summary',
+        rowIds: [selectedAmRowId]
+      });
+      if (!summaryResult.success) {
+        writeError = summaryResult.error || '删除总结条目失败';
+        return prev;
+      }
+      const outlineResult = handleDeleteSheetRows(next, {
+        sheetId: 'LOG_Outline',
+        rowIds: [selectedAmRowId]
+      });
+      if (!outlineResult.success) {
+        writeError = outlineResult.error || '删除大纲条目失败';
+        return prev;
+      }
+      applyMemoryAmGuard(next);
+      return next;
+    });
+
+    if (writeError) {
+      setEditError(writeError);
+      return;
+    }
+    setEditError('');
+    setEditing(false);
+    setSelectedRowCursor(0);
+  };
+
+  const handleRepairAmOrder = () => {
+    if (!onUpdateGameState) return;
+    onUpdateGameState((prev) => {
+      const next = structuredClone(prev);
+      applyMemoryAmGuard(next);
+      return next;
+    });
+    setEditError('');
   };
 
   const updateLockMeta = (updater: (meta: any) => any) => {
@@ -662,6 +843,21 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
             </div>
           </div>
         </div>
+        {amOrderGuard.hasIssues && (
+          <div className="rounded-sm border border-amber-700/40 bg-amber-900/20 px-3 py-2 flex items-center justify-between gap-2 shrink-0">
+            <div className="text-[10px] text-amber-200">
+              AM顺序防护检测到偏移: summary {amOrderGuard.summaryOutOfOrder} / outline {amOrderGuard.outlineOutOfOrder} / pair {amOrderGuard.pairOutOfOrder}
+            </div>
+            <button
+              type="button"
+              onClick={handleRepairAmOrder}
+              disabled={!onUpdateGameState}
+              className="px-2 py-1 text-[10px] rounded-sm border border-amber-600 text-amber-200 disabled:text-zinc-500 disabled:border-zinc-700 hover:border-amber-400"
+            >
+              一键修复AM顺序
+            </button>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 xl:grid-cols-[220px_1fr_300px] gap-3 flex-1 min-h-0">
         <div className="bg-zinc-900/60 border border-zinc-800 rounded-sm overflow-hidden flex flex-col min-h-0">
@@ -1015,6 +1211,26 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <div className="text-[9px] uppercase tracking-wide text-zinc-500">Row Edit</div>
                       <div className="flex items-center gap-1.5">
+                        {isMemoryLogSheet && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={handleCreateMemoryEntry}
+                              disabled={!onUpdateGameState}
+                              className="px-2 py-1 text-[10px] rounded-sm border border-emerald-700 text-emerald-300 disabled:text-zinc-600 disabled:border-zinc-800 hover:border-emerald-500"
+                            >
+                              新增条目
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleDeleteMemoryEntry}
+                              disabled={!onUpdateGameState || !selectedAmRowId}
+                              className="px-2 py-1 text-[10px] rounded-sm border border-red-700 text-red-300 disabled:text-zinc-600 disabled:border-zinc-800 hover:border-red-500"
+                            >
+                              删当前条目
+                            </button>
+                          </>
+                        )}
                         {!editing ? (
                           <button
                             type="button"
@@ -1059,6 +1275,7 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
                     {editing && (
                       <div className="text-[10px] text-zinc-500">
                         保存会通过 `upsert_sheet_rows` 回写到表与对应模块状态。
+                        {isMemoryLogSheet ? ' LOG表会自动执行 AMxxx+1 防护。' : ''}
                       </div>
                     )}
                   </div>
@@ -1070,10 +1287,14 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
                       <textarea
                         value={editDraft[column] ?? ''}
                         onChange={(event) => setEditDraft((prev) => ({ ...prev, [column]: event.target.value }))}
-                        className="w-full min-h-[48px] bg-black/50 border border-zinc-700 text-zinc-200 text-[11px] px-2 py-1 rounded-sm outline-none focus:border-zinc-500 whitespace-pre-wrap"
+                        readOnly={isMemoryLogSheet && column === '编码索引'}
+                        className={`w-full min-h-[48px] bg-black/50 border border-zinc-700 text-zinc-200 text-[11px] px-2 py-1 rounded-sm outline-none whitespace-pre-wrap ${isMemoryLogSheet && column === '编码索引' ? 'opacity-70 cursor-not-allowed border-zinc-800' : 'focus:border-zinc-500'}`}
                       />
                     ) : (
                       <div className="text-[11px] text-zinc-200 whitespace-pre-wrap break-all">{String(selectedRow[column] ?? '-')}</div>
+                    )}
+                    {editing && isMemoryLogSheet && column === '编码索引' && (
+                      <div className="text-[10px] text-zinc-500 mt-1">该字段受 AM 顺序防护控制，新增/删除会自动重排。</div>
                     )}
                   </div>
                 ))}

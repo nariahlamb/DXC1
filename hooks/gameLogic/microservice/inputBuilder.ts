@@ -23,8 +23,7 @@ export type ServiceInputBuilderContext = {
   isMemoryParallelBySheetEnabled: () => boolean;
   resolveStateRequiredSheets: (stateSnapshot?: GameState, systemSettings?: any) => string[];
   buildStateSheetGuide: (requiredSheets: string[]) => any[];
-  stateFillBatchSize: number;
-  stateFillMaxConcurrentBatches: number;
+  stateFillMaxConcurrentGroups: number;
 };
 
 export const createServiceInputBuilder = (ctx: ServiceInputBuilderContext) => {
@@ -207,8 +206,7 @@ export const createServiceInputBuilder = (ctx: ServiceInputBuilderContext) => {
         socialBrief,
         requiredSheets,
         stateSheetGuide: ctx.buildStateSheetGuide(requiredSheets),
-        maxConcurrentSheets: ctx.stateFillBatchSize,
-        maxConcurrentBatches: ctx.stateFillMaxConcurrentBatches
+        maxConcurrentGroups: ctx.stateFillMaxConcurrentGroups
       });
       Object.assign(payload, statePayload);
     } else {

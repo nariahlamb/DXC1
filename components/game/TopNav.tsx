@@ -74,7 +74,7 @@ export const TopNav: React.FC<TopNavProps> = ({
   return (
     <div className="w-full relative z-[60] shrink-0 pointer-events-none">
         {/* Dynamic HUD Bar - Increased to h-16 for better vertical spacing */}
-        <div className="bg-black/80 backdrop-blur-md border-b border-white/10 h-16 flex items-center justify-between px-6 pointer-events-auto shadow-lg relative overflow-hidden">
+        <div className="bg-[#050508]/80 backdrop-blur-3xl shadow-panel-light h-16 flex items-center justify-between px-6 pointer-events-auto relative overflow-hidden">
             
             {/* Background Tech Lines */}
             <div className="absolute inset-0 z-0 opacity-20 pointer-events-none">
@@ -86,7 +86,7 @@ export const TopNav: React.FC<TopNavProps> = ({
             {/* Left: Status Module */}
             <div className="flex items-center h-full relative z-10">
                 {/* Time HUD */}
-                <div className="flex items-center bg-white/5 rounded-md px-4 py-2 border border-white/5 group hover:border-white/20 transition-colors mr-3">
+                <div className="flex items-center bg-white/[0.03] rounded-md px-4 py-2 shadow-inner-glow hover:bg-white/[0.08] transition-all mr-3">
                     <div className="mr-3 flex flex-col items-end leading-none">
                         <span className="text-xs text-white/40 font-mono tracking-wider mb-1">{dayStr}</span>
                         <span className="text-xl font-display font-bold text-amber-500 tracking-widest tabular-nums leading-none">{timeStr}</span>
@@ -117,7 +117,7 @@ export const TopNav: React.FC<TopNavProps> = ({
                      <div className="flex flex-col items-center justify-center">
                          <div className="flex items-center gap-2 mb-1">
                              <MapPin size={16} className="text-amber-500" />
-                             <span className="text-lg md:text-xl font-display font-bold text-white tracking-[0.2em] uppercase drop-shadow-[0_0_10px_rgba(251,191,36,0.2)] leading-none">
+                             <span className="text-lg md:text-xl font-display font-bold text-parchment-50 tracking-[0.2em] uppercase drop-shadow-[0_0_10px_rgba(251,191,36,0.2)] leading-none">
                                 {mainLocation}
                              </span>
                          </div>
@@ -143,14 +143,14 @@ export const TopNav: React.FC<TopNavProps> = ({
 
             {/* Right: Actions Module */}
             <div className="flex items-center gap-1 relative z-10">
-                <div className="bg-black/40 rounded-full p-1.5 border border-white/5 flex items-center gap-1 backdrop-blur-sm">
+                <div className="bg-black/40 rounded-full p-1.5 shadow-inner-glow flex items-center gap-1 backdrop-blur-md">
                     <BaseButton
                         variant="ghost"
                         size="icon"
                         onClick={onManualMapUpdate}
                         disabled={!onManualMapUpdate || isMapUpdating}
                         title={isMapUpdating ? "Updating..." : "Refresh Map"}
-                        className={`w-9 h-9 rounded-full hover:bg-white/10 text-white/70 hover:text-white transition-all ${isMapUpdating ? "animate-spin text-amber-500" : ""}`}
+                        className={`w-9 h-9 rounded-full hover:bg-white/10 text-parchment-100 hover:text-parchment-50 transition-all ${isMapUpdating ? "animate-spin text-amber-500" : ""}`}
                     >
                         <RefreshCw size={16} />
                     </BaseButton>
@@ -160,7 +160,7 @@ export const TopNav: React.FC<TopNavProps> = ({
                         size="icon"
                         onClick={onToggleCombatUI}
                         title="Toggle Combat HUD"
-                        className={`w-9 h-9 rounded-full transition-all ${enableCombatUI ? "bg-red-500/20 text-red-400 shadow-[0_0_10px_rgba(239,68,68,0.2)] hover:bg-red-500/30" : "hover:bg-white/10 text-white/70 hover:text-white"}`}
+                        className={`w-9 h-9 rounded-full transition-all ${enableCombatUI ? "bg-red-500/20 text-red-400 shadow-[0_0_10px_rgba(239,68,68,0.2)] hover:bg-red-500/30" : "hover:bg-white/10 text-parchment-100 hover:text-parchment-50"}`}
                     >
                         <Swords size={16} />
                     </BaseButton>
@@ -170,7 +170,7 @@ export const TopNav: React.FC<TopNavProps> = ({
                         size="icon"
                         onClick={toggleFullscreen}
                         title="Fullscreen"
-                        className="w-9 h-9 rounded-full hover:bg-white/10 text-white/70 hover:text-white transition-all"
+                        className="w-9 h-9 rounded-full hover:bg-white/10 text-parchment-100 hover:text-parchment-50 transition-all"
                     >
                         {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
                     </BaseButton>

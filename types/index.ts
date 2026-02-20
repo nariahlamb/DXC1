@@ -6,7 +6,6 @@ export * from './enums';
 export * from './extended';
 export * from './gamestate';
 export * from './item';
-export * from './notes';
 export * from './social';
 export * from './story';
 export * from './taverndb';

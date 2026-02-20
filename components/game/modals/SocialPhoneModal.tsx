@@ -975,7 +975,9 @@ export const SocialPhoneModal: React.FC<SocialPhoneModalProps> = ({
 
               <div className="space-y-4 p-4">
                 {visibleMoments.length > 0 ? visibleMoments.map((post) => (
-                  <PostCard key={post.id} post={post} resolvedPlayerName={resolvedPlayerName} />
+                  <React.Fragment key={post.id}>
+                    <PostCard post={post} resolvedPlayerName={resolvedPlayerName} />
+                  </React.Fragment>
                 )) : <EmptyState icon={<Lock size={32} />} text="暂无好友动态" />}
               </div>
             </div>

@@ -41,8 +41,18 @@ const extractQueryTokens = (query: string): string[] => {
   return Array.from(dedupe);
 };
 
+const extractQueryPhrases = (query: string): string[] => {
+  const normalized = normalizeText(query).toLowerCase();
+  if (!normalized) return [];
+  const parts = normalized
+    .split(/[\s,，。！？、;；|/]+/g)
+    .map((part) => part.trim())
+    .filter((part) => part.length >= 4 && !/^am\d{1,6}$/i.test(part));
+  return Array.from(new Set(parts));
+};
+
 const extractAmTokens = (query: string): string[] => {
-  const matches = String(query || '').match(/AM\d{4,}/gi) || [];
+  const matches = String(query || '').match(/AM\d{1,6}/gi) || [];
   const dedupe = new Set<string>();
   matches.forEach((value) => {
     const normalized = normalizeAmIndex(value);
@@ -54,36 +64,77 @@ const extractAmTokens = (query: string): string[] => {
 const scoreEntry = (
   entry: MemoryIndexEntry,
   queryTokens: string[],
-  amTokens: string[]
+  amTokens: string[],
+  queryPhrases: string[]
 ): { score: number; matchedTerms: string[] } => {
   let score = 0;
-  const matchedTerms: string[] = [];
+  const matchedTerms = new Set<string>();
+  const matchedTokenSet = new Set<string>();
   const keywordSet = new Set(entry.keywords.map((keyword) => keyword.toLowerCase()));
   const searchText = entry.searchText.toLowerCase();
+  const locationText = normalizeText(entry.location).toLowerCase();
+  const chapterText = normalizeText(entry.chapter).toLowerCase();
+  const timeSpanText = normalizeText(entry.timeSpan).toLowerCase();
+  const summaryText = normalizeText(entry.summaryText).toLowerCase();
+  const outlineText = normalizeText(entry.outlineText).toLowerCase();
+  const eventText = normalizeText(entry.events.join(' ')).toLowerCase();
 
   amTokens.forEach((amToken) => {
     if (entry.amIndex === amToken) {
       score += 50;
-      matchedTerms.push(amToken);
+      matchedTerms.add(amToken);
     }
   });
 
   queryTokens.forEach((token) => {
     if (keywordSet.has(token)) {
       score += 8;
-      matchedTerms.push(token);
+      matchedTerms.add(token);
+      matchedTokenSet.add(token);
       return;
     }
-    if (searchText.includes(token)) {
+    let matched = false;
+    if (locationText.includes(token)) {
+      score += 7;
+      matched = true;
+    } else if (summaryText.includes(token)) {
+      score += 6;
+      matched = true;
+    } else if (outlineText.includes(token) || eventText.includes(token)) {
+      score += 5;
+      matched = true;
+    } else if (chapterText.includes(token) || timeSpanText.includes(token)) {
       score += 4;
-      matchedTerms.push(token);
+      matched = true;
+    } else if (searchText.includes(token)) {
+      score += 2;
+      matched = true;
+    }
+    if (matched) {
+      matchedTerms.add(token);
+      matchedTokenSet.add(token);
     }
   });
+
+  queryPhrases.forEach((phrase) => {
+    if (!phrase) return;
+    if (summaryText.includes(phrase) || outlineText.includes(phrase) || eventText.includes(phrase)) {
+      score += 3;
+      matchedTerms.add(phrase);
+    }
+  });
+
+  if (queryTokens.length >= 3 && matchedTokenSet.size === 1 && amTokens.length === 0) {
+    score -= 2;
+  }
+  if (queryTokens.length > 0 && matchedTokenSet.size === queryTokens.length) {
+    score += 2;
+  }
 
   if (entry.source === 'paired') score += 2;
   if (entry.turn > 0) score += Math.min(8, entry.turn / 100);
 
-  return { score, matchedTerms: Array.from(new Set(matchedTerms)) };
+  return { score, matchedTerms: Array.from(matchedTerms) };
 };
 
 export const retrieveMemoryByQuery = (
@@ -95,6 +146,7 @@ export const retrieveMemoryByQuery = (
   const normalizedQuery = normalizeText(query);
   const queryTokens = extractQueryTokens(normalizedQuery);
   const amTokens = extractAmTokens(normalizedQuery);
+  const queryPhrases = extractQueryPhrases(normalizedQuery);
   const hasQuery = queryTokens.length > 0 || amTokens.length > 0;
   const sourceFilter = Array.isArray(options.sourceFilter) && options.sourceFilter.length > 0
     ? new Set(options.sourceFilter)
@@ -103,7 +155,7 @@ export const retrieveMemoryByQuery = (
   const hits = indexEntries
     .filter((entry) => !sourceFilter || sourceFilter.has(entry.source))
     .map((entry) => {
-      const scored = scoreEntry(entry, queryTokens, amTokens);
+      const scored = scoreEntry(entry, queryTokens, amTokens, queryPhrases);
       return {
         entry,
         score: scored.score,

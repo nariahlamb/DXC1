@@ -194,3 +194,99 @@ export const collectIndexedLogPairingIssues = (
 
   return { missingOutline, missingSummary };
 };
+
+export interface MemoryAmOrderGuard {
+  summaryOutOfOrder: number;
+  outlineOutOfOrder: number;
+  pairOutOfOrder: number;
+  hasIssues: boolean;
+}
+
+const asMutableRow = (value: unknown): Record<string, any> | null => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  return value as Record<string, any>;
+};
+
+const expectedAmByRow = (index: number): string => formatAmIndex(index + 1);
+
+export const collectMemoryAmOrderGuard = (
+  state: Pick<GameState, '日志摘要' | '日志大纲'>
+): MemoryAmOrderGuard => {
+  const summaries = Array.isArray(state.日志摘要) ? state.日志摘要 : [];
+  const outlines = Array.isArray(state.日志大纲) ? state.日志大纲 : [];
+  const maxLength = Math.max(summaries.length, outlines.length);
+
+  let summaryOutOfOrder = 0;
+  let outlineOutOfOrder = 0;
+  let pairOutOfOrder = 0;
+
+  for (let index = 0; index < maxLength; index += 1) {
+    const expected = expectedAmByRow(index);
+    const summaryRow = asMutableRow(summaries[index]);
+    const outlineRow = asMutableRow(outlines[index]);
+    const summaryAm = normalizeAmIndex(summaryRow?.编码索引);
+    const outlineAm = normalizeAmIndex(outlineRow?.编码索引);
+
+    if (summaryRow && summaryAm !== expected) summaryOutOfOrder += 1;
+    if (outlineRow && outlineAm !== expected) outlineOutOfOrder += 1;
+    if (summaryRow && outlineRow && summaryAm !== outlineAm) pairOutOfOrder += 1;
+  }
+
+  return {
+    summaryOutOfOrder,
+    outlineOutOfOrder,
+    pairOutOfOrder,
+    hasIssues: summaryOutOfOrder > 0 || outlineOutOfOrder > 0 || pairOutOfOrder > 0
+  };
+};
+
+export interface ResequenceMemoryAmResult {
+  changed: boolean;
+  summaryRemap: Record<string, string>;
+  outlineRemap: Record<string, string>;
+  nextAmIndex: string;
+}
+
+export const resequenceMemoryAmByRowOrder = (
+  state: Pick<GameState, '日志摘要' | '日志大纲'>
+): ResequenceMemoryAmResult => {
+  const summaries = Array.isArray(state.日志摘要) ? state.日志摘要 : [];
+  const outlines = Array.isArray(state.日志大纲) ? state.日志大纲 : [];
+  const maxLength = Math.max(summaries.length, outlines.length);
+  const summaryRemap: Record<string, string> = {};
+  const outlineRemap: Record<string, string> = {};
+  let changed = false;
+
+  for (let index = 0; index < maxLength; index += 1) {
+    const expected = expectedAmByRow(index);
+    const summaryRow = asMutableRow(summaries[index]);
+    const outlineRow = asMutableRow(outlines[index]);
+
+    if (summaryRow) {
+      const previous = normalizeAmIndex(summaryRow.编码索引);
+      if (previous && previous !== expected) summaryRemap[previous] = expected;
+      if (previous !== expected) changed = true;
+      summaryRow.编码索引 = expected;
+    }
+
+    if (outlineRow) {
+      const previous = normalizeAmIndex(outlineRow.编码索引);
+      if (previous && previous !== expected) outlineRemap[previous] = expected;
+      if (previous !== expected) changed = true;
+      outlineRow.编码索引 = expected;
+    }
+  }
+
+  return {
+    changed,
+    summaryRemap,
+    outlineRemap,
+    nextAmIndex: formatAmIndex(maxLength + 1)
+  };
+};
+
+export const getNextAmIndexFromState = (
+  state: Pick<GameState, '日志摘要' | '日志大纲'>
+): string => {
+  return formatAmIndex(getMaxAmNumericFromState(state) + 1);
+};

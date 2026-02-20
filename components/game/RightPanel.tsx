@@ -16,7 +16,6 @@ interface RightPanelProps {
     onOpenArchive?: () => void;
 
     onOpenSaveManager: () => void;
-    onOpenNotes: () => void;
     isHellMode?: boolean;
     hasPhone?: boolean;
     phoneProcessing?: boolean;
@@ -44,7 +43,6 @@ export const RightPanel: React.FC<RightPanelProps> = ({
     onOpenPhone,
     onOpenArchive,
     onOpenSaveManager,
-    onOpenNotes,
     isHellMode,
     hasPhone,
     phoneProcessing,
@@ -72,21 +70,21 @@ export const RightPanel: React.FC<RightPanelProps> = ({
           disabled={disabled}
           data-initial-tab={dataTab}
           title={!isExpanded ? label : undefined}
-          className={`w-full flex items-center ${isExpanded ? 'gap-3 px-5' : 'justify-center px-2'} py-3 transition-all group relative overflow-hidden mx-0 mb-1 rounded-sm
+          className={`w-full flex items-center ${isExpanded ? 'gap-3 px-5' : 'justify-center px-2'} py-3 transition-all duration-300 group relative overflow-hidden mx-0 mb-1 rounded-sm active:scale-95
               ${active
-                  ? `${activeBorder} text-slate-100 bg-slate-800 border-l-2 custom-clip-r`
-                  : 'border-transparent text-slate-600 hover:text-cyan-300 hover:bg-slate-900/50'
+                  ? `${activeBorder} text-parchment-50 bg-slate-800 border-l-2 custom-clip-r shadow-[inset_0_0_20px_rgba(0,0,0,0.5)]`
+                  : 'border-transparent text-slate-500 hover:text-cyan-300 hover:bg-white/[0.02]'
               }
               ${disabled ? 'opacity-30 cursor-not-allowed grayscale' : ''}
           `}
           style={active && isExpanded ? { clipPath: 'polygon(0 0, 100% 0, 100% 85%, 95% 100%, 0 100%)' } : {}}
       >
           {active && (
-               <div className={`absolute left-0 top-0 bottom-0 w-1 bg-cyan-500 shadow-[0_0_10px_rgba(6,182,212,0.6)]`} />
+               <div className={`absolute left-0 top-0 bottom-0 w-1 bg-cyan-500 shadow-[0_0_15px_rgba(6,182,212,0.8)]`} />
           )}
           
           <div className="relative flex items-center justify-center shrink-0 w-8 h-8">
-               <span className="opacity-80 group-hover:opacity-100 transition-opacity z-10 relative">{icon}</span>
+               <span className="opacity-80 group-hover:opacity-100 transition-all duration-300 z-10 relative group-hover:scale-110 drop-shadow-md">{icon}</span>
                {processing && (
                    <span className="absolute -bottom-0.5 left-1/2 -translate-x-1/2 h-1.5 w-1.5 rounded-full bg-cyan-400 animate-pulse" />
                )}
@@ -149,13 +147,13 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   );
 
   return (
-    <div className={`h-full relative z-20 m-0 border-l border-white/5 flex flex-col overflow-hidden transition-all duration-300 ease-in-out bg-[#0a0c10]/90 backdrop-blur-sm ${isExpanded ? 'w-full lg:w-64' : 'w-16 lg:w-20'}`}
+    <div className={`h-full relative z-20 m-0 flex flex-col overflow-hidden transition-all duration-300 ease-in-out bg-[#0a0c10]/95 backdrop-blur-3xl shadow-[-10px_0_30px_-10px_rgba(0,0,0,0.8)] ${isExpanded ? 'w-full lg:w-64' : 'w-16 lg:w-20'}`}
          style={{
          }}
     >
 
         {/* Header Summary Widget */}
-        <div className={`bg-[#0e1217] relative overflow-hidden transition-all ${isExpanded ? 'p-5' : 'p-2 py-4'}`}>
+        <div className={`bg-gradient-to-b from-[#0e1217] to-transparent relative overflow-hidden transition-all ${isExpanded ? 'p-5' : 'p-2 py-4'}`}>
             <div className="absolute inset-0 opacity-10 pointer-events-none" style={{
                 backgroundImage: 'linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px)',
                 backgroundSize: '20px 20px'
@@ -242,21 +240,15 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                     active={activeModal === 'ARCHIVE_PANEL'}
                     onClick={() => onOpenArchive && onOpenArchive()}
                 />
-                <NavItem
-                    label="笔记"
-                    icon={<Icons.SysNote size={18}/>}
-                    active={activeModal === 'NOTES'}
-                    onClick={onOpenNotes}
-                />
             </div>
         </div>
 
         {/* Fixed Bottom-Right System Buttons */}
-        <div className={`absolute bottom-0 right-0 left-0 border-t border-white/5 bg-[#0e1217]/95 backdrop-blur-sm ${isExpanded ? 'p-3' : 'p-2'}`}>
+        <div className={`absolute bottom-0 right-0 left-0 border-t border-white/[0.04] bg-[#0a0c10]/95 backdrop-blur-xl ${isExpanded ? 'p-3' : 'p-2'}`}>
             <div className={`grid ${isExpanded ? 'grid-cols-2 gap-2' : 'grid-cols-1 gap-1'}`}>
                 <button
                     onClick={onOpenSaveManager}
-                    className={`flex items-center justify-center gap-2 rounded-md border border-cyan-500/20 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/15 transition-colors ${isExpanded ? 'py-2 px-2 text-xs font-bold' : 'py-2'}`}
+                    className={`flex items-center justify-center gap-2 rounded-md shadow-inner-glow bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20 active:scale-95 transition-all ${isExpanded ? 'py-2 px-2 text-xs font-bold' : 'py-2'}`}
                     title="存档"
                 >
                     <Icons.SysSave size={16} />
@@ -264,7 +256,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 </button>
                 <button
                     onClick={onOpenSettings}
-                    className={`flex items-center justify-center gap-2 rounded-md border border-slate-500/30 bg-slate-700/30 text-slate-200 hover:bg-slate-700/50 transition-colors ${isExpanded ? 'py-2 px-2 text-xs font-bold' : 'py-2'}`}
+                    className={`flex items-center justify-center gap-2 rounded-md shadow-inner-glow bg-slate-700/20 text-slate-300 hover:bg-slate-700/40 active:scale-95 transition-all ${isExpanded ? 'py-2 px-2 text-xs font-bold' : 'py-2'}`}
                     title="系统设置"
                 >
                     <Library size={16} />

@@ -15,16 +15,25 @@
   --color-yorha-bg: #2d2d2a;
   --color-yorha-accent: #dadada;
 
-  --color-quantum-glow: #22d3ee;
+  --color-quantum-glow: #0284c7; /* 深邃化 */
 
   /* Hestia Blue Theme Core */
-  --color-hestia-blue-base: #2563eb;
-  --color-hestia-blue-glow: rgba(37, 99, 235, 0.6);
-  --color-hestia-blue-text: #60a5fa;
+  --color-hestia-blue-base: #0284c7; /* 沉稳的水晶蓝 */
+  --color-hestia-blue-glow: rgba(2, 132, 199, 0.3); /* 极度克制的光晕 */
+  --color-hestia-blue-text: #38bdf8; /* 阅读友好的亮蓝 */
 
   /* Legacy/Dual Support */
-  --color-dungeon-bg: #0a0e14; /* Deep Void */
-  --color-guild-gold: #c5a059; /* Kept for legacy accents */
+  --color-dungeon-bg: #08090C; /* 更极致的深空底色 */
+  --color-guild-gold: #d4af37; /* 古典金 */
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 body {
@@ -32,8 +41,10 @@ body {
   background-color: var(--color-dungeon-bg);
   /* Static noise texture - kept lightweight */
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.03'/%3E%3C/svg%3E");
-  color: #f0f4f8;
+  color: #E2E8F0; /* 采用更不刺眼、高级的秘银白色 */
   overflow-x: hidden;
+  overflow-x: clip;
+  overscroll-behavior-x: none;
   line-height: 1.6;
 }
 
@@ -275,30 +286,22 @@ h6 {
 }
 
 /* 金色光晕效果工具类 */
-/* 金色光晕效果工具类 - 优化后 (Internalize & Tighten) */
+/* 高级内嵌质感光效工具类 (取代廉价外发光) */
 .glow-gold {
-  box-shadow:
-    0 0 5px rgba(251, 191, 36, 0.3),
-    0 0 10px rgba(251, 191, 36, 0.1); /* Refined: Much tighter */
+  box-shadow: inset 0 0 8px rgba(212, 175, 55, 0.15), 0 2px 4px rgba(0, 0, 0, 0.3);
 }
 
 .glow-gold-subtle {
-  box-shadow:
-    0 0 6px rgba(251, 191, 36, 0.2),
-    0 0 12px rgba(251, 191, 36, 0.1);
+  box-shadow: inset 0 0 4px rgba(212, 175, 55, 0.1), 0 1px 2px rgba(0, 0, 0, 0.2);
 }
 
 .text-glow-gold {
   color: var(--color-guild-gold);
-  text-shadow:
-    0 0 6px rgba(251, 191, 36, 0.4),
-    0 0 12px rgba(251, 191, 36, 0.2);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8), 0 0 8px rgba(212, 175, 55, 0.3); /* 强调阴影，减弱发光 */
 }
 
 .text-glow-white {
-  text-shadow:
-    0 0 6px rgba(255, 255, 255, 0.3),
-    0 0 12px rgba(255, 255, 255, 0.15);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8), 0 0 8px rgba(255, 255, 255, 0.15);
 }
 
 /* 增强的玻璃按钮 - 金色变体 */
@@ -461,13 +464,11 @@ h6 {
   -webkit-mask-image: linear-gradient(to bottom, black 80%, transparent 100%);
 }
 
-/* 数值外发光 - 魔法能量感 */
+/* 数值质感 - 魔法铭文纹理 */
 .value-glow {
-  text-shadow:
-    0 0 10px currentColor,
-    0 0 20px currentColor,
-    0 0 30px currentColor;
-  font-weight: 900;
+  text-shadow: 0 2px 4px rgba(0,0,0,0.8), 0 0 8px currentColor;
+  opacity: 0.9;
+  font-weight: 700;
   letter-spacing: 0.05em;
 }
 
@@ -817,61 +818,41 @@ h6 {
   transition: transform 0.4s cubic-bezier(0.68, -0.55, 0.265, 1.55);
 }
 
-/* 魔法水晶球光晕效果 */
+/* 魔法水晶球光晕效果 - 转为深色精密毛玻璃 */
 .crystal-glow {
-  background: rgba(45, 45, 53, 0.8);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 2px solid var(--color-magic-glow-blue);
+  background: rgba(20, 24, 32, 0.85);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(14, 165, 233, 0.3);
   border-radius: 24px;
   box-shadow:
-    0 0 15px rgba(96, 165, 250, 0.2),
-    0 0 30px rgba(96, 165, 250, 0.1),
-    inset 0 0 10px rgba(96, 165, 250, 0.05);
+    inset 0 0 20px rgba(14, 165, 233, 0.1),
+    0 8px 32px rgba(0, 0, 0, 0.6);
 }
 
-/* 品质光晕效果 */
+/* 品质光晕效果 - 转为内发光和暗阴影 */
 .quality-glow-rare {
-  box-shadow:
-    0 0 12px rgba(96, 165, 250, 0.3),
-    0 0 24px rgba(96, 165, 250, 0.15),
-    0 4px 12px rgba(0, 0, 0, 0.3);
-  border: 2px solid rgba(96, 165, 250, 0.5);
+  box-shadow: inset 0 0 12px rgba(96, 165, 250, 0.2), 0 4px 12px rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(96, 165, 250, 0.4);
 }
 
 .quality-glow-epic {
-  box-shadow:
-    0 0 15px rgba(168, 85, 247, 0.35),
-    0 0 30px rgba(168, 85, 247, 0.2),
-    0 6px 16px rgba(0, 0, 0, 0.4);
-  border: 2px solid rgba(168, 85, 247, 0.6);
+  box-shadow: inset 0 0 15px rgba(168, 85, 247, 0.25), 0 4px 16px rgba(0, 0, 0, 0.6);
+  border: 1px solid rgba(168, 85, 247, 0.5);
 }
 
 .quality-glow-legendary {
-  box-shadow:
-    0 0 18px rgba(251, 191, 36, 0.4),
-    0 0 36px rgba(251, 191, 36, 0.25),
-    0 0 54px rgba(251, 191, 36, 0.15),
-    0 8px 20px rgba(0, 0, 0, 0.5);
-  border: 3px solid rgba(251, 191, 36, 0.7);
-  animation: legendary-pulse 2s ease-in-out infinite;
+  box-shadow: inset 0 0 24px rgba(251, 191, 36, 0.3), 0 8px 24px rgba(0, 0, 0, 0.7);
+  border: 1px solid rgba(251, 191, 36, 0.6);
+  animation: legendary-pulse 3s ease-in-out infinite;
 }
 
 @keyframes legendary-pulse {
-  0%,
-  100% {
-    box-shadow:
-      0 0 18px rgba(251, 191, 36, 0.4),
-      0 0 36px rgba(251, 191, 36, 0.25),
-      0 0 54px rgba(251, 191, 36, 0.15),
-      0 8px 20px rgba(0, 0, 0, 0.5);
+  0%, 100% {
+    box-shadow: inset 0 0 20px rgba(251, 191, 36, 0.25), 0 8px 24px rgba(0, 0, 0, 0.7);
   }
   50% {
-    box-shadow:
-      0 0 24px rgba(251, 191, 36, 0.5),
-      0 0 48px rgba(251, 191, 36, 0.35),
-      0 0 72px rgba(251, 191, 36, 0.2),
-      0 8px 20px rgba(0, 0, 0, 0.5);
+    box-shadow: inset 0 0 30px rgba(251, 191, 36, 0.4), 0 8px 24px rgba(0, 0, 0, 0.7);
   }
 }
 
@@ -1263,4 +1244,10 @@ h6 {
     opacity: 1;
     text-shadow: 0 0 15px rgba(251, 191, 36, 1);
   }
+}
+
+/* 铭刻文字效果 - 神之恩惠质感 */
+.text-shadow-engraved {
+  color: #94A3B8; /* 柔和暗色文字 */
+  text-shadow: 0 -1px 1px rgba(0,0,0,0.8), 0 1px 1px rgba(255,255,255,0.05); /* 凹陷雕刻感 */
 }

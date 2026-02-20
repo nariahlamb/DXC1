@@ -137,6 +137,11 @@ const DEFAULT_CONTEXT_MODULES: ContextModuleConfig[] = [
 export const DEFAULT_SETTINGS: AppSettings = {
     backgroundImage: '',
     fontSize: 'medium',
+    readability: {
+        lineHeight: 'normal',
+        contrastMode: 'default',
+        infoDensity: 'balanced'
+    },
     enableActionOptions: true,
     enableStreaming: true,
     enableCombatUI: true,
@@ -197,8 +202,8 @@ const MICROSERVICE_QUEUE_OPTIONS = {
 
 const MEMORY_FILL_BATCH_SIZE_DEFAULT = 5;
 const MEMORY_REQUEST_TIMEOUT_DEFAULT_MS = 20000;
-const STATE_FILL_BATCH_SIZE = 10;
-const STATE_FILL_MAX_CONCURRENT_BATCHES = 5;
+/** ST 对齐: maxConcurrentGroups — 同时并发执行的语义组数上限 */
+const STATE_FILL_MAX_CONCURRENT_GROUPS = 3;
 const MEMORY_FILL_FLUSH_DELAY_DEFAULT_MS = 40;
 
 type MemoryFillJob = {
@@ -4349,6 +4354,153 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         return signals;
     };
 
+    const hasEconomicMutationCommand = (commands: TavernCommand[]): boolean => {
+        if (!Array.isArray(commands) || commands.length === 0) return false;
+        return commands.some((cmd) => {
+            const { action, key } = getCommandActionAndKey(cmd as any);
+            if (action === 'apply_econ_delta' || action === 'append_econ_ledger') return true;
+            if (action === 'upsert_sheet_rows') {
+                const sheetId = String((cmd as any)?.value?.sheetId || '').trim();
+                if (sheetId === 'ECON_Ledger') return true;
+            }
+            return key === 'gameState.角色.法利' || key === 'gameState.眷族.资金';
+        });
+    };
+
+    const inferEconomicDeltaFromLogs = (logs: Array<{ text?: unknown }>): number => {
+        if (!Array.isArray(logs) || logs.length === 0) return 0;
+
+        const digitMap: Record<string, number> = {
+            '零': 0, '〇': 0,
+            '一': 1, '二': 2, '两': 2, '俩': 2,
+            '三': 3, '四': 4, '五': 5,
+            '六': 6, '七': 7, '八': 8, '九': 9
+        };
+        const unitMap: Record<string, number> = {
+            '十': 10,
+            '百': 100,
+            '千': 1000
+        };
+
+        const normalizeToken = (raw: string): string => {
+            return String(raw || '')
+                .replace(/[０-９]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 65248))
+                .replace(/[,，\s]/g, '')
+                .trim();
+        };
+
+        const parseChineseNumber = (raw: string): number | null => {
+            const token = normalizeToken(raw)
+                .replace(/[兩俩]/g, '两')
+                .replace(/[壹]/g, '一')
+                .replace(/[贰貳]/g, '二')
+                .replace(/[叁參]/g, '三')
+                .replace(/[肆]/g, '四')
+                .replace(/[伍]/g, '五')
+                .replace(/[陆陸]/g, '六')
+                .replace(/[柒]/g, '七')
+                .replace(/[捌]/g, '八')
+                .replace(/[玖]/g, '九')
+                .replace(/[拾]/g, '十')
+                .replace(/[佰]/g, '百')
+                .replace(/[仟]/g, '千')
+                .replace(/[萬]/g, '万');
+
+            if (!token) return null;
+            if (token === '半') return 1;
+            if (/^(几|几个|数个|數個|数枚|數枚|若干|一些|少许|少許|多少|多钱|多錢)$/.test(token)) return 3;
+
+            const arabicWithUnit = token.match(/^([0-9]+)(万|千|百)$/);
+            if (arabicWithUnit) {
+                const base = Number(arabicWithUnit[1]);
+                const unit = arabicWithUnit[2] === '万' ? 10000 : arabicWithUnit[2] === '千' ? 1000 : 100;
+                return Number.isFinite(base) && base > 0 ? base * unit : null;
+            }
+
+            const pureArabic = Number(token);
+            if (Number.isFinite(pureArabic) && pureArabic > 0) return Math.floor(pureArabic);
+
+            if (!/[零〇一二三四五六七八九十百千万两]/.test(token)) return null;
+
+            let total = 0;
+            let section = 0;
+            let number = 0;
+            let hasAny = false;
+
+            for (const ch of token) {
+                if (digitMap[ch] !== undefined) {
+                    number = digitMap[ch];
+                    hasAny = true;
+                    continue;
+                }
+                if (unitMap[ch] !== undefined) {
+                    const unit = unitMap[ch];
+                    section += (number || 1) * unit;
+                    number = 0;
+                    hasAny = true;
+                    continue;
+                }
+                if (ch === '万') {
+                    section += number;
+                    total += (section || 1) * 10000;
+                    section = 0;
+                    number = 0;
+                    hasAny = true;
+                    continue;
+                }
+            }
+
+            const value = total + section + number;
+            if (!hasAny || value <= 0) return null;
+            return value;
+        };
+
+        const parseAmount = (raw: string): number | null => {
+            const value = parseChineseNumber(raw);
+            if (value === null || !Number.isFinite(value) || value <= 0) return null;
+            return Math.floor(value);
+        };
+
+        const amountToken = '(?:[0-9][0-9,]*|[０-９][０-９,，]*|[零〇一二三四五六七八九十百千万兩两俩几數数若干半]+|多少|多钱|多錢)';
+        const currencyToken = '(?:法利|金币|金幣|钱|錢|块钱|塊錢|gp|gold(?:\\s*coins?)?)';
+
+        const lossPatterns = [
+            new RegExp(`(?:系统自动[^。\\n；;]*?)?(?:扣除|扣了|扣掉|消费|花费|花了|花掉|支付|付款|支出|付出|买下|买了|购入)[^。\\n；;]*?(${amountToken})\\s*(?:枚|个|袋|點|点)?\\s*${currencyToken}`, 'gi'),
+            new RegExp(`(?:系统自动[^。\\n；;]*?)?(?:扣除|扣了|扣掉|消费|花费|花了|花掉|支付|付款|支出|付出|买下|买了|购入)[^。\\n；;]*?${currencyToken}\\s*(${amountToken})`, 'gi')
+        ];
+        const gainPatterns = [
+            new RegExp(`(?:系统自动[^。\\n；;]*?)?(?:增加|获得|得到|赚到|赚了|收入|入账|发放|返还|退还|补偿|奖励|售出|卖出)[^。\\n；;]*?(${amountToken})\\s*(?:枚|个|袋|點|点)?\\s*${currencyToken}`, 'gi'),
+            new RegExp(`(?:系统自动[^。\\n；;]*?)?(?:增加|获得|得到|赚到|赚了|收入|入账|发放|返还|退还|补偿|奖励|售出|卖出)[^。\\n；;]*?${currencyToken}\\s*(${amountToken})`, 'gi')
+        ];
+
+        let delta = 0;
+        for (const entry of logs) {
+            const text = String(entry?.text || '');
+            if (!text) continue;
+
+            const seen = new Set<string>();
+            const apply = (patterns: RegExp[], sign: 1 | -1) => {
+                for (const pattern of patterns) {
+                    for (const match of text.matchAll(pattern)) {
+                        const start = Number(match.index ?? -1);
+                        const key = `${start}:${match[0]}:${sign}`;
+                        if (seen.has(key)) continue;
+                        seen.add(key);
+                        const amount = parseAmount(String(match[1] || ''));
+                        if (amount && amount > 0) {
+                            delta += sign * amount;
+                        }
+                    }
+                }
+            };
+
+            apply(lossPatterns, -1);
+            apply(gainPatterns, 1);
+        }
+
+        return delta;
+    };
+
     type StoryTableOwnedStripResult = {
         commands: TavernCommand[];
         blockedMemoryLogWrites: number;
@@ -4878,8 +5030,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         isMemoryParallelBySheetEnabled,
         resolveStateRequiredSheets,
         buildStateSheetGuide: (requiredSheets) => buildStateSheetGuide(requiredSheets as StateTargetSheet[]),
-        stateFillBatchSize: STATE_FILL_BATCH_SIZE,
-        stateFillMaxConcurrentBatches: STATE_FILL_MAX_CONCURRENT_BATCHES
+        stateFillMaxConcurrentGroups: STATE_FILL_MAX_CONCURRENT_GROUPS
     });
 
     const parseMemoryInputPayload = (input: string): Record<string, any> | null => {
@@ -5654,6 +5805,64 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         };
     };
 
+    // ═══════════════════════════════════════════════════════════════
+    // ██ 语义分组定义 — 对齐 SillyTavern 数据库脚本分组策略       ██
+    // ██ ST: 按 (indices + batchSize) 分组 → DXC: 按语义域分组     ██
+    // ═══════════════════════════════════════════════════════════════
+    const STATE_SEMANTIC_GROUPS: { groupId: string; label: string; sheets: StateTargetSheet[] }[] = [
+        {
+            groupId: 'core',
+            label: '全局状态',
+            sheets: ['SYS_GlobalState'] as StateTargetSheet[]
+        },
+        {
+            groupId: 'social',
+            label: 'NPC与社交',
+            sheets: ['NPC_Registry', 'NPC_RelationshipEvents', 'NPC_LocationTrace', 'NPC_InteractionLog', 'FACTION_Standing'] as StateTargetSheet[]
+        },
+        {
+            groupId: 'economy',
+            label: '经济与背包',
+            sheets: ['ECON_Ledger', 'ITEM_Inventory'] as StateTargetSheet[]
+        },
+        {
+            groupId: 'quest',
+            label: '任务与剧情',
+            sheets: ['QUEST_Active', 'QUEST_Objectives', 'QUEST_ProgressLog', 'CONTRACT_Registry', 'STORY_Mainline', 'STORY_Triggers', 'STORY_Milestones'] as StateTargetSheet[]
+        },
+        {
+            groupId: 'combat',
+            label: '战斗',
+            sheets: ['COMBAT_Encounter', 'DICE_Pool'] as StateTargetSheet[]
+        },
+        {
+            groupId: 'character',
+            label: '角色属性',
+            sheets: ['CHARACTER_Registry', 'CHARACTER_Attributes', 'CHARACTER_Resources', 'SKILL_Library', 'CHARACTER_Skills', 'FEAT_Library', 'CHARACTER_Feats'] as StateTargetSheet[]
+        },
+        {
+            groupId: 'world',
+            label: '世界动态',
+            sheets: ['WORLD_News', 'WORLD_Rumors', 'WORLD_Denatus', 'WORLD_WarGame', 'WORLD_NpcTracking'] as StateTargetSheet[]
+        },
+        {
+            groupId: 'phone',
+            label: '手机与社交媒体',
+            sheets: ['PHONE_Device', 'PHONE_Contacts', 'PHONE_Threads', 'PHONE_Messages', 'PHONE_Pending', 'PHONE_Moments'] as StateTargetSheet[]
+        },
+        {
+            groupId: 'forum',
+            label: '论坛',
+            sheets: ['FORUM_Boards', 'FORUM_Posts', 'FORUM_Replies'] as StateTargetSheet[]
+        },
+        {
+            groupId: 'ui',
+            label: 'UI选项',
+            sheets: ['UI_ActionOptions'] as StateTargetSheet[]
+        }
+    ];
+
+
     const runStateParallelBySheet = async (
         input: string,
         stateSnapshot: GameState
@@ -5665,17 +5874,10 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         const targetSheets = rawSheets
             .map((item: unknown) => String(item || '').trim())
             .filter((item): item is StateTargetSheet => isStateTargetSheet(item));
-        const uniqueSheets: StateTargetSheet[] = Array.from(new Set(targetSheets));
-        const sheetBatchSize = Math.max(
-            1,
-            Math.floor(Number(payload?.填表任务?.maxConcurrentSheets || STATE_FILL_BATCH_SIZE))
-        );
-        const maxConcurrentBatches = Math.max(
-            1,
-            Math.floor(Number(payload?.填表任务?.maxConcurrentBatches || STATE_FILL_MAX_CONCURRENT_BATCHES))
-        );
+        const requiredSheetSet = new Set<StateTargetSheet>(targetSheets);
 
-        if (uniqueSheets.length <= 1) {
+        // ── 小于等于 1 张表：直接单次请求 ──
+        if (requiredSheetSet.size <= 1) {
             const fallback = await generateServiceCommands('state', input, stateSnapshot, settings);
             return {
                 tavern_commands: Array.isArray(fallback.tavern_commands) ? fallback.tavern_commands as TavernCommand[] : [],
@@ -5684,14 +5886,54 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             };
         }
 
+        // ── ST 对齐: 按语义域分组，仅保留 requiredSheets 中实际存在的组 ──
+        const activeGroups: { groupId: string; label: string; sheets: StateTargetSheet[] }[] = [];
+        const assignedSheets = new Set<StateTargetSheet>();
+
+        for (const group of STATE_SEMANTIC_GROUPS) {
+            const matchingSheets = group.sheets.filter(s => requiredSheetSet.has(s));
+            if (matchingSheets.length > 0) {
+                activeGroups.push({ groupId: group.groupId, label: group.label, sheets: matchingSheets });
+                matchingSheets.forEach(s => assignedSheets.add(s));
+            }
+        }
+
+        // 收集未被任何语义组覆盖的表（兜底：归入 core 或新建 misc 组）
+        const unassigned = Array.from(requiredSheetSet).filter(s => !assignedSheets.has(s));
+        if (unassigned.length > 0) {
+            const coreGroup = activeGroups.find(g => g.groupId === 'core');
+            if (coreGroup) {
+                coreGroup.sheets.push(...unassigned);
+            } else {
+                activeGroups.push({ groupId: 'misc', label: '其他', sheets: unassigned });
+            }
+        }
+
+        // ── 只有 1 个组：单次请求即可 ──
+        if (activeGroups.length <= 1) {
+            const fallback = await generateServiceCommands('state', input, stateSnapshot, settings);
+            return {
+                tavern_commands: Array.isArray(fallback.tavern_commands) ? fallback.tavern_commands as TavernCommand[] : [],
+                rawResponse: fallback.rawResponse || '',
+                repairNote: fallback.repairNote
+            };
+        }
+
+        // ── ST 对齐: maxConcurrentGroups 分批并发 ──
+        const maxConcurrentGroups = Math.max(
+            1,
+            Math.floor(Number(payload?.填表任务?.maxConcurrentGroups || STATE_FILL_MAX_CONCURRENT_GROUPS))
+        );
+
+        pushDebugToast('MS STATE', `semantic-groups=${activeGroups.length}(${activeGroups.map(g => g.groupId).join(',')}), concurrency=${maxConcurrentGroups}`);
+
         const mergedCommands: TavernCommand[] = [];
         const rawParts: string[] = [];
         const repairNotes: string[] = [];
-        const sheetBatches: StateTargetSheet[][] = [];
-        for (let start = 0; start < uniqueSheets.length; start += sheetBatchSize) {
-            sheetBatches.push(uniqueSheets.slice(start, start + sheetBatchSize));
-        }
-        const runStateSheetBatch = async (batchSheets: StateTargetSheet[]) => {
+        const failedGroups: string[] = [];
+
+        // ── 构建单组 AI 请求 (对齐 ST 的 processUpdates_ACU per group) ──
+        const runSemanticGroupBatch = async (group: { groupId: string; label: string; sheets: StateTargetSheet[] }) => {
             const scopedPayload = payload ? structuredClone(payload) : null;
             if (scopedPayload) {
                 const existingTask = scopedPayload.填表任务 && typeof scopedPayload.填表任务 === 'object'
@@ -5699,45 +5941,55 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     : {};
                 scopedPayload.填表任务 = {
                     ...existingTask,
-                    requiredSheets: batchSheets,
+                    requiredSheets: group.sheets,
                     targetSheet: undefined,
                     allowParallelGeneration: true,
-                    commitPolicy: 'serial'
+                    commitPolicy: 'serial',
+                    semanticGroup: group.groupId,
+                    semanticLabel: group.label
                 };
                 const sheetGuide = scopedPayload.表结构约束 && typeof scopedPayload.表结构约束 === 'object'
                     ? (scopedPayload.表结构约束 as Record<string, unknown>)
                     : null;
                 if (sheetGuide) {
-                    sheetGuide.sheets = buildStateSheetGuide(batchSheets);
+                    // 只提供本组的表结构，减少 AI 认知负担
+                    sheetGuide.sheets = buildStateSheetGuide(group.sheets);
                 }
             }
             const scopedInput = scopedPayload ? JSON.stringify(scopedPayload) : input;
             const result = await generateServiceCommands('state', scopedInput, stateSnapshot, settings);
-            return { batchSheets, result };
+            return { group, result };
         };
-        for (let start = 0; start < sheetBatches.length; start += maxConcurrentBatches) {
-            const batchGroup = sheetBatches.slice(start, start + maxConcurrentBatches);
-            const groupResults = await Promise.allSettled(batchGroup.map((batch) => runStateSheetBatch(batch)));
+
+        // ── ST 对齐: 分批执行，每批 maxConcurrentGroups 个组 ──
+        for (let start = 0; start < activeGroups.length; start += maxConcurrentGroups) {
+            const chunk = activeGroups.slice(start, start + maxConcurrentGroups);
+            const groupResults = await Promise.allSettled(chunk.map(g => runSemanticGroupBatch(g)));
+
             for (const groupItem of groupResults) {
-                if (groupItem.status !== 'fulfilled') continue;
-                const { batchSheets, result } = groupItem.value;
-                rawParts.push(`[${batchSheets.join(',')}] ${result.rawResponse || ''}`.trim());
-                if (result.repairNote) repairNotes.push(`[${batchSheets.join(',')}]:${result.repairNote}`);
+                if (groupItem.status !== 'fulfilled') {
+                    const failedIdx = groupResults.indexOf(groupItem);
+                    const failedGroup = chunk[failedIdx];
+                    if (failedGroup) failedGroups.push(failedGroup.groupId);
+                    continue;
+                }
+                const { group, result } = groupItem.value;
+                rawParts.push(`[${group.groupId}:${group.sheets.join(',')}] ${result.rawResponse || ''}`.trim());
+                if (result.repairNote) repairNotes.push(`[${group.groupId}]:${result.repairNote}`);
+
+                // ST 对齐: 过滤命令，仅保留本组目标表的命令
                 const filtered = filterStateCommandsBySheetSet(
                     Array.isArray(result.tavern_commands) ? result.tavern_commands as TavernCommand[] : [],
-                    new Set<StateTargetSheet>(batchSheets)
+                    new Set<StateTargetSheet>(group.sheets)
                 );
                 mergedCommands.push(...filtered);
             }
         }
 
-        if (mergedCommands.length === 0) {
-            const fallback = await generateServiceCommands('state', input, stateSnapshot, settings);
-            return {
-                tavern_commands: Array.isArray(fallback.tavern_commands) ? fallback.tavern_commands as TavernCommand[] : [],
-                rawResponse: fallback.rawResponse || '',
-                repairNote: fallback.repairNote
-            };
+        // ── ST 对齐: 报告失败组（不回退到全量请求）──
+        if (failedGroups.length > 0) {
+            pushDebugToast('MS STATE', `failed-groups=${failedGroups.length}/${activeGroups.length}: ${failedGroups.join(',')}`);
+            repairNotes.push(`failed-groups(${failedGroups.join(',')})`);
         }
 
         return {
@@ -5745,7 +5997,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             rawResponse: rawParts.join('\n\n'),
             repairNote: repairNotes.length > 0
                 ? repairNotes.join(' | ')
-                : `parallel-by-sheet(state=${uniqueSheets.length},sheetBatch=${sheetBatchSize},parallelBatches=${maxConcurrentBatches})`
+                : `semantic-parallel(groups=${activeGroups.length},concurrent=${maxConcurrentGroups},commands=${mergedCommands.length})`
         };
     };
 
@@ -5834,7 +6086,8 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                     let next = processed.newState;
                     let appliedFallbacks: string[] = [];
                     let memoryPairRejected = false;
-                    if (serviceKey === 'memory' && !processed.rolledBack) {
+                    const isSingleSheetTarget = typeof input === 'string' && input.includes('"targetSheet":');
+                    if (serviceKey === 'memory' && !processed.rolledBack && !isSingleSheetTarget) {
                         const beforePairingIssues = collectIndexedLogPairingIssues({
                             日志摘要: prev.日志摘要 as any,
                             日志大纲: prev.日志大纲 as any
@@ -5853,13 +6106,13 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                             const guardLog: LogEntry = {
                                 id: generateLegacyId(),
                                 sender: '系统',
-                                text: `记忆填表已回滚：检测到未配对 AM（missingOutline=${introducedMissingOutline.length}, missingSummary=${introducedMissingSummary.length}）。`,
+                                text: `警告：检测到未配对 AM（缺大纲=${introducedMissingOutline.length}, 缺摘要=${introducedMissingSummary.length}）。自动放行，但建议关注。`,
                                 timestamp: Date.now(),
                                 type: 'system'
                             };
                             next = {
-                                ...prev,
-                                日志: [...(prev.日志 || []), guardLog]
+                                ...next,
+                                日志: [...(next.日志 || []), guardLog]
                             };
                         }
                     }
@@ -7137,6 +7390,12 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         return text.length > max ? `${text.slice(0, max)}...` : text;
     };
 
+    const resolvePreDialogueRecallDisplayLimit = (): number => {
+        const raw = Number((settings as any)?.memoryConfig?.preDialogueRecallDisplayLimit);
+        if (!Number.isFinite(raw)) return 4;
+        return Math.max(1, Math.min(12, Math.floor(raw)));
+    };
+
     const normalizeAmRecallItem = (raw: unknown): {
         编码索引: string;
         时间跨度?: string;
@@ -7147,11 +7406,10 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
     } | null => {
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
         const item = raw as Record<string, unknown>;
-        const amRaw = String(item.编码索引 ?? item.amIndex ?? item.index ?? '').trim().toUpperCase();
-        const amMatch = amRaw.match(/AM\d{1,6}/i);
-        if (!amMatch) return null;
+        const normalizedAm = normalizeAmIndex(item.编码索引 ?? item.amIndex ?? item.index ?? item.AM);
+        if (!normalizedAm) return null;
         const normalized = {
-            编码索引: amMatch[0].toUpperCase().replace(/^AM(\d+)$/i, (_, digits) => `AM${digits.padStart(4, '0')}`),
+            编码索引: normalizedAm,
             时间跨度: compactRecallText(item.时间跨度 ?? item.timeSpan, 48),
             地点: compactRecallText(item.地点 ?? item.location, 24),
             纪要: compactRecallText(item.纪要 ?? item.摘要 ?? item.summary ?? item.fact, 96),
@@ -7161,7 +7419,27 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         return normalized;
     };
 
-    const parseAmRecallItemsFromRaw = (rawText: string) => {
+    const parseRecallAmIndexesFromTag = (rawText: string): string[] => {
+        const text = String(rawText || '');
+        if (!text) return [];
+        const tagMatches = Array.from(text.matchAll(/<recall>([\s\S]*?)<\/recall>/gi));
+        if (tagMatches.length === 0) return [];
+        const values = new Set<string>();
+        tagMatches.forEach((matched) => {
+            const payload = String(matched?.[1] || '');
+            const segments = payload.split(/[\s,，;；|、]+/g).map((part) => part.trim()).filter(Boolean);
+            segments.forEach((segment) => {
+                const normalized = normalizeAmIndex(segment);
+                if (normalized) values.add(normalized);
+            });
+        });
+        return Array.from(values);
+    };
+
+    const parseAmRecallItemsFromRaw = (
+        rawText: string,
+        fallbackItems: Array<NonNullable<ReturnType<typeof normalizeAmRecallItem>>> = []
+    ) => {
         const parsed = parseAIResponseText(rawText).response as any;
         const candidates = [
             parsed?.items,
@@ -7169,12 +7447,35 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
             parsed?.records,
             parsed?.results
         ].find((value) => Array.isArray(value));
-        if (!Array.isArray(candidates)) return [];
-        const normalized = candidates
-            .map((item: unknown) => normalizeAmRecallItem(item))
-            .filter((item): item is NonNullable<ReturnType<typeof normalizeAmRecallItem>> => !!item);
+        const normalized = Array.isArray(candidates)
+            ? candidates
+                .map((item: unknown) => normalizeAmRecallItem(item))
+                .filter((item): item is NonNullable<ReturnType<typeof normalizeAmRecallItem>> => !!item)
+            : [];
+        if (normalized.length > 0) {
+            const seen = new Set<string>();
+            return normalized.filter((item) => {
+                if (seen.has(item.编码索引)) return false;
+                seen.add(item.编码索引);
+                return true;
+            });
+        }
+        const indexesFromTag = parseRecallAmIndexesFromTag(rawText);
+        if (indexesFromTag.length === 0) return [];
+        const fallbackMap = new Map(
+            fallbackItems
+                .map((item) => [item.编码索引, item] as const)
+        );
+        const synthesized = indexesFromTag.map((index) => {
+            const found = fallbackMap.get(index);
+            if (found) return found;
+            return {
+                编码索引: index,
+                来源: 'memory-api-recall'
+            };
+        });
         const seen = new Set<string>();
-        return normalized.filter((item) => {
+        return synthesized.filter((item) => {
             if (seen.has(item.编码索引)) return false;
             seen.add(item.编码索引);
             return true;
@@ -7208,7 +7509,8 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
         if (!Array.isArray(recallItems) || recallItems.length === 0) {
             lines.push('- 无命中（保持未知，不得凭空补全）');
         } else {
-            recallItems.slice(0, 4).forEach((item, index) => {
+            const displayLimit = resolvePreDialogueRecallDisplayLimit();
+            recallItems.slice(0, displayLimit).forEach((item, index) => {
                 const meta = [
                     `AM=${item.编码索引}`,
                     `时间=${item.时间跨度 || '-'}`,
@@ -7273,7 +7575,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
                         timeoutMs: resolveRequestTimeoutMs(settings, 'memory')
                     }
                 );
-                const apiItems = parseAmRecallItemsFromRaw(rawRecall);
+                const apiItems = parseAmRecallItemsFromRaw(rawRecall, localItems);
                 if (apiItems.length > 0) {
                     recallItems = apiItems;
                     sourceTag = 'memory-api';
@@ -7464,7 +7766,7 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
 
             const responseId = generateLegacyId();
             const responseSnapshot = createStorageSnapshotString(stateWithUserLog);
-            const commands = filteredCommandsForService;
+            let commands = filteredCommandsForService;
             let logs = logsForService;
             const interactionNpcIndices = contextType === 'ACTION'
                 ? extractInteractionNpcIndices(stateWithUserLog, input, logsForService, commands)
@@ -7472,6 +7774,27 @@ export const useGameLogic = (initialState?: GameState, onExitCb?: () => void) =>
 
             if (logs.length === 0 && aiResponse.rawResponse) {
                 logs = [{ sender: "system", text: `(数据解析异常，原始响应):\n${aiResponse.rawResponse}` }];
+            }
+
+            if (!hasEconomicMutationCommand(commands)) {
+                const inferredDelta = inferEconomicDeltaFromLogs(logs);
+                if (inferredDelta !== 0) {
+                    commands = [
+                        ...commands,
+                        {
+                            action: 'apply_econ_delta',
+                            value: {
+                                account: '角色.法利',
+                                delta: inferredDelta,
+                                reason: 'narrative-system-auto-detected',
+                                commandRef: 'auto:system-log-econ'
+                            },
+                            source: 'system:econ-infer'
+                        } as TavernCommand
+                    ];
+                    filteredCommandsForService = commands;
+                    pushDebugToast('ECON AUTO', `delta=${inferredDelta}`);
+                }
             }
 
             const appliedCommandResult = applyCommandsWithTurnTransaction(stateWithUserLog, commands);

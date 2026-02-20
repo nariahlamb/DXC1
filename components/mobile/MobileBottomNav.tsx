@@ -83,7 +83,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     };
 
     return (
-        <div className="h-[calc(3.5rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-[#0a0c10]/95 backdrop-blur-xl border-t border-white/5 flex items-stretch shrink-0 z-50 px-safe-0 shadow-[0_-4px_16px_rgba(0,0,0,0.5)]">
+        <div className="h-[calc(3.5rem+env(safe-area-inset-bottom))] w-full min-w-0 max-w-full pb-[env(safe-area-inset-bottom)] bg-[#050508]/95 backdrop-blur-3xl shadow-[0_-10px_30px_rgba(0,0,0,0.5)] border-t border-white/[0.03] flex items-stretch shrink-0 z-50 px-safe-0 overflow-x-hidden">
             {/* Use unified priority schema to decide which two core entries appear left/right. */}
             {(coreMap[coreOrder[0] || 'PHONE'] as any) || <NavItem id="CHAT" icon={Icons.Chat} label="对话" badge={unreadMessages} />}
             {(coreMap[coreOrder[2] || 'MAP'] as any) || <NavItem id="MAP" icon={Icons.LocUnknown} label="地图" />}

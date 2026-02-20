@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { handleAppendLogOutline, handleAppendLogSummary } from '../../hooks/gameLogic/extendedCommands';
 import type { TavernCommand } from '../../types';
-import { assignAmIndexesForLogCommands, collectIndexedLogPairingIssues, normalizeAmIndex } from '../../utils/memory/amIndex';
+import {
+  assignAmIndexesForLogCommands,
+  collectIndexedLogPairingIssues,
+  collectMemoryAmOrderGuard,
+  getNextAmIndexFromState,
+  normalizeAmIndex,
+  resequenceMemoryAmByRowOrder
+} from '../../utils/memory/amIndex';
 
 describe('AM index utilities', () => {
   it('normalizes valid AM indexes', () => {
@@ -88,6 +95,35 @@ describe('AM index utilities', () => {
 
     expect(issues.missingOutline).toEqual(['AM0001']);
     expect(issues.missingSummary).toEqual(['AM0003']);
+  });
+
+  it('detects out-of-order AM rows and repairs by row order', () => {
+    const state: any = {
+      日志摘要: [{ 编码索引: 'AM0001' }, { 编码索引: 'AM0004' }],
+      日志大纲: [{ 编码索引: 'AM0001' }, { 编码索引: 'AM0003' }]
+    };
+    const guardBefore = collectMemoryAmOrderGuard(state);
+    expect(guardBefore.hasIssues).toBe(true);
+    expect(guardBefore.summaryOutOfOrder).toBe(1);
+    expect(guardBefore.outlineOutOfOrder).toBe(1);
+    expect(guardBefore.pairOutOfOrder).toBe(1);
+
+    const resequenceResult = resequenceMemoryAmByRowOrder(state);
+    expect(resequenceResult.changed).toBe(true);
+    expect(state.日志摘要[1].编码索引).toBe('AM0002');
+    expect(state.日志大纲[1].编码索引).toBe('AM0002');
+    expect(resequenceResult.nextAmIndex).toBe('AM0003');
+
+    const guardAfter = collectMemoryAmOrderGuard(state);
+    expect(guardAfter.hasIssues).toBe(false);
+  });
+
+  it('computes next AM index from current state', () => {
+    const next = getNextAmIndexFromState({
+      日志摘要: [{ 编码索引: 'AM0008' }] as any,
+      日志大纲: [{ 编码索引: 'AM0010' }] as any
+    });
+    expect(next).toBe('AM0011');
   });
 });
 

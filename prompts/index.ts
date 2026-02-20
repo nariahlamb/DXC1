@@ -13,6 +13,7 @@ export * from './judgment';
 export * from './physiology';
 export * from './social';
 export * from './loot';
+export * from './stateFill';
 export * from './familia'; // Export new module
 export * from './phone';
 export * from './commands';

@@ -80,14 +80,14 @@ export const useMapInteraction = ({
   const handleTouchStart = useCallback((e: TouchEvent) => {
     if (!enabled) return;
     if (e.touches.length === 1) {
-      const touch = e.touches[0];
+      const touch = e.touches.item(0);
+      if (!touch) return;
       isDragging.current = true;
       dragStart.current = { x: touch.clientX - offset.x, y: touch.clientY - offset.y };
     }
     if (e.touches.length === 2) {
-      const touches = Array.from(e.touches);
-      const a = touches[0];
-      const b = touches[1];
+      const a = e.touches.item(0);
+      const b = e.touches.item(1);
       if (!a || !b) return;
       const dx = a.clientX - b.clientX;
       const dy = a.clientY - b.clientY;
@@ -100,13 +100,13 @@ export const useMapInteraction = ({
   const handleTouchMove = useCallback((e: TouchEvent) => {
     if (!enabled) return;
     if (e.touches.length === 1 && isDragging.current) {
-      const touch = e.touches[0];
+      const touch = e.touches.item(0);
+      if (!touch) return;
       setOffset({ x: touch.clientX - dragStart.current.x, y: touch.clientY - dragStart.current.y });
     }
     if (e.touches.length === 2 && pinchStart.current) {
-      const touches = Array.from(e.touches);
-      const a = touches[0];
-      const b = touches[1];
+      const a = e.touches.item(0);
+      const b = e.touches.item(1);
       if (!a || !b) return;
       const dx = a.clientX - b.clientX;
       const dy = a.clientY - b.clientY;

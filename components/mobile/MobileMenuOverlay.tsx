@@ -24,7 +24,6 @@ interface MobileMenuOverlayProps {
         onOpenArchivePanel: (tab?: 'WORLD' | 'STORY' | 'MEMORY') => void;
         onOpenMap: () => void;
         onOpenSaveManager: () => void;
-        onOpenNotes: () => void;
     };
 }
 
@@ -203,7 +202,6 @@ export const MobileMenuOverlay: React.FC<MobileMenuOverlayProps> = ({
                         <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em] mb-2 px-1">附加功能</h3>
                         <div className="bg-[#0e1217] rounded-2xl overflow-hidden border border-white/5">
                             <ListItem icon={Icons.Map}       label="地图中心"   subLabel="查看地图与地理信息"         onClick={actions.onOpenMap} badge={summary?.unreadNews} />
-                            <ListItem icon={Icons.SysNote}   label="笔记"       subLabel="自由记录冒险心得"         onClick={actions.onOpenNotes} />
                         </div>
                     </div>
 

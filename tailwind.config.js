@@ -119,9 +119,9 @@ export default {
           'floating': 'rgba(30, 30, 40, 0.9)', // High opacity for tooltips/dropdowns
         },
         'content': {
-          'primary': '#f0f4f8',
-          'secondary': '#94a3b8',
-          'muted': '#475569',
+          'primary': '#fdfbf7', // Moved away from harsh white
+          'secondary': '#d1d1c1',
+          'muted': '#8a8a80',
           'inverted': '#0f172a',
         },
         'accent': {
@@ -130,6 +130,13 @@ export default {
           'red': '#f43f5e', // Danger/HP
           'green': '#10b981', // Success/Safe
         }
+      },
+      boxShadow: {
+        'panel': '0 20px 50px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.05)',
+        'panel-light': '0 10px 30px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.05)',
+        'glow-blue': '0 0 40px -10px rgba(14,165,233,0.15), inset 0 1px 0 rgba(255,255,255,0.05)',
+        'glow-gold': '0 0 40px -10px rgba(251,191,36,0.15), inset 0 1px 0 rgba(255,255,255,0.05)',
+        'inner-glow': 'inset 0 1px 0 rgba(255,255,255,0.05)',
       },
       fontFamily: {
         body: ['Noto Sans SC', 'Inter', 'system-ui', 'sans-serif'],

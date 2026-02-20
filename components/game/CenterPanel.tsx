@@ -530,7 +530,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
       return (
           <div className="w-full flex items-center justify-center py-6 mb-4 opacity-70">
               <div className={`h-px w-12 md:w-32 bg-gradient-to-r ${turnDividerGradient}`}></div>
-              <div className={`mx-4 px-2 py-0.5 text-[10px] font-mono tracking-[0.3em] uppercase text-slate-500 border border-slate-800/50 bg-slate-900/50 rounded-full`}>
+              <div className={`mx-4 px-2 py-0.5 text-[10px] font-mono tracking-[0.3em] uppercase text-slate-500 bg-black/40 shadow-inner-glow rounded-full`}>
                    Turn {turn}
               </div>
               <div className={`h-px w-12 md:w-32 bg-gradient-to-l ${turnDividerGradient}`}></div>
@@ -575,7 +575,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowCombatUI(false)}
-                    className="bg-dungeon-black/80 text-hestia-blue-100 border border-hestia-blue-500/30 px-3 py-1 text-xs uppercase hover:bg-hestia-blue-900/20 hover:text-hestia-blue-100 flex items-center gap-2 backdrop-blur-sm shadow-lg"
+                    className="bg-dungeon-black/80 text-hestia-blue-100 px-3 py-1 rounded text-xs uppercase hover:bg-hestia-blue-500/20 active:scale-95 transition-all flex items-center gap-2 backdrop-blur-md shadow-panel shadow-inner-glow"
                   >
                       <MessageSquare size={14} /> <span className="hidden md:inline">返回剧情</span> <span className="md:hidden">返回</span>
                   </button>
@@ -604,7 +604,7 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
   }
 
   return (
-    <div className={`w-full lg:flex-1 lg:min-w-[520px] h-full relative flex flex-col overflow-hidden ${className}`}>
+    <div className={`w-full min-w-0 lg:flex-1 lg:min-w-[520px] h-full relative flex flex-col overflow-hidden ${className}`}>
 
       {/* Background Ambience - Hestia Blue Theme */}
       {/* Removed opaque bg-dungeon-black mask to allow custom background to show */}
@@ -613,10 +613,10 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
 
       {/* Magic Circle Overlay - Static (Subtler) */}
       <div className="absolute inset-0 z-0 pointer-events-none opacity-[0.02] flex items-center justify-center overflow-hidden mix-blend-screen">
-        <div className={`w-[800px] h-[800px] rounded-full border-[1px] border-hestia-blue-500/20 flex items-center justify-center ${reduceMotion ? '' : 'animate-spin-slow'}`} style={{ boxShadow: '0 0 150px rgba(56,189,248,0.05)' }}>
-            <div className="w-[600px] h-[600px] border border-hestia-blue-500/10 rotate-45" />
-            <div className="absolute w-[500px] h-[500px] border border-hestia-blue-500/10 rounded-full" />
-            <div className="absolute w-[300px] h-[300px] border-2 border-hestia-blue-500/5 rotate-12" />
+        <div className={`w-[520px] h-[520px] md:w-[800px] md:h-[800px] rounded-full border-[1px] border-hestia-blue-500/20 flex items-center justify-center ${reduceMotion ? '' : 'animate-spin-slow'}`} style={{ boxShadow: '0 0 150px rgba(56,189,248,0.05)' }}>
+            <div className="w-[390px] h-[390px] md:w-[600px] md:h-[600px] border border-hestia-blue-500/10 rotate-45" />
+            <div className="absolute w-[320px] h-[320px] md:w-[500px] md:h-[500px] border border-hestia-blue-500/10 rounded-full" />
+            <div className="absolute w-[220px] h-[220px] md:w-[300px] md:h-[300px] border-2 border-hestia-blue-500/5 rotate-12" />
         </div>
       </div>
 
@@ -659,9 +659,9 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
           <button
             onClick={() => setIsToolsOpen(!isToolsOpen)}
             className={`
-                w-12 h-12 rounded-full flex items-center justify-center shadow-[0_0_15px_rgba(56,189,248,0.2)] transition-all duration-300
-                border border-white/10 backdrop-blur-md hover:brightness-110
-                ${isToolsOpen ? 'bg-hestia-blue-500 text-white shadow-[0_0_15px_rgba(56,189,248,0.3)]' : 'bg-black/40 hover:bg-hestia-blue-900/30 text-hestia-blue-100'}
+                w-12 h-12 rounded-full flex items-center justify-center shadow-panel-light transition-all duration-300 active:scale-95
+                shadow-inner-glow backdrop-blur-md hover:brightness-110
+                ${isToolsOpen ? 'bg-hestia-blue-500 text-white shadow-glow-blue' : 'bg-black/60 hover:bg-hestia-blue-900/30 text-hestia-blue-100'}
             `}
             title="更多操作"
           >
@@ -670,8 +670,8 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
 
           {/* Expanded Menu */}
           <div className={`
-                mt-4 bg-dungeon-black/95 backdrop-blur-xl border border-hestia-blue-500/20 rounded-xl shadow-[0_10px_40px_-10px_rgba(0,0,0,0.8)] overflow-hidden
-                flex flex-col gap-0 min-w-[260px] origin-top-right transition-all duration-300
+                mt-4 bg-dungeon-black/90 backdrop-blur-3xl shadow-inner-glow rounded-xl shadow-panel overflow-hidden
+                flex flex-col gap-0 w-[260px] max-w-[calc(100vw-2rem)] origin-top-right transition-all duration-300
                 ${isToolsOpen
                     ? 'opacity-100 scale-100 translate-y-0'
                     : 'opacity-0 scale-95 -translate-y-4 pointer-events-none h-0'}
@@ -774,8 +774,8 @@ export const CenterPanel: React.FC<CenterPanelProps> = ({
         aria-label="Game log feed"
       >
         {sortedTasks.length > 0 && (
-            <div className="mb-6 p-3 border border-cyan-900/40 bg-cyan-950/20 rounded-lg">
-                <div className="text-[10px] uppercase tracking-widest text-cyan-300 mb-2">任务时间轴</div>
+            <div className="mb-6 p-3 bg-cyan-950/20 rounded-lg shadow-inner-glow shadow-panel-light">
+                <div className="text-[10px] uppercase tracking-widest text-cyan-300 mb-2 drop-shadow-sm">任务时间轴</div>
                 <div className="flex flex-wrap gap-2">
                     {sortedTasks.map((task) => (
                         <button
